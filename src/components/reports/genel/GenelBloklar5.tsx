@@ -445,7 +445,7 @@ export default function GenelBloklar5({ reportsTab, orders, inventory, currentLa
             <h3 className="font-semibold text-sm mb-3">{currentLanguage === 'tr' ? 'Son 90 Gün ve Önceki 90 Gün' : 'Last 90d vs Prior 90d'}</h3>
             <div className="grid grid-cols-2 gap-3">
               {kartlar9.map(r => (
-                <div key={r.etiket} className="rounded-xl p-3" style={{background: r.yuzde === null || r.artis === null ? '#f3f4f6' : r.artis ? '#22c55e12' : '#ef444412'}}>
+                <div key={r.etiket} className={`rounded-xl p-3 ${r.yuzde === null || r.artis === null ? 'bg-gray-100' : ''}`} style={r.yuzde === null || r.artis === null ? undefined : {background: r.artis ? '#22c55e12' : '#ef444412'}}>
                   <p className="text-[10px] text-gray-500 mb-1">{r.etiket}</p>
                   <p className="text-lg font-bold text-gray-800">{r.simdi}</p>
                   <p className="text-xs" style={r.yuzde === null || r.artis === null ? undefined : {color: r.artis ? '#22c55e' : '#ef4444'}}>

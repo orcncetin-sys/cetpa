@@ -540,10 +540,10 @@ export default function CrmBloklar7({ reportsTab, orders, quotations, inventory,
             <p className="text-xs text-gray-500 mb-3">Unconverted quotes (7+ days old) — {fmtAna(totalOpportunity,'full',0)} total opportunity</p>
             <div className="space-y-2">
               {staleQuotes.map((q,i) => (
-                <div key={i} className="flex items-center justify-between text-xs p-2 rounded-lg" style={{ background: q.age >= 30 ? '#fef2f2' : q.age >= 14 ? '#fffbeb' : '#f8fafc' }}>
+                <div key={i} className={`flex items-center justify-between text-xs p-2 rounded-lg ${q.age >= 30 ? 'bg-red-50' : q.age >= 14 ? 'bg-amber-50' : 'bg-gray-50'}`}>
                   <span className="font-medium text-gray-800 truncate w-32">{q.customer}</span>
                   <span className="text-gray-400 capitalize">{q.status}</span>
-                  <span style={{ color: q.age >= 30 ? '#ef4444' : q.age >= 14 ? '#f59e0b' : '#6b7280' }} className="font-bold">{q.age}d old</span>
+                  <span style={q.age >= 14 ? { color: q.age >= 30 ? '#ef4444' : '#f59e0b' } : undefined} className={`font-bold ${q.age >= 14 ? '' : 'text-gray-500'}`}>{q.age}d old</span>
                   <span className="font-bold text-gray-800">{fmtAna(q.value,'full',0)}</span>
                 </div>
               ))}

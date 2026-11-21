@@ -652,8 +652,9 @@ export default function EnvanterRapor(ctx: ReportsCtx) {
           if (m < 0) return 'bg-gray-50 text-gray-300';
           if (m >= 40) return 'bg-emerald-600 text-white';
           if (m >= 25) return 'bg-emerald-400 text-white';
-          if (m >= 15) return 'bg-amber-300 text-gray-800';
-          if (m >= 0) return 'bg-red-300 text-gray-800';
+          // Açık hücre her iki temada açık kalır: koyu temada açılan `text-gray-800` yerine eşlenmeyen koyu ton.
+          if (m >= 15) return 'bg-amber-300 text-amber-950';
+          if (m >= 0) return 'bg-red-300 text-red-950';
           return 'bg-gray-100 text-gray-400';
         };
         return (
@@ -854,7 +855,7 @@ export default function EnvanterRapor(ctx: ReportsCtx) {
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {withClass.slice(0, 15).map((p, i) => (
                 <div key={p.name} className="flex items-center gap-2">
-                  <span className={`w-5 h-5 rounded text-[10px] font-black flex items-center justify-center shrink-0 ${p.cls === 'A' ? 'bg-emerald-500 text-white' : p.cls === 'B' ? 'bg-amber-400 text-white' : 'bg-gray-300 text-gray-700'}`}>{p.cls}</span>
+                  <span className={`w-5 h-5 rounded text-[10px] font-black flex items-center justify-center shrink-0 ${p.cls === 'A' ? 'bg-emerald-500 text-white' : p.cls === 'B' ? 'bg-amber-400 text-white' : 'bg-gray-300 text-gray-950'}`}>{p.cls}</span>
                   <span className="text-[10px] text-gray-400 w-5 shrink-0">#{i+1}</span>
                   <span className="text-xs text-gray-700 truncate flex-1">{p.name}</span>
                   <span className="text-xs font-bold text-gray-700 shrink-0">%{p.pct}</span>
@@ -1765,7 +1766,7 @@ export default function EnvanterRapor(ctx: ReportsCtx) {
             <p className="text-xs text-gray-500 mb-3">Items expiring within 180 days — potential write-down: {fmtAna(totalRisk,'full',0)}</p>
             <div className="space-y-2">
               {risky.map((r,i) => (
-                <div key={i} className="flex items-center justify-between text-xs p-2 rounded-lg" style={{ background: r.daysLeft <= 30 ? '#fef2f2' : r.daysLeft <= 90 ? '#fffbeb' : '#f0fdf4' }}>
+                <div key={i} className={`flex items-center justify-between text-xs p-2 rounded-lg ${r.daysLeft <= 30 ? 'bg-red-50' : r.daysLeft <= 90 ? 'bg-amber-50' : 'bg-green-50'}`}>
                   <span className="font-medium text-gray-800">{r.name} <span className="text-gray-400">({r.sku})</span></span>
                   <span className="font-bold" style={{ color: r.daysLeft <= 30 ? '#ef4444' : r.daysLeft <= 90 ? '#f59e0b' : '#10b981' }}>{r.daysLeft}d left</span>
                   <span className="text-gray-600">Qty: {r.stock}</span>
@@ -2032,7 +2033,7 @@ export default function EnvanterRapor(ctx: ReportsCtx) {
             <p className="text-xs text-gray-500 mb-3">Estimated 30-day restock cost: <span className="font-bold text-purple-700">{fmtAna(totalRestockCost,'full',0)}</span></p>
             <div className="space-y-2">
               {restockItems.map((r,i) => (
-                <div key={i} className="flex items-center justify-between text-xs p-2 rounded-lg" style={{ background: r.daysLeft <= 14 ? '#fef2f2' : r.daysLeft <= 30 ? '#fffbeb' : '#f0fdf4' }}>
+                <div key={i} className={`flex items-center justify-between text-xs p-2 rounded-lg ${r.daysLeft <= 14 ? 'bg-red-50' : r.daysLeft <= 30 ? 'bg-amber-50' : 'bg-green-50'}`}>
                   <span className="font-medium text-gray-800 truncate w-36">{r.name}</span>
                   <span style={{ color: r.daysLeft <= 14 ? '#ef4444' : r.daysLeft <= 30 ? '#f59e0b' : '#10b981' }} className="font-bold">{r.daysLeft}d left</span>
                   <span className="text-gray-500">{r.unitsNeeded} units</span>

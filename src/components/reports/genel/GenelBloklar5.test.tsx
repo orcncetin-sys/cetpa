@@ -227,6 +227,36 @@ describe('P9 adet kartı — yön karşılaştırmadan (B1, adet yarısı)', () 
   });
 });
 
+describe('P9 kutu zemini — bilinmiyor dalı koyu temada eşlenen sınıf, renkli dal satır içi (2026-11-20)', () => {
+  // Satır içi `#f3f4f6` zemin koyu temada açık kalıyordu; içindeki `text-gray-800` değer açık renge dönünce okunmuyordu (1.01).
+  const kutu = (etiket: 'Revenue' | 'Orders'): HTMLElement => {
+    const k = [...kart('Son 90 Gün ve Önceki 90 Gün').querySelectorAll('.rounded-xl')].find(d => d.querySelector('p')?.textContent === etiket);
+    if (!(k instanceof HTMLElement)) throw new Error(`P9 kutusu bulunamadı: ${etiket}`);
+    return k;
+  };
+
+  it('önceki 90 günde sipariş yok → yüzde bilinmiyor: iki kutu da `bg-gray-100`, satır içi zemin yok', () => {
+    ciz(coklu(6, 25_000, { createdAt: new Date(BUGUN.getTime() - 10 * GUN_MS) }));
+    for (const etiket of ['Revenue', 'Orders'] as const) {
+      const k = kutu(etiket);
+      expect(k.querySelectorAll('p')[2]?.textContent, etiket).toContain('—'); // dal gerçekten «bilinmiyor»
+      expect(k.classList.contains('bg-gray-100'), etiket).toBe(true);
+      expect(k.style.background, etiket).toBe('');
+    }
+  });
+
+  it('yüzde biliniyor → `bg-gray-100` yok (zemin satır içi renkli tonda kalır)', () => {
+    ciz([
+      ...coklu(4, 25_000, { createdAt: new Date(BUGUN.getTime() - 100 * GUN_MS) }),
+      ...coklu(2, 50_000, { createdAt: new Date(BUGUN.getTime() - 10 * GUN_MS) }),
+    ]);
+    expect(kutu('Revenue').classList.contains('bg-gray-100')).toBe(false);
+    expect(kutu('Orders').classList.contains('bg-gray-100')).toBe(false);
+    expect(kutu('Revenue').style.background).not.toBe('');
+    expect(kutu('Orders').style.background).not.toBe('');
+  });
+});
+
 describe('P13 Kümülatif Ciro Seyri — notun tarihi örneklemesiz seriden (inceleme B2)', () => {
   it('200 gün, tutarı okunamayan sipariş 3. günde → not 3. günü basar (örneklenmiş seri 6. günü gösterirdi)', () => {
     // 200 ayrı gün, eğri en çok 40 nokta: örnek indeksleri round(k · 199 / 39) → 0, 5, 10, … — 3. gün (indeks 2) örneklenmez.

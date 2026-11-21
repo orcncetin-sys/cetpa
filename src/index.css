@@ -81,7 +81,9 @@
   --border-card:    #2c2c2e;
   --text-primary:   #f5f5f7;
   --text-secondary: #aeaeb2;
-  --text-muted:     #636366;
+  /* Soluk metin (text-gray-400, yer tutucu, tablo başlığı): #636366 koyu kartta 2.84, renkli tint kutusunda 2.4 idi;
+     #9a9aa0 yüzeyde 6.1, yükseltilmiş yüzeyde 5.0, amber / emerald tint'te ≥ 4.5 — ikincilden bir kademe soluk kalır. */
+  --text-muted:     #9a9aa0;
   --nav-bg:         rgba(0,0,0,0.92);
   --nav-border:     rgba(255,255,255,0.08);
 }
@@ -103,26 +105,41 @@ body {
   background-color: var(--bg-surface) !important;
 }
 
+/* Köşeli parantezli sınıf seçicisi KAÇIŞLI yazılır (`.text-\[\#1D1D1F\]`): kaçışsız tek seçici bütün listeyi
+   düşürür — bu iki kural 2026-10-17'ye kadar tarayıcıda da üretim paketinde de hiç uygulanmıyordu.
+   Çit: src/indexCss.degismez.test.ts */
 .dark .text-gray-900,
 .dark .text-gray-800,
 .dark .text-gray-700,
 .dark .text-\[\#1D1D1F\],
-.dark .text-\[\#1D2226\],
-.dark .text-[#1D1D1F],
-.dark .text-[#1D2226] {
+.dark .text-\[\#1D2226\] {
   color: var(--text-primary) !important;
 }
 
 .dark .text-gray-500,
 .dark .text-gray-600,
-.dark .text-\[\#86868B\],
-.dark .text-[#86868B],
-.dark .text-[#6e6e73] {
+.dark .text-\[\#86868B\] {
   color: var(--text-secondary) !important;
 }
 
 .dark .text-gray-400 {
   color: var(--text-muted) !important;
+}
+
+/* Lacivert vurgu (`text-[#1a3a5c]`: Mikro / LUCA rozetleri, mutabakat tutarı) koyu temada eşlenmiyordu, koyu kartta ~1.2
+   kontrastla okunmuyordu. Aynı ton (211°), açıklık %70: yüzeyde 7.6, yükseltilmiş yüzeyde 6.2, koyu lacivert hover
+   zemininde 5.2. Çit: src/indexCss.degismez.test.ts */
+.dark .text-\[\#1a3a5c\],
+.dark .text-\[\#1a3a5c\]\/80,
+.dark .hover\:text-\[\#1a3a5c\]:hover,
+.dark .disabled\:hover\:text-\[\#1a3a5c\]:disabled:hover {
+  color: #88b1dd !important;
+}
+
+/* Koyu dolgulu hover'daki beyaz yazı (`hover:bg-[#1a3a5c] hover:text-white`): yukarıdaki !important eşlemeler hover
+   sınıfını eziyordu; özgüllüğü yüksek olan bu kural hover'da beyazı geri verir. */
+.dark .hover\:text-white:hover {
+  color: #fff !important;
 }
 
 .dark .border-gray-100,
@@ -242,6 +259,133 @@ body {
 .dark .text-gray-700   { color: var(--text-secondary) !important; }
 .dark .text-gray-400   { color: var(--text-muted)     !important; }
 
+/* Renkli açık tonlar (2026-10-17): amber / emerald / indigo / violet / teal / sky / rose / slate zeminleri, ezilen
+   ailelerin -200 ve `/N` biçimleri koyu temada açık kalıyordu; seçici düzeltmesiyle içlerindeki gri metin açılınca
+   okunmaz oldu (sipariş ayrıntısı maliyet satırı 4.66 → 2.13). Zemin: ailenin 500 rengi, alfa 50→.10, 100→.15,
+   200→.22, `/N` → alfa × N/100, hover +.05 (yukarıdaki durum tonlarıyla aynı desen). Metin 600–900: ailenin koyu
+   yüzeyde, yükseltilmiş yüzeyde ve en koyu hover tint'inde ≥ 4.5 olan ilk açık tonu (400, yoksa 300). -950 bilerek
+   eşlenmez (EnvanterRapor ısı haritası açık hücrede koyu yazı). Kodda kullanılanlar için üretildi; yeni sınıf eklenirse
+   çit (src/indexCss.degismez.test.ts) karşılıksız diye kırmızı verir. */
+.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.10) !important; }
+.dark .bg-amber-50\/10 { background-color: rgba(245, 158, 11, 0.01) !important; }
+.dark .bg-amber-50\/20 { background-color: rgba(245, 158, 11, 0.02) !important; }
+.dark .bg-amber-50\/30 { background-color: rgba(245, 158, 11, 0.03) !important; }
+.dark .bg-amber-50\/40 { background-color: rgba(245, 158, 11, 0.04) !important; }
+.dark .bg-amber-50\/50 { background-color: rgba(245, 158, 11, 0.05) !important; }
+.dark .bg-amber-50\/60 { background-color: rgba(245, 158, 11, 0.06) !important; }
+.dark .hover\:bg-amber-50:hover { background-color: rgba(245, 158, 11, 0.15) !important; }
+.dark .hover\:bg-amber-50\/40:hover { background-color: rgba(245, 158, 11, 0.09) !important; }
+.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.15) !important; }
+.dark .hover\:bg-amber-100:hover { background-color: rgba(245, 158, 11, 0.20) !important; }
+.dark .bg-amber-200 { background-color: rgba(245, 158, 11, 0.22) !important; }
+.dark .hover\:bg-amber-200:hover { background-color: rgba(245, 158, 11, 0.27) !important; }
+.dark .bg-blue-50\/20 { background-color: rgba(59, 130, 246, 0.02) !important; }
+.dark .bg-blue-50\/30 { background-color: rgba(59, 130, 246, 0.03) !important; }
+.dark .bg-blue-50\/40 { background-color: rgba(59, 130, 246, 0.04) !important; }
+.dark .bg-blue-50\/50 { background-color: rgba(59, 130, 246, 0.05) !important; }
+.dark .hover\:bg-blue-50\/40:hover { background-color: rgba(59, 130, 246, 0.09) !important; }
+.dark .hover\:bg-blue-50\/50:hover { background-color: rgba(59, 130, 246, 0.10) !important; }
+.dark .hover\:bg-blue-50\/60:hover { background-color: rgba(59, 130, 246, 0.11) !important; }
+.dark .group:hover .group-hover\:bg-blue-100 { background-color: rgba(59, 130, 246, 0.20) !important; }
+.dark .hover\:bg-blue-100:hover { background-color: rgba(59, 130, 246, 0.20) !important; }
+.dark .bg-blue-200 { background-color: rgba(59, 130, 246, 0.22) !important; }
+.dark .hover\:bg-blue-200:hover { background-color: rgba(59, 130, 246, 0.27) !important; }
+.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.10) !important; }
+.dark .bg-emerald-50\/40 { background-color: rgba(16, 185, 129, 0.04) !important; }
+.dark .bg-emerald-50\/50 { background-color: rgba(16, 185, 129, 0.05) !important; }
+.dark .hover\:bg-emerald-50:hover { background-color: rgba(16, 185, 129, 0.15) !important; }
+.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.15) !important; }
+.dark .hover\:bg-emerald-100:hover { background-color: rgba(16, 185, 129, 0.20) !important; }
+.dark .bg-emerald-200 { background-color: rgba(16, 185, 129, 0.22) !important; }
+.dark .hover\:bg-emerald-200:hover { background-color: rgba(16, 185, 129, 0.27) !important; }
+.dark .bg-green-50\/30 { background-color: rgba(34, 197, 94, 0.03) !important; }
+.dark .bg-green-50\/50 { background-color: rgba(34, 197, 94, 0.05) !important; }
+.dark .bg-green-50\/70 { background-color: rgba(34, 197, 94, 0.07) !important; }
+.dark .hover\:bg-green-100:hover { background-color: rgba(34, 197, 94, 0.20) !important; }
+.dark .hover\:bg-green-200:hover { background-color: rgba(34, 197, 94, 0.27) !important; }
+.dark .bg-indigo-50 { background-color: rgba(99, 102, 241, 0.10) !important; }
+.dark .bg-indigo-50\/30 { background-color: rgba(99, 102, 241, 0.03) !important; }
+.dark .hover\:bg-indigo-50:hover { background-color: rgba(99, 102, 241, 0.15) !important; }
+.dark .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.15) !important; }
+.dark .bg-indigo-100\/50 { background-color: rgba(99, 102, 241, 0.07) !important; }
+.dark .bg-indigo-200 { background-color: rgba(99, 102, 241, 0.22) !important; }
+.dark .bg-orange-50\/20 { background-color: rgba(249, 115, 22, 0.02) !important; }
+.dark .bg-orange-50\/30 { background-color: rgba(249, 115, 22, 0.03) !important; }
+.dark .bg-orange-50\/60 { background-color: rgba(249, 115, 22, 0.06) !important; }
+.dark .hover\:bg-orange-50:hover { background-color: rgba(249, 115, 22, 0.15) !important; }
+.dark .bg-orange-200 { background-color: rgba(249, 115, 22, 0.22) !important; }
+.dark .hover\:bg-orange-200:hover { background-color: rgba(249, 115, 22, 0.27) !important; }
+.dark .bg-purple-50\/50 { background-color: rgba(168, 85, 247, 0.05) !important; }
+.dark .hover\:bg-purple-50:hover { background-color: rgba(168, 85, 247, 0.15) !important; }
+.dark .group:hover .group-hover\:bg-purple-100 { background-color: rgba(168, 85, 247, 0.20) !important; }
+.dark .bg-purple-200 { background-color: rgba(168, 85, 247, 0.22) !important; }
+.dark .hover\:bg-purple-200:hover { background-color: rgba(168, 85, 247, 0.27) !important; }
+.dark .bg-red-50\/20 { background-color: rgba(239, 68, 68, 0.02) !important; }
+.dark .bg-red-50\/30 { background-color: rgba(239, 68, 68, 0.03) !important; }
+.dark .bg-red-50\/40 { background-color: rgba(239, 68, 68, 0.04) !important; }
+.dark .bg-red-50\/50 { background-color: rgba(239, 68, 68, 0.05) !important; }
+.dark .hover\:bg-red-100:hover { background-color: rgba(239, 68, 68, 0.20) !important; }
+.dark .bg-red-200 { background-color: rgba(239, 68, 68, 0.22) !important; }
+.dark .hover\:bg-red-200:hover { background-color: rgba(239, 68, 68, 0.27) !important; }
+.dark .bg-rose-50 { background-color: rgba(244, 63, 94, 0.10) !important; }
+.dark .bg-rose-100 { background-color: rgba(244, 63, 94, 0.15) !important; }
+.dark .bg-sky-50 { background-color: rgba(14, 165, 233, 0.10) !important; }
+.dark .bg-sky-100 { background-color: rgba(14, 165, 233, 0.15) !important; }
+.dark .bg-slate-50\/70 { background-color: var(--bg-elevated) !important; }
+.dark .bg-slate-100 { background-color: var(--bg-elevated) !important; }
+.dark .bg-teal-50 { background-color: rgba(20, 184, 166, 0.10) !important; }
+.dark .bg-teal-100 { background-color: rgba(20, 184, 166, 0.15) !important; }
+.dark .hover\:bg-teal-100:hover { background-color: rgba(20, 184, 166, 0.20) !important; }
+.dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.10) !important; }
+.dark .bg-violet-50\/40 { background-color: rgba(139, 92, 246, 0.04) !important; }
+.dark .bg-violet-100 { background-color: rgba(139, 92, 246, 0.15) !important; }
+.dark .hover\:bg-violet-100:hover { background-color: rgba(139, 92, 246, 0.20) !important; }
+.dark .hover\:bg-violet-200:hover { background-color: rgba(139, 92, 246, 0.27) !important; }
+.dark .hover\:bg-yellow-200:hover { background-color: rgba(234, 179, 8, 0.27) !important; }
+/* Açık gradyan durakları (2026-11-20): gradyan `background-image`'dır, yukarıdaki zemin kuralları ona dokunmaz; kart açık
+   kalıyor, içindeki gri metin açılınca başlık kayboluyordu («360° İş Zekası Özeti» 14.67 → 1.09). Durağın değişkeni ezilir. */
+.dark .from-gray-50 { --tw-gradient-from: var(--bg-elevated) !important; }
+.dark .to-white { --tw-gradient-to: var(--bg-surface) !important; }
+.dark .from-red-50 { --tw-gradient-from: rgba(239, 68, 68, 0.10) !important; }
+.dark .to-orange-50 { --tw-gradient-to: rgba(249, 115, 22, 0.10) !important; }
+
+.dark .text-amber-600 { color: #fbbf24 !important; }
+.dark .text-amber-700 { color: #fbbf24 !important; }
+.dark .text-amber-800 { color: #fbbf24 !important; }
+.dark .text-amber-900 { color: #fbbf24 !important; }
+.dark .text-blue-700\/70 { color: rgba(147, 197, 253, 0.70) !important; }
+.dark .text-blue-800 { color: #93c5fd !important; }
+.dark .text-blue-900 { color: #93c5fd !important; }
+.dark .text-cyan-600 { color: #22d3ee !important; }
+.dark .text-cyan-700 { color: #22d3ee !important; }
+.dark .text-emerald-600 { color: #34d399 !important; }
+.dark .text-emerald-700 { color: #34d399 !important; }
+.dark .text-emerald-800 { color: #34d399 !important; }
+.dark .text-green-800 { color: #4ade80 !important; }
+.dark .text-green-900 { color: #4ade80 !important; }
+.dark .text-indigo-600 { color: #a5b4fc !important; }
+.dark .text-indigo-700 { color: #a5b4fc !important; }
+.dark .text-orange-800 { color: #fdba74 !important; }
+.dark .text-purple-800 { color: #d8b4fe !important; }
+.dark .text-red-800 { color: #fca5a5 !important; }
+.dark .text-rose-600 { color: #fda4af !important; }
+.dark .text-rose-700 { color: #fda4af !important; }
+.dark .text-rose-800 { color: #fda4af !important; }
+.dark .text-sky-600 { color: #7dd3fc !important; }
+.dark .text-sky-700 { color: #7dd3fc !important; }
+.dark .text-slate-600 { color: #cbd5e1 !important; }
+.dark .text-teal-600 { color: #2dd4bf !important; }
+.dark .text-teal-700 { color: #2dd4bf !important; }
+.dark .text-teal-800 { color: #2dd4bf !important; }
+.dark .text-violet-600 { color: #c4b5fd !important; }
+.dark .text-violet-700 { color: #c4b5fd !important; }
+.dark .text-violet-900 { color: #c4b5fd !important; }
+.dark .text-yellow-800 { color: #facc15 !important; }
+/* -500: yalnız koyu yüzeyde 4.5'in altında kalan üç aile (ERPHubPanel «Yakında» rozeti indigo tint'te 3.37'ye düşüyordu). */
+.dark .text-indigo-500 { color: #a5b4fc !important; }
+.dark .text-violet-500 { color: #c4b5fd !important; }
+.dark .text-rose-500 { color: #fda4af !important; }
+
 /* Hover backgrounds for action buttons */
 .dark .hover\:bg-gray-100:hover   { background-color: var(--bg-elevated) !important; }
 .dark .hover\:bg-blue-50:hover    { background-color: rgba(59,  130, 246, 0.15) !important; }
@@ -249,6 +393,14 @@ body {
 .dark .hover\:bg-green-50:hover   { background-color: rgba(34,  197, 94,  0.15) !important; }
 .dark .hover\:bg-gray-50:hover    { background-color: var(--bg-elevated) !important; }
 .dark .hover\:bg-gray-50\/50:hover { background-color: var(--bg-elevated) !important; }
+/* Opaklıksız beyaz / gri hover (2026-11-20): tabanı eşli olmayan öğede fare üstündeyken zemin açık kalıyor, metin açık
+   renge döndüğü için tam okunacağı anda kayboluyordu (fiyat listesi ürün satırı 17.75 → 1.09). `hover:bg-white` yüzey
+   belirtecini alır (`.dark .bg-white` ile aynı): üst kap çoğu yerde zaten yükseltilmiş yüzeydir, aynı değer hover geri
+   bildirimini yok ederdi. `hover:bg-gray-200` = `.dark .bg-gray-200`. */
+.dark .hover\:bg-white:hover:not(.keep-white) { background-color: var(--bg-surface) !important; }
+.dark .disabled\:hover\:bg-white:disabled:hover:not(.keep-white) { background-color: var(--bg-surface) !important; }
+.dark .enabled\:hover\:bg-gray-50:enabled:hover { background-color: var(--bg-elevated) !important; }
+.dark .hover\:bg-gray-200:hover { background-color: #3a3a3c !important; }
 
 /* Dividers */
 .dark .divide-gray-100 > * + * { border-color: var(--border-subtle) !important; }
@@ -267,6 +419,39 @@ body {
 .dark .bg-gray-50\/60 { background-color: var(--bg-elevated) !important; }
 .dark .bg-gray-50\/50 { background-color: var(--bg-elevated) !important; }
 .dark .hover\:bg-gray-50\/60:hover { background-color: var(--bg-elevated) !important; }
+.dark .bg-gray-50\/30,
+.dark .bg-gray-50\/70,
+.dark .bg-gray-50\/80,
+.dark .bg-gray-100\/40,
+.dark .bg-gray-100\/50,
+.dark .bg-gray-200\/50 { background-color: var(--bg-elevated) !important; }
+.dark .hover\:bg-gray-50\/70:hover,
+.dark .hover\:bg-gray-50\/80:hover,
+.dark .hover\:bg-gray-100\/50:hover,
+.dark .hover\:bg-gray-100\/80:hover { background-color: var(--bg-elevated) !important; }
+
+/* Saydam beyaz kaplar (buzlu cam şeritler, yüzen düğmeler): `.dark .bg-white` yalnız TAM sınıfı ezer; `bg-white/80`
+   koyu temada beyaz kalıyor, üstündeki açık renkli metin okunmuyordu (Muhasebe modül şeridi, 2026-10-17). Saydamlık
+   oranı korunur, renk yüzey belirtecinden gelir. Kullanılan her saydam açık zeminin burada karşılığı olmalı —
+   çit: src/indexCss.degismez.test.ts */
+.dark .bg-white\/50:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 50%, transparent) !important; }
+.dark .bg-white\/60:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 60%, transparent) !important; }
+.dark .bg-white\/70:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 70%, transparent) !important; }
+.dark .bg-white\/80:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 80%, transparent) !important; }
+.dark .bg-white\/90:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 90%, transparent) !important; }
+.dark .bg-white\/92:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 92%, transparent) !important; }
+.dark .bg-white\/95:not(.keep-white) { background-color: color-mix(in srgb, var(--bg-surface) 95%, transparent) !important; }
+
+/* Keyfî onaltılık açık zeminler: `#F5F5F7` açık temanın --bg-base değeridir, koyu temada da --bg-base olur (kart
+   içindeki gömük sekme kabı gömük kalır, etkin sekme ondan açık durur). Sabit Kıymet sekme kabında pasif düğme
+   kontrastı seçici düzeltmesiyle 3.33 → 2.03 düşüyordu (2026-10-17). */
+.dark .bg-\[\#F5F5F7\],
+.dark .bg-\[\#f5f5f7\],
+.dark .hover\:bg-\[\#F5F5F7\]:hover { background-color: var(--bg-base) !important; }
+.dark .hover\:bg-\[\#F5F5F7\]\/60:hover { background-color: color-mix(in srgb, var(--bg-base) 60%, transparent) !important; }
+.dark .bg-\[\#fafafa\] { background-color: var(--bg-surface) !important; }
+.dark .bg-\[\#f4f7fb\] { background-color: var(--bg-elevated) !important; }
+.dark .bg-\[\#fff8f5\] { background-color: rgba(255, 64, 0, 0.10) !important; }
 
 /* Inline border colors */
 .dark .border-gray-100 { border-color: var(--border-subtle) !important; }
@@ -361,3 +546,17 @@ body {
 .dark .recharts-responsive-container text {
   fill: var(--text-muted) !important;
 }
+
+/* ── Leaflet açılır kutusu (sevkiyat haritası) ───── */
+/* Leaflet kutuyu kendi stilinde beyaz çizer (`color:#333;background:#fff`); içindeki sınıflı metin koyu temada açık
+   renge döndüğü için müşteri adı beyaz üstünde kayboluyordu (1.09). */
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+/* Kapatma (×) düğmesi: Leaflet rengi (#757575, fare üstü / odak #585858) koyu kutuda 2,39'a düşer. İki kural BİRLİKTE: Leaflet
+   stili ayrı parçada ve index.css'ten SONRA yüklenir; aynı özgüllükte yalnız durağan kural fare üstünde yine ezilirdi. */
+.dark .leaflet-container a.leaflet-popup-close-button { color: var(--text-muted); }
+.dark .leaflet-container a.leaflet-popup-close-button:hover,
+.dark .leaflet-container a.leaflet-popup-close-button:focus { color: var(--text-primary); }

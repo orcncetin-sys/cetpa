@@ -86,11 +86,14 @@ export default function GelirTablosuTab({
     { label: ac(currentLanguage).ix_net_donem_kari_zarari, value: netDonemKari, bold: true, separator: true, highlight: Number.isFinite(netDonemKari) ? (netDonemKari >= 0 ? 'emerald' : 'red') : undefined },
   ];
 
+  // Vurgu zemini ve tutar rengi SINIF olarak (2026-11-21, koyu tema): satır içi renk koyu temada ezilemiyordu. Vurgulu satırın adı
+  // açık renge dönüp açık bantta 3,1'e düşüyor, tutar koyu kartta görünmüyordu (#111827 / #1c1c1e = 1,04). Sınıfların `.dark`
+  // karşılığı index.css'te (çit: indexCss.degismez.test.ts); açık temada zemin aynı renk ve %50 alfa, metin aynı Tailwind tonu.
   const highlightColors: Record<string, string> = {
-    blue: '#eff6ff', green: '#f0fdf4', red: '#fef2f2', emerald: '#ecfdf5'
+    blue: 'bg-blue-50/50', green: 'bg-green-50/50', red: 'bg-red-50/50', emerald: 'bg-emerald-50/50'
   };
   const textColors: Record<string, string> = {
-    blue: '#1d4ed8', green: '#15803d', red: '#b91c1c', emerald: '#065f46'
+    blue: 'text-blue-700', green: 'text-green-700', red: 'text-red-700', emerald: 'text-emerald-800'
   };
 
   return (
@@ -194,14 +197,12 @@ export default function GelirTablosuTab({
             {rows.map((row, i) => (
               <tr
                 key={i}
-                className={`border-b border-gray-50 ${row.separator ? 'border-t-2 border-t-gray-200' : ''}`}
-                style={{ background: row.highlight ? highlightColors[row.highlight] + '80' : 'transparent' }}
+                className={`border-b border-gray-50 ${row.separator ? 'border-t-2 border-t-gray-200' : ''} ${row.highlight ? highlightColors[row.highlight] : ''}`}
               >
                 <td className={`py-2.5 px-5 ${row.bold ? 'font-bold' : 'font-normal'} text-gray-800`} style={{ paddingLeft: row.indent ? `${20 + row.indent * 16}px` : '20px' }}>
                   {row.label}
                 </td>
-                <td className={`py-2.5 px-5 text-right font-mono ${row.bold ? 'font-bold' : ''}`}
-                  style={{ color: row.highlight ? textColors[row.highlight] : row.isNeg && row.value < 0 ? '#b91c1c' : '#111827' }}>
+                <td className={`py-2.5 px-5 text-right font-mono ${row.bold ? 'font-bold' : ''} ${row.highlight ? textColors[row.highlight] : row.isNeg && row.value < 0 ? 'text-red-700' : 'text-gray-900'}`}>
                   {fmt(row.value)}
                 </td>
                 <td className="py-2.5 px-5 text-right text-xs font-mono text-gray-400">
@@ -222,10 +223,12 @@ export default function GelirTablosuTab({
           // Bilinmeyen (null/NaN) değer 'zarar' kırmızısı ALMAZ — nötr gri.
           { label: ac(currentLanguage).brut_kar_marji, value: fmtPct(brutKarMarji), color: brutKarMarji === null ? '#9ca3af' : brutKarMarji >= 30 ? '#10b981' : brutKarMarji >= 15 ? '#f59e0b' : '#ef4444' },
           { label: ac(currentLanguage).faaliyet_kari, value: fmt(faaliyetKari), color: !Number.isFinite(faaliyetKari) ? '#9ca3af' : faaliyetKari >= 0 ? '#10b981' : '#ef4444' },
-          { label: ac(currentLanguage).net_donem_kari, value: fmt(netDonemKari), color: !Number.isFinite(netDonemKari) ? '#9ca3af' : netDonemKari >= 0 ? '#065f46' : '#b91c1c' },
+          // Kâr / zarar rengi SINIF (tablodaki satırla aynı tonlar; `.dark` karşılığı var). Satır içi #065f46 / #b91c1c koyu kartta
+          // 2,2–2,6'da kalıyordu. Bilinmeyen değer nötr gri, satır içi.
+          { label: ac(currentLanguage).net_donem_kari, value: fmt(netDonemKari), color: '#9ca3af', sinif: !Number.isFinite(netDonemKari) ? undefined : netDonemKari >= 0 ? 'text-emerald-800' : 'text-red-700' },
         ].map((kpi, i) => (
           <div key={i} className="apple-card p-4 text-center">
-            <div className="text-lg font-black" style={{ color: kpi.color }}>{kpi.value}</div>
+            <div className={`text-lg font-black ${kpi.sinif ?? ''}`} style={kpi.sinif ? undefined : { color: kpi.color }}>{kpi.value}</div>
             <div className="text-[10px] text-gray-500 mt-1">{kpi.label}</div>
           </div>
         ))}

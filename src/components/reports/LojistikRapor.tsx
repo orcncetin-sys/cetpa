@@ -687,9 +687,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         const urgent = aged.filter(o => o.age >= 3 && o.age < 7);
         const normal = aged.filter(o => o.age < 3);
         const buckets = [
-          { label: 'Critical (7+ days)', count: critical.length, revenue: critical.reduce((s,o)=>s+o.totalPrice,0), color: '#ef4444', bg: '#fef2f2' },
-          { label: 'Urgent (3-6 days)', count: urgent.length, revenue: urgent.reduce((s,o)=>s+o.totalPrice,0), color: '#f59e0b', bg: '#fffbeb' },
-          { label: 'Normal (0-2 days)', count: normal.length, revenue: normal.reduce((s,o)=>s+o.totalPrice,0), color: '#10b981', bg: '#f0fdf4' },
+          { label: 'Critical (7+ days)', count: critical.length, revenue: critical.reduce((s,o)=>s+o.totalPrice,0), color: '#ef4444', bg: 'bg-red-50' },
+          { label: 'Urgent (3-6 days)', count: urgent.length, revenue: urgent.reduce((s,o)=>s+o.totalPrice,0), color: '#f59e0b', bg: 'bg-amber-50' },
+          { label: 'Normal (0-2 days)', count: normal.length, revenue: normal.reduce((s,o)=>s+o.totalPrice,0), color: '#10b981', bg: 'bg-green-50' },
         ];
         if (aged.length === 0) {
           return (
@@ -705,7 +705,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
             <p className="text-xs text-gray-500 mb-4">Age-based prioritization of {aged.length} open orders</p>
             <div className="space-y-3">
               {buckets.map((b,i) => (
-                <div key={i} className="flex items-center justify-between p-3 rounded-xl" style={{ background: b.bg }}>
+                <div key={i} className={`flex items-center justify-between p-3 rounded-xl ${b.bg}`}>
                   <div>
                     <span className="text-sm font-bold" style={{ color: b.color }}>{b.label}</span>
                     <span className="text-xs text-gray-500 ml-2">{b.count} orders</span>
@@ -963,9 +963,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
             </div>
             <div className="space-y-1">
               {aging.map((a, i) => (
-                <div key={i} className="flex justify-between text-xs p-2 rounded-lg" style={{background: i >= 2 ? '#fef2f2' : '#f8fafc'}}>
+                <div key={i} className={`flex justify-between text-xs p-2 rounded-lg ${i >= 2 ? 'bg-red-50' : 'bg-gray-50'}`}>
                   <span className="text-gray-600 font-medium">{a.label}</span>
-                  <span className="font-bold" style={{color: i >= 2 ? '#ef4444' : '#6b7280'}}>{a.orders.length} orders · {fmtAna(a.orders.reduce((s,o)=>s+o.totalPrice,0),'full',0)}</span>
+                  <span className={`font-bold ${i >= 2 ? '' : 'text-gray-500'}`} style={i >= 2 ? {color: '#ef4444'} : undefined}>{a.orders.length} orders · {fmtAna(a.orders.reduce((s,o)=>s+o.totalPrice,0),'full',0)}</span>
                 </div>
               ))}
             </div>

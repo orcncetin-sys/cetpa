@@ -767,7 +767,7 @@ export default function IKRapor(ctx: ReportsCtx) {
                 <div className="text-lg font-black text-blue-700">{fmtAna(revenuePerEmp,'K',0)}</div>
                 <div className="text-[10px] text-gray-500 mt-0.5">Revenue/Employee (Annual)</div>
               </div>
-              <div className="rounded-xl p-3 text-center" style={{ background: payrollRatio <= 25 ? '#f0fdf4' : payrollRatio <= 40 ? '#fffbeb' : '#fef2f2' }}>
+              <div className={`rounded-xl p-3 text-center ${payrollRatio <= 25 ? 'bg-green-50' : payrollRatio <= 40 ? 'bg-amber-50' : 'bg-red-50'}`}>
                 <div className="text-lg font-black" style={{ color: payrollRatio <= 25 ? '#10b981' : payrollRatio <= 40 ? '#f59e0b' : '#ef4444' }}>{payrollRatio.toFixed(1)}%</div>
                 <div className="text-[10px] text-gray-500 mt-0.5">Payroll/Revenue Ratio</div>
               </div>

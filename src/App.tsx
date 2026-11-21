@@ -1,6 +1,7 @@
 import { useSekmeVerileri } from './hooks/useSekmeVerileri';
 import { useShallow } from 'zustand/react/shallow';
 import { zamanMs, zamanDate, ayAnahtari, gunAnahtari, bugunAnahtari, tarihSaatYaz } from './utils/zaman';
+import { yazdirmadaAcikTema } from './utils/yazdirmadaAcikTema';
 import AIChat from './components/AIChat';
 import ModuleHeader from './components/ModuleHeader';
 import MuhasebeGroupNav from './components/MuhasebeGroupNav';
@@ -741,6 +742,8 @@ function AppContent() {
     const uid = auth.currentUser?.uid;
     if (uid) setDoc(doc(db, 'userPrefs', uid), { darkMode }, { merge: true }).catch(() => {});
   }, [darkMode]);
+  // Yazdırma süresince `dark` sınıfı kalkar (gerekçe: utils/yazdirmadaAcikTema); `afterprint` güncel temayı ref'ten okur.
+  useEffect(() => yazdirmadaAcikTema(() => darkModeRef.current), []);
   const toast = useToast();
   const currentT = translations[currentLanguage];
   const dashT = currentLanguage === 'en' ? {

@@ -66,7 +66,7 @@ export default function CrmBloklar3({ reportsTab, orders, currentLanguage, fmtAn
                     <span className="text-xs text-gray-700 truncate flex-1">{c.name}</span>
                     <div className="flex items-center gap-1 shrink-0">
                       {[{ v: c.r, t: 'R' }, { v: c.f, t: 'F' }, { v: c.m, t: 'M' }].map(dim => (
-                        <span key={dim.t} className={`text-[9px] font-bold w-5 h-5 rounded flex items-center justify-center ${dim.v >= 4 ? 'bg-emerald-400 text-white' : dim.v >= 3 ? 'bg-amber-300 text-gray-800' : 'bg-red-200 text-gray-700'}`}>{dim.v}</span>
+                        <span key={dim.t} className={`text-[9px] font-bold w-5 h-5 rounded flex items-center justify-center ${dim.v >= 4 ? 'bg-emerald-400 text-white' : dim.v >= 3 ? 'bg-amber-300 text-amber-950' : 'bg-red-200 text-gray-700'}`}>{dim.v}</span>
                       ))}
                     </div>
                     <span className="text-xs font-bold text-gray-600 shrink-0 ml-1">{fmtAna(c.monetary,'K',0)}</span>
