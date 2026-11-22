@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Save, Eye, Settings2, Check, FileText,
@@ -495,7 +496,7 @@ export default function DocumentDesigner({ currentLanguage }: DocumentDesignerPr
               </div>
 
               {/* Right: Print Preview Area */}
-              <div className="lg:col-span-8 bg-gray-200/50 rounded-3xl p-8 border border-gray-100 shadow-inner overflow-y-auto max-h-[800px] print:p-0 print:bg-white print:max-h-none print:shadow-none print:border-none print:fixed print:inset-0 print:z-[300]">
+              <div className="lg:col-span-8 bg-gray-200/50 rounded-3xl p-8 border border-gray-100 shadow-inner overflow-y-auto max-h-[800px]">
                 <DocumentPreview template={templates[activeType]} />
               </div>
             </div>
@@ -503,14 +504,22 @@ export default function DocumentDesigner({ currentLanguage }: DocumentDesignerPr
         </div>
       )}
 
-      {/* CSS for print mode */}
-      <style>{`
-        @media print {
-          body * { visibility: hidden; }
-          .print-area, .print-area * { visibility: visible; }
-          .print-area { position: absolute; left: 0; top: 0; width: 100%; }
-        }
-      `}</style>
+      {/* Yazdırma kopyası (2026-11-22): belgenin kendisi, DOĞRUDAN <body> altında; yazdırmada gövdenin öteki çocukları (uygulama kökü
+          dâhil) gizlenir. Eski kural `body * { visibility: hidden }` ile her şeyi gizleyip `.print-area`'yı geri açıyordu, ama sınıfı
+          taşıyan öğe yoktu: sayfa BOŞ çıkıyordu. Sınıfı ekrandaki önizlemeye vermek de yetmiyordu: bu bileşenin kökü konumlandırılmış
+          (`relative`), belge ona göre yerleşip yüksekliği onunla sınırlanıyor, alt kısmı (toplamlar) kesiliyordu (Chrome → PDF ile
+          ölçüldü). Gövde altındaki kopya ata zincirinden bağımsızdır: sayfanın başından başlar, kesilmez, gerekirse sayfa atlar.
+          Gövde zemini beyaza çekilir (uygulamanın gri zemini belgenin altında şerit olarak basılıyordu). `print-color-adjust: exact`:
+          tarayıcının yazdırma penceresinde «Arka plan grafikleri» varsayılan olarak KAPALIDIR; o hâlde renkli şerit ve TOPLAM satırının
+          zemini basılmıyor, beyaz TOPLAM yazısı soluk griye dönüyordu (Chrome'da ölçüldü). Belgenin renkleri ayardan bağımsız basılır.
+          Kural YALNIZ kopya varken sayfadadır: tasarım sekmesinde tarayıcının olağan yazdırması boş sayfa vermez. */}
+      {mainTab === 'print' && templates[activeType] && createPortal(
+        <div className="print-area hidden print:block">
+          <style>{`@media print { body > *:not(.print-area) { display: none !important; } body { background: #fff !important; } .print-area { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`}</style>
+          <DocumentPreview template={templates[activeType]} />
+        </div>,
+        document.body,
+      )}
       {/* Delete confirm modal */}
       <AnimatePresence>
         {deleteConfirm && (
@@ -564,7 +573,7 @@ function DocumentPreview({ template }: { template: DocTemplate }) {
   const total = subtotal + vat;
 
   return (
-    <div className="bg-white shadow-xl mx-auto w-full max-w-[720px] p-10 flex flex-col text-[13px]" style={{ minHeight: '1010px' }}>
+    <div className="bg-white shadow-xl print:shadow-none mx-auto w-full max-w-[720px] p-10 flex flex-col text-[13px]" style={{ minHeight: '1010px' }}>
       {/* Header bar */}
       <div className="h-1.5 w-full rounded-full mb-8" style={{ backgroundColor: template.color }} />
 
