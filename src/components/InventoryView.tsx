@@ -43,6 +43,9 @@ import SortHeader from './SortHeader';
 import { confirmDelete } from '../lib/confirm';
 import ModuleHeader from './ModuleHeader';
 import { authFetch } from '../services/authFetch';
+import { isAllowed } from '../lib/rbac';
+import { stokDokumuMu, stokMaliyetDokumuIndir } from '../utils/stokMaliyetCsv';
+import { bugunAnahtari } from '../utils/zaman';
 import { type LabelItem } from './LabelSheetModal';
 
 import { type InventoryItem, type InventoryMovement, type Warehouse, type Consignment, type StockDiscrepancy } from '../types';
@@ -567,6 +570,33 @@ const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
+  // Stok maliyet dökümü (08.12.2026): kart başına miktar, birim maliyet, stok değeri, yıl içi alış / satış. Sunucu kapısı
+  // `mikroFaturalar` OKUMA (Yönetici, Müdür, Muhasebe); düğme AYNI kuralla çizilir (geçemeyen rolde çizilmez, istek atılmaz).
+  const maliyetDokumuIndirebilir = isAllowed(depoRolu, 'mikroFaturalar', 'read');
+  const [maliyetDokumuYukleniyor, setMaliyetDokumuYukleniyor] = useState(false);
+  const handleMaliyetDokumu = async () => {
+    if (!maliyetDokumuIndirebilir || maliyetDokumuYukleniyor) return;
+    setMaliyetDokumuYukleniyor(true);
+    try {
+      const r = await authFetch('/api/reports/stok-maliyet-dokumu');
+      const j: unknown = await r.json();
+      if (!r.ok || !stokDokumuMu(j)) {
+        const hata = j && typeof j === 'object' && typeof (j as { error?: unknown }).error === 'string' ? (j as { error: string }).error : `HTTP ${r.status}`;
+        setImportResult(`Maliyet dökümü alınamadı: ${hata}`);
+        return;
+      }
+      stokMaliyetDokumuIndir(j, bugunAnahtari());
+      // Uyarı sayısı: yalnız veriye bağlı olanlar (kalıcı uyarılar her dökümde aynıdır; sayısını sunucu verir, burada sabit YOK).
+      const ekUyari = j.bilgi.uyarilar.length - j.bilgi.kaliciUyariSayisi;
+      setImportResult(`Maliyet dökümü indirildi: ${j.bilgi.dokumdekiKart} kart · stok değeri ${paraYaz(j.bilgi.stokDegeriToplami)} (KDV hariç)`
+        + (ekUyari > 0 ? ` · ${ekUyari} uyarı dosyanın başındaki «Bilgi» bölümünde` : ''));
+    } catch {
+      setImportResult('Maliyet dökümü alınamadı: sunucuya ulaşılamadı.');
+    } finally {
+      setMaliyetDokumuYukleniyor(false);
+    }
+  };
+
   const handleAutoReorder = async () => {
     if (!otomatikSasAcabilir) return;
     setAutoReorderLoading(true);
@@ -669,6 +699,17 @@ const InventoryView: React.FC<InventoryViewProps> = ({
           >
             <Download className="w-4 h-4" />
           </button>
+          {maliyetDokumuIndirebilir && (
+            <button
+              onClick={() => void handleMaliyetDokumu()}
+              disabled={maliyetDokumuYukleniyor}
+              className="apple-button-secondary px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold disabled:opacity-50"
+              title={currentLanguage === 'tr' ? 'Stok maliyet dökümü: kart başına miktar, birim maliyet, stok değeri, yıl içi alış ve satış (CSV)' : 'Stock cost report (CSV)'}
+            >
+              <Download className="w-4 h-4" />
+              {maliyetDokumuYukleniyor ? (currentLanguage === 'tr' ? 'Hazırlanıyor…' : 'Preparing…') : (currentLanguage === 'tr' ? 'Maliyet dökümü' : 'Cost report')}
+            </button>
+          )}
           {onPrintLabels && (
             <button
               onClick={() => {

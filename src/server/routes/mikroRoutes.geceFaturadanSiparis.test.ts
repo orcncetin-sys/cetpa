@@ -1,6 +1,8 @@
 /**
- * mikroRoutes.geceFaturadanSiparis.test.ts — 03:20 gece Mikro işinin YENİ son adımı: faturadan sipariş türetme
- * (şartname `.wf/SARTNAME-fatura-govde-ve-gece-mf.md` G3 / G3a, § 3 ve § 6; 2026-10-18).
+ * mikroRoutes.geceFaturadanSiparis.test.ts — 03:20 gece Mikro işinin faturadan sipariş türetme adımı
+ * (şartname `.wf/SARTNAME-fatura-govde-ve-gece-mf.md` G3 / G3a, § 3 ve § 6; 2026-10-18). 08.12.2026'dan beri adımın ardında
+ * e-belge çekimi (iki satır) ve stok miktarı durur: gecenin son dört satırı faturadan-siparis → GelenFaturalarV2 →
+ * EIrsaliyeListesiV2 → GenelAmacliMaliyetListesiV2 (şartname «e-belge gece» EH1; adımın kendi testi mikroRoutes.ebelgeGece.test.ts).
  *
  * NEDEN VAR: kullanıcı «son evrak 16.10 görünüyor, otomatik olarak çalışmıyor demekki cron». Canlı gece işi 14 iş koşturuyordu
  * (13 SQL tanımı + GİB durum taraması); MF siparişleri yalnız panelin «Faturadan Sipariş Türet» / «Tümünü Çek»iyle oluşuyordu.
@@ -104,26 +106,29 @@ describe('03:20 gece işi — faturadan sipariş adımı (G3)', () => {
     const denetimler = vi.mocked(d.C.writeAuditLog).mock.calls.map(c => String(c[1]));
     expect(denetimler.filter(a => /Faturadan Sipariş|faturadan-siparis/.test(a))).toEqual([]);
     expect(denetimler).toHaveLength(13);
-    // Adım stok miktarı adımından (şartname «Mikro bağlantı A» AH1, 2026-11-05: gecenin SON adımı) hemen ÖNCEDİR.
-    expect(islemler(d).slice(-2)).toEqual(['faturadan-siparis', 'GenelAmacliMaliyetListesiV2']);
+    // Gecenin SON DÖRT satırı (şartname «e-belge gece» EH1, 08.12.2026): faturadan sipariş → e-belge çekiminin iki satırı → stok
+    // miktarı (şartname «Mikro bağlantı A» AH1, 2026-11-05: gecenin SON adımı). GİB taraması → faturadan sipariş arasına iş girmez.
+    expect(islemler(d).slice(-4)).toEqual(['faturadan-siparis', 'GelenFaturalarV2', 'EIrsaliyeListesiV2', 'GenelAmacliMaliyetListesiV2']);
   });
 
-  it('SIRA: fatura aynası < stok hareketleri < cari bakiye < banka / kasa < GİB taraması < faturadan-siparis < stok miktarı (syncLog çağrı sırası; 18 satır)', async () => {
+  it('SIRA: fatura aynası < stok hareketleri < cari bakiye < banka / kasa < GİB taraması < faturadan-siparis < gelen e-fatura < e-irsaliye < stok miktarı (syncLog çağrı sırası; 20 satır)', async () => {
     const { d } = await kostur({ belgeler: { mikroFaturalar: [BASLIK] } });
     const ad = islemler(d);
     const ilk = (islem: string) => ad.indexOf(islem);
     // Bakiye satırının işlem adı cari hareket importuyla AYNI (`SQL:CARI_HESAP_HAREKETLERI`); hedefiyle (`cariBalances`) ayrılır.
     const bakiye = d.syncLog.mock.calls.findIndex(c => c[0] === 'SQL:CARI_HESAP_HAREKETLERI' && c[1] === 'cariBalances');
     // Banka / kasa bakiyesi (şartname «Mikro bağlantı B» BH17): cari bakiyeden SONRA, GİB'den ÖNCE.
+    // E-belge çekimi (şartname «e-belge gece» EG6): faturadan siparişten SONRA, stok miktarından ÖNCE; iki satır.
     const sira = [ilk('SQL:CARI_HESAP_HAREKETLERI cha'), ilk('SQL:STOK_HAREKETLERI'), bakiye, ilk('banka-kasa-bakiye'), ilk('EBelgeDurumSorgulamaV2'),
-      ilk('faturadan-siparis'), ilk('GenelAmacliMaliyetListesiV2')];
+      ilk('faturadan-siparis'), ilk('GelenFaturalarV2'), ilk('EIrsaliyeListesiV2'), ilk('GenelAmacliMaliyetListesiV2')];
     expect(sira.every(i => i >= 0), ad.join(' → ')).toBe(true);
     expect([...sira].sort((a, b) => a - b)).toEqual(sira);
-    expect(new Set(sira).size).toBe(7);
-    // 13 SQL tanımı + bakiye + banka / kasa + GİB + faturadan-siparis + stok miktarı (G4: 14 → 15; «Mikro bağlantı A»: 15 → 17;
-    // «Mikro bağlantı B»: 17 → 18).
-    expect(ad).toHaveLength(18);
+    expect(new Set(sira).size).toBe(9);
+    // 13 SQL tanımı + bakiye + banka / kasa + GİB + faturadan-siparis + gelen e-fatura + e-irsaliye + stok miktarı (G4: 14 → 15;
+    // «Mikro bağlantı A»: 15 → 17; «Mikro bağlantı B»: 17 → 18; «e-belge gece»: 18 → 20).
+    expect(ad).toHaveLength(20);
     expect(ad.filter(x => x === 'faturadan-siparis')).toHaveLength(1);
+    expect(ad.filter(x => x === 'GelenFaturalarV2' || x === 'EIrsaliyeListesiV2')).toHaveLength(2);
   });
 
   it('kalem yenileme gece KOŞMAZ: eski biçimli kalemi olan MF siparişinin kalemi YAZILMAZ (yalnız elle önizle → uygula)', async () => {
@@ -179,14 +184,14 @@ describe('gece adımının syncLog sözleşmesi — dört sonucun her biri TAM B
     expect(d.koleksiyon('orders')).toEqual([]);
   });
 
-  it('istisna → false, hata metni; öteki 17 iş etkilenmez (hepsi günlükte, adım yine stok miktarından hemen önce tek satır)', async () => {
+  it('istisna → false, hata metni; öteki 19 iş etkilenmez (hepsi günlükte, adım yine e-belge çekiminden hemen önce tek satır)', async () => {
     const { d } = await kostur({ belgeler: { mikroFaturalar: [BASLIK], orders: () => { throw new Error('orders okunamadı'); } } });
     const satirlar = geceSatirlari(d);
     expect(satirlar).toHaveLength(1);
     expect(satirlar[0].slice(3, 6)).toEqual([false, null, 'orders okunamadı']);
     const ad = islemler(d);
-    expect(ad).toHaveLength(18);
-    expect(ad.slice(-2)).toEqual(['faturadan-siparis', 'GenelAmacliMaliyetListesiV2']);
+    expect(ad).toHaveLength(20);
+    expect(ad.slice(-4)).toEqual(['faturadan-siparis', 'GelenFaturalarV2', 'EIrsaliyeListesiV2', 'GenelAmacliMaliyetListesiV2']);
     expect(ad.filter(x => x.startsWith('SQL:'))).toHaveLength(14);     // 13 tanım + cari bakiye (`SQL:CARI_HESAP_HAREKETLERI` / cariBalances)
     expect(ad).toContain('EBelgeDurumSorgulamaV2');
   });

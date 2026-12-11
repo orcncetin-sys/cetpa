@@ -24,13 +24,13 @@ const SIPARISLER = [
   { id: 'ord-1', status: 'Delivered', totalPrice: 600, createdAt: DUN },
 ];
 
-async function ozet(siparisler: Array<Record<string, unknown>>) {
+async function ozet(siparisler: Array<Record<string, unknown>>, cariler: Array<Record<string, unknown>> = []) {
   const app = sahteApp();
   const C: ReportsRouteCtx = {
     getAdminDb: () => ({}) as ReturnType<ReportsRouteCtx['getAdminDb']>,
     requireAuth: gecir, requireStaff: gecir,
     getUserCompanyId: async () => 'cid-1',
-    loadCompanyDocs: async (coll: string) => (coll === 'orders' ? siparisler : []),
+    loadCompanyDocs: async (coll: string) => (coll === 'orders' ? siparisler : coll === 'leads' ? cariler : []),
     requireCollectionAccess: () => gecir,
   };
   reportsRoutes(app as unknown as Parameters<typeof reportsRoutes>[0], C);
@@ -51,5 +51,49 @@ describe('GET /api/reports/summary — kaynaksız MF ciro dışı (B2)', () => {
   it('işaretli MF yoksa sayaç 0 ve ciro bugünkü gibi', async () => {
     const { govde } = await ozet(SIPARISLER.slice(1));
     expect(govde.revenue).toMatchObject({ total: 900, kaynaksizDisi: { adet: 0 } });
+  });
+});
+
+// Damga biçimli `createdAt` (08.12.2026). Veri bu uca HAM JSON gelir (`loadCompanyDocs` canlandırmaz); uygulamadan açılan sipariş ve
+// Mikro'dan aktarılan cari tarihini `{_seconds,_nanoseconds}` zarfı olarak saklar. Yerel `dateOf` zarfı tanımıyor, kaydı 1970 sayıyordu:
+// sipariş ne «son 30 gün»e ne «önceki 30 gün»e giriyor, Pano rozetleri o siparişler yokmuş gibi hesaplanıyordu.
+// Mutasyon (yapılıp geri alındı, raporda): `zamanMs(o.createdAt)` yerine yalnız metni çözen eski davranış → ilk iki test ve cari testi
+// kırmızı; `?? NaN` yerine `?? now.getTime()` → «tarihi olmayan» testi ve cari testi kırmızı; `<= tSimdi` silinir → sınır testi kırmızı;
+// cari penceresi `t60` yapılır → cari testi kırmızı.
+const damga = (gunOnce: number) => ({ _seconds: Math.floor((Date.now() - gunOnce * 86400000) / 1000), _nanoseconds: 0 });
+
+describe('GET /api/reports/summary — damga biçimli createdAt (ham `{_seconds,_nanoseconds}`)', () => {
+  it('dünkü damgalı sipariş «son 30 gün» sayısına, cirosuna ve teslim sayısına girer', async () => {
+    const { govde, kod } = await ozet([{ id: 'ord-d1', status: 'Delivered', totalPrice: 250, createdAt: damga(1) }]);
+    expect(kod).toBe(200);
+    expect(govde.orders).toEqual({ count: 1, prevCount: 0, delta: 1 });
+    expect(govde.revenue).toMatchObject({ total: 250, prev: 0, delta: 250 });
+    expect(govde.delivered).toBe(1);
+  });
+
+  it('pencere sınırları damgada da aynı: 45 gün önceki «önceki 30 gün»e girer; 75 gün önceki ve yarınki hiçbirine girmez', async () => {
+    const { govde } = await ozet([
+      { id: 'ord-d1', status: 'Pending', totalPrice: 250, createdAt: damga(1) },
+      { id: 'ord-d45', status: 'Delivered', totalPrice: 400, createdAt: damga(45) },
+      { id: 'ord-d75', status: 'Delivered', totalPrice: 5000, createdAt: damga(75) },
+      { id: 'ord-yarin', status: 'Pending', totalPrice: 7000, createdAt: damga(-1) },
+    ]);
+    expect(govde.orders).toEqual({ count: 1, prevCount: 1, delta: 0 });
+    expect(govde.revenue).toMatchObject({ total: 250, prev: 400, delta: -150 });
+  });
+
+  it('tarihi olmayan ya da çözülemeyen sipariş iki pencereye de girmez (uydurma tarih yok)', async () => {
+    const { govde } = await ozet([
+      { id: 'ord-tarihsiz', status: 'Delivered', totalPrice: 900 },
+      { id: 'ord-bozuk', status: 'Delivered', totalPrice: 900, createdAt: 'tarih değil' },
+      { id: 'ord-bos-zarf', status: 'Delivered', totalPrice: 900, createdAt: {} },
+    ]);
+    expect(govde.orders).toEqual({ count: 0, prevCount: 0, delta: 0 });
+    expect(govde.revenue).toMatchObject({ total: 0, prev: 0, delta: 0 });
+  });
+
+  it('`leads.new30`: damgalı cari son 30 günde sayılır; 40 gün önceki ve tarihsiz sayılmaz', async () => {
+    const { govde } = await ozet([], [{ id: 'c-3', createdAt: damga(3) }, { id: 'c-40', createdAt: damga(40) }, { id: 'c-tarihsiz' }]);
+    expect(govde.leads).toEqual({ total: 3, new30: 1 });
   });
 });

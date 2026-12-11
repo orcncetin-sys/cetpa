@@ -51,6 +51,7 @@ import {
   mirrorMikroStoklar,
 } from '../mikroMirror.js';
 import { pgServerTimestamp, resolveSentinels } from '../pgShim.js';
+import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { faturaEttnEkle, faturaGecisiYaz, faturaGuncelIsareti, faturaSonucunuYaz, faturaTalebiniGeriAl, faturaTalepEt, type FaturaBaglami, type FaturaHavuzu, type SonucYazimi, type TalepSonucu } from '../mikro/faturaGonderimi.js';
 import { cetpaEttnAnahtari } from '../../lib/ettn.js';
 import { FATURA_GONDERIM_ALANI } from '../../lib/faturaGonderimi.js';
@@ -134,7 +135,7 @@ import {
   satisFaturasiHareketleri, mfKalemleri, kalemYenilenmeli,
   kalemleriBirimle, okumaArizasiUyarisi, OKUMA_ARIZASI_ESIK, type SiparisSatiri,
 } from '../mikro/eslemeFatura.js';
-import { eBelgeNormalize, eBelgeleriNormalize, cariHareketYonOzeti } from '../mikro/eBelge.js';
+import { eBelgeleriNormalize, cariHareketYonOzeti } from '../mikro/eBelge.js';
 import { ilkBes, kaynaksizNotu, kaynaksizIsaretNotu, kaynaksizEsikNotu } from '../mikro/faturadanSiparisNotu.js';
 import { MF_KAYNAKSIZ_ESIGI, mfKaynaksizIsaretle } from '../mikro/mfKaynaksizIsareti.js';
 import { OB1_SORGULARI, BANKA_KASA_ISLEM, BANKA_KASA_YAZICI, bankaKasaGecisiCalistir, bankaKasaGecisNotu } from '../mikro/bankaKasaBakiye.js';
@@ -1364,7 +1365,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
      *  cari-hareket + fatura-listesi 'tam' (ÖLÇÜLDÜ: 1.594 satır); SIPARISLER/STOK_HAREKETLERI ÖLÇÜLMEDİ →
      *  90 gün KALIR, `SELECT COUNT(*)` ölçülünce 'tam'a alınır. */
     gecePenceresi?: 'tam' | { gun: number };
-    /** TERS süpürge (2026-09-25 `mikroIptalFaturalar`; 2026-10-02 `mikroFaturalar`; 2026-11-05 `mikroCariHareketler`): koşu başarılıysa, sayfa tavanına ÇARPMADIYSA,
+    /** TERS süpürge (2026-09-25 `mikroIptalFaturalar`; 2026-10-02 `mikroFaturalar`; 2026-11-05 `mikroCariHareketler`; 2026-11-06 `mikroFiyatListeleri`): koşu başarılıysa, sayfa tavanına ÇARPMADIYSA,
      *  üst sınır YOKSA, tüm satırlar GUID taşıyorsa VE Mikro'daki satır SAYISI okunanla tutuyorsa — bu koşunun tarih penceresine
      *  düşen ama sonuçta OLMAYAN kiracı dokümanı silinir (Mikro'da kayıt silindi / koşuldan çıktı / iptali geri alındı).
      *  NEDEN mikroFaturalar'da da: Mikro kayıt SİLEBİLİYOR (satış 325, ölçüm 2026-10-02 — Cetpa'da 709, Mikro'da 708 fatura);
@@ -1380,6 +1381,12 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
      *  ve süpürge atlanır — güvenli yön). SİLME TAVANI: 20'den fazla VE pencere içindekilerin %10'undan fazlası silinecekse hiçbiri
      *  silinmez (Mikro bağlantısı yanlış firmaya dönerse tüm kopyaların silinmesine karşı). */
     tersSupurge?: boolean;
+    /** Ters süpürge özetinde silinen sayıdan SONRAKİ bütün ifade (ör. `fiyat satırı Mikro'da artık yok, kaldırıldı` →
+     *  « — 4 fiyat satırı Mikro'da artık yok, kaldırıldı»). Verilmezse eski iki dal birebir: `iptalKolonu`'lu tanımda «Mikro'da artık
+     *  yok (silinmiş ya da koşuldan çıkmış)», `iptalKolonu`'suz tanımda «artık sonuçta yok (iptali geri alındı / silindi)». İkincisi
+     *  iptal listesi (`mikroIptalFaturalar`) için yazıldı; iptal kavramı olmayan bir aynada yanlış neden söylerdi (şartname
+     *  `.wf/SARTNAME-fiyat-ters-supurge.md` FH8). */
+    tersSupurgeNedeni?: string;
     postProcess?: (rows: Record<string, unknown>[], companyId: string) => Promise<string | null>;
   };
 
@@ -1680,10 +1687,13 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
             + `${guidsizSatir === total ? ' (TÜM satırlar — tabloda GUID kolonu yok, import tekrarlanmamalı)' : ''}`
           : '')
         + (tersSupurulen > 0
-          // Geçerli kayıt listesinde (iptalKolonu'lu tanım) "sonuçta yok" = Mikro'dan silinmiş / fatura koşulundan çıkmış.
-          ? (opts.iptalKolonu
-            ? ` — ${tersSupurulen} kayıt Mikro'da artık yok (silinmiş ya da koşuldan çıkmış), kaldırıldı`
-            : ` — ${tersSupurulen} kayıt artık sonuçta yok (iptali geri alındı / silindi), kaldırıldı`)
+          // Tanım kendi nedenini verdiyse o (FH8); yoksa: geçerli kayıt listesinde (iptalKolonu'lu tanım) "sonuçta yok" = Mikro'dan
+          // silinmiş / fatura koşulundan çıkmış.
+          ? (opts.tersSupurgeNedeni
+            ? ` — ${tersSupurulen} ${opts.tersSupurgeNedeni}`
+            : opts.iptalKolonu
+              ? ` — ${tersSupurulen} kayıt Mikro'da artık yok (silinmiş ya da koşuldan çıkmış), kaldırıldı`
+              : ` — ${tersSupurulen} kayıt artık sonuçta yok (iptali geri alındı / silindi), kaldırıldı`)
           : '')
         + (tersSupurgeNotu ? ` — ${tersSupurgeNotu}` : '');
       // Senkronizasyon Geçmişi bu koleksiyonu okur — import'lar 2026-07-31'e
@@ -2341,6 +2351,18 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       { ad: 'faturaSatirIptalDagilimi',
         sql: "SELECT sth_evraktip, ISNULL(sth_iptal, 0) AS iptal, COUNT(*) AS adet FROM STOK_HAREKETLERI " +
              "WHERE sth_evraktip IN (3, 4) GROUP BY sth_evraktip, ISNULL(sth_iptal, 0) ORDER BY 1, 2" },
+      // STOK HAREKETİ SINIF DAĞILIMI (SK4, şartname «stok maliyet dökümü» 08.12.2026). Döküm (server/rapor/stokMaliyetDokumu) iadeyi
+      // `sth_normal_iade` ile sınıflar ve depo transferini (evrak tipi 2) sınıflandırmaz: transferin `sth_tip` değeri ve iade bayrağının
+      // gerçek dağılımı canlıda ÖLÇÜLMEDİ. Bu sorgu onu ölçer; transfer ve iade kuralı çıktıya göre kesinleşir. `depoFarkli`: 1 = giriş
+      // deposu ≠ çıkış deposu, 0 = aynı, NULL = depolardan biri boş. Kolon adları kodda kullanılan gerçek adlar (sth_cins /
+      // sth_normal_iade: server/mikro/govdeFaturaIrsaliye.ts, seriOzet.ts; depo kolonları: yukarıdaki `sthDepoKolonOrnegi`).
+      { ad: 'sthSinifDagilimi',
+        sql: 'SELECT sth_evraktip, sth_tip, sth_cins, sth_normal_iade, ' +
+             'CASE WHEN sth_giris_depo_no = sth_cikis_depo_no THEN 0 WHEN sth_giris_depo_no <> sth_cikis_depo_no THEN 1 END AS depoFarkli, ' +
+             'COUNT(*) AS adet, SUM(sth_miktar) AS miktar FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 ' +
+             'GROUP BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade, ' +
+             'CASE WHEN sth_giris_depo_no = sth_cikis_depo_no THEN 0 WHEN sth_giris_depo_no <> sth_cikis_depo_no THEN 1 END ' +
+             'ORDER BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade' },
       // Ö-B1 (şartname «Mikro bağlantı B» § 3.2 + BH3–BH6, 05.11.2026): banka / kasa bakiye kuralı yazılmadan önceki ölçü. Sorgular
       // ve kolon kanıtı tek yerde (server/mikro/bankaKasaBakiye `OB1_SORGULARI`; çit bankaKasaBakiye.test T-B1-8). Salt okuma.
       ...OB1_SORGULARI,
@@ -2950,7 +2972,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
   /** GİB / alıcı durumu taraması — gece cron'u ve `POST /api/mikro/import/gib-durum` AYNI gövdeyi koşar (mikro/gibDurumTarama.ts,
    *  kural lib/gibDurum.ts). Yalnız kiracının kendi `mikroFaturalar` dokümanlarını okur ve yalnız `gibDurum` + `gibRed` yazar;
    *  `update` var olmayan dokümanı diriltmez (pgShim). Mikro'ya YAZMAZ (durum sorgusu salt okuma). */
-  async function gibDurumCalistir(companyId: string, butceMs: number, actor: { uid: string; email: string }) {
+  async function gibDurumTaramasi(companyId: string, butceMs: number, actor: { uid: string; email: string }) {
     const t0 = Date.now();
     const faturalar = (await C.loadCompanyDocs('mikroFaturalar', companyId)) as unknown as TaramaFaturasi[];
     const s = await gibDurumTara({
@@ -2982,6 +3004,23 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const basarisiz = s.aday > 0 && s.soruldu === 0 && s.hata > 0;
     await C.writeSyncLog('EBelgeDurumSorgulamaV2', 'mikroFaturalar', `GİB durum taraması: ${not}`, !basarisiz, null, basarisiz ? s.ilkHata : null, Date.now() - t0, actor);
     return { s, not, basarisiz };
+  }
+  /** Tarama + e-Belge durum belgesinin `durumSorgu` bloğu (şartname «e-belge gece» EG4, 08.12.2026): Pano E-Belge kartı ve e-Belge
+   *  Merkezi rozeti bu bloğu okur (eskiden elle tıklanan `settings/gib.connected`). TEK yerde, gece ve elle uç için AYNI ölçüt:
+   *    • Mikro en az bir belgeye durum döndü (`soruldu > 0`) → başarılı (kısmi hata ve kalan sayısı notta);
+   *    • aday var, hiçbiri yanıt almadı (`basarisiz`: syncLog ile aynı ölçüt) → başarısız;
+   *    • ikisi de değilse (aday yok) blok YAZILMAZ: sorgu yapılmadan «GİB bağlı» denmez, önceki kayıt kendi zamanıyla kalır;
+   *    • istisna → başarısız yazılır, istisna çağırana AYNEN ulaşır (gece adımının ve ucun `catch` davranışı değişmez). */
+  async function gibDurumCalistir(companyId: string, butceMs: number, actor: { uid: string; email: string }) {
+    try {
+      const r = await gibDurumTaramasi(companyId, butceMs, actor);
+      if (r.s.soruldu > 0) await eBelgeDurumYaz(companyId, 'durumSorgu', true, r.not);
+      else if (r.basarisiz) await eBelgeDurumYaz(companyId, 'durumSorgu', false, r.not);
+      return r;
+    } catch (e) {
+      await eBelgeDurumYaz(companyId, 'durumSorgu', false, (e instanceof Error ? e.message : String(e)).slice(0, 200));
+      throw e;
+    }
   }
 
   /** POST /api/mikro/import/gib-durum — satış e-belgelerinin GİB / alıcı durumunu şimdi sorgula (Entegrasyon ekranı düğmesi).
@@ -3200,10 +3239,35 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       ] : []),
     ];
     const sonuc: Record<string, unknown> = {};
+    // `hata` yalnız hata VARKEN dolar: `mikroHata` hata metni bulamayınca yedek metnini («Mikro API yanıt vermedi.») döndürür;
+    // başarılı yanıtta koşulsuz çağrılınca ölçüm kendini yalanlıyordu (ok: true + dolu ham + «yanıt vermedi»).
+    const taniHatasi = (ok: boolean, data: unknown): string | null => {
+      const r0 = ((data as Record<string, unknown> | null)?.result as Record<string, unknown>[] | undefined)?.[0];
+      return !ok || !r0 || r0.IsError ? mikroHata(data) : null;
+    };
     for (const d of denemeler) {
       try {
         const { ok, status, data } = await mikroPost('GelenFaturalarV2', d.p);
-        sonuc[d.ad] = { ok, status, hata: mikroHata(data), ham: data };
+        sonuc[d.ad] = { ok, status, hata: taniHatasi(ok, data), ham: data };
+      } catch (e) {
+        sonuc[d.ad] = { hata: (e as Error).message };
+      }
+    }
+    // ZARF İÇİ denemeler (şartname «e-belge gece» EG13, 08.12.2026). A–F denemeleri parametreleri `Mikro` zarfının DIŞINDA gönderir;
+    // API belgesinde ise zarfın İÇİNDEDİR. Dördü de aynı hatayı aldığı için «Mikro'nun kendi hatası» sanıldı: ölçüm kördü. G, çekme
+    // ucunun ve gece adımının bugün gönderdiği biçimdir; A ile yan yana okununca kök neden canlıda tek istekle görülür.
+    // e-İrsaliye listesi canlıda HİÇ ölçülmedi (EG7): gece çekiminin eşleyicisi alan adlarını desenle arıyor; ham yanıt görülmeden
+    // doğrulanamaz. İki yön (EIrsaliyeTipi 0 = giden, 1 = gelen). Hepsi son 90 gün, Size 5.
+    const doksanGunOnce = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+    const zarfIci: Array<{ ad: string; yontem: 'GelenFaturalarV2' | 'EIrsaliyeListesiV2'; p: Record<string, unknown> }> = [
+      { ad: 'G_zarf_ici', yontem: 'GelenFaturalarV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, GIBFaturaNo: '', VKNo: '', Size: 5, Index: 0 } },
+      { ad: 'I_eirsaliye_giden', yontem: 'EIrsaliyeListesiV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, Size: 5, Index: 0, EIrsaliyeTipi: 0 } },
+      { ad: 'J_eirsaliye_gelen', yontem: 'EIrsaliyeListesiV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, Size: 5, Index: 0, EIrsaliyeTipi: 1 } },
+    ];
+    for (const d of zarfIci) {
+      try {
+        const { ok, status, data } = await mikroPost(d.yontem, d.p, true);
+        sonuc[d.ad] = { ok, status, hata: taniHatasi(ok, data), ham: data };
       } catch (e) {
         sonuc[d.ad] = { hata: (e as Error).message };
       }
@@ -3531,14 +3595,24 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // Sayfalama `ORDER BY <siralama> OFFSET n ROWS FETCH NEXT 500` ile yapılıyor.
     // SQL Server'da ORDER BY tekil DEĞİLSE sayfalar arası sıra GARANTİ EDİLMEZ:
     // aynı satır iki sayfada çıkabilir, başka bir satır hiç çıkmayabilir.
-    // `sfiyat_stokkod` tekil değil — bu tablonun PK'sı
-    // (sfiyat_stokkod, sfiyat_listesirano) ve her SKU'nun 4 fiyat kademesi için
-    // 4 satırı var. Bir SKU'nun kademeleri sayfa sınırına denk geldiğinde bazı
-    // kademeler MÜKERRER inip bazıları HİÇ İNMİYORDU — yani ürün fiyatı sessizce
-    // yanlış/eksik güncelleniyordu. Diğer 11 import zaten _Guid ile sıralıyor;
-    // bu tablonun GUID'i (sfiyat_Guid) secimKolonlari'nda var ama sıralamada
-    // kullanılmıyordu. Tam PK ile sıralamak tekilliği garanti eder.
-    siralama: 'sfiyat_stokkod, sfiyat_listesirano',
+    // `sfiyat_stokkod` tekil değil: bir SKU'nun birden çok fiyat satırı olabilir.
+    // Bir SKU'nun satırları sayfa sınırına denk geldiğinde bazıları MÜKERRER inip
+    // bazıları HİÇ İNMİYORDU — yani ürün fiyatı sessizce yanlış/eksik
+    // güncelleniyordu.
+    //
+    // (sfiyat_stokkod, sfiyat_listesirano) çifti de tekil SAYILMAZ (şartname
+    // fiyat-ters-supurge FH12, 2026-11-20): bu tablonun anahtarı ÖLÇÜLMEDİ. Mikro
+    // fiyat gövdesi depo sıra no ve ödeme planı da taşır (`govdeStokCari.ts`
+    // `MikroStokFiyatSatiri`); aynı (kod, liste) altında ikinci satır açılırsa
+    // sayfa sınırında sıra yine belirsizleşir ve küme sağlaması ters süpürgeyi
+    // atlar. Tekillik GUID ile sağlanır: son eşitlik bozucu `sfiyat_Guid`
+    // (secimKolonlari'nda var). `postProcess`'teki «İLKİ kalır» seçimi de böylece
+    // her koşuda aynı satırı seçer.
+    // SONUCU (bilerek): bileşik sıralama şema denetiminden geçmez; `sfiyat_Guid`
+    // şemada YOKSA ilk sayfa sorgusu hatayla düşer ve import hiçbir şey yazmaz.
+    // Eskiden GUID'siz satırlarla sürer, her koşuda MÜKERRER belge üretirdi;
+    // sessiz mükerrer yerine yüksek sesli hata. Canlıda kolon var (belge kimliği).
+    siralama: 'sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid',
     collection: 'mikroFiyatListeleri',
     label: 'Mikro Satış Fiyat Listeleri',
     // Kolon adları çalışma anında şemaya karşı süzülür (olmayan ad import'u öldürmez).
@@ -3547,6 +3621,15 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // yedek — süzgeç olmayanı zaten düşürür).
     secimKolonlari: ['sfiyat_Guid', 'sfiyat_stokkod', 'sfiyat_listesirano', 'sfiyat_fiyati',
                      'sfiyat_doviz', 'sfiyat_doviz_cinsi', 'sfiyat_deposu', 'sfiyat_iskonto1'],
+    // TERS SÜPÜRGE (2026-11-06, şartname `.wf/SARTNAME-fiyat-ters-supurge.md`): `mikroFiyatListeleri` saf Mikro aynasıdır ve import
+    // yalnız `set(merge)` yapar; Mikro'dan silinen fiyat satırının kopyası sonsuza dek kalıyordu (ölçüm 06.11.2026: aynada 2.079,
+    // Mikro'da 2.075; fark stok kodu göçünde Mikro'nun kaldırdığı 4 eski IZMIRFIRCA kodu). Belge kimliği `sfiyat_Guid`'dir (yazımdaki
+    // `findKey(/_Guid$/)` ile aynı türetim; GUID düşerse satır GUID'siz sayılır ve süpürge atlanır). Tanımda `tarihKolonu` YOK: pencere
+    // kiracının bütün belgeleri; etiketsiz ve başka kiracının belgesi aday değildir. Ortak gövdenin bütün güvenlik koşulları geçerli
+    // (tavan, üst sınır, boş sonuç, küme sağlaması, silme tavanı). KART FİYATINA DOKUNULMAZ: `postProcess` Mikro'nun taze satırlarından
+    // yazar; Mikro'dan silinen fiyat karttan düşürülmez (elle girilmiş fiyat korunur, ayrı iş kararı — FH5).
+    tersSupurge: true,
+    tersSupurgeNedeni: "fiyat satırı Mikro'da artık yok, kaldırıldı",
     postProcess: async (rows, companyId) => {
       if (!C.getAdminDb()) return null;
       // Desenler SABİTLENMİŞ ve en spesifikten başlar. Gevşek /fiyat/i kullanılamaz:
@@ -3834,6 +3917,8 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // GECE_PENCERESI_GUN gün. 90 = POLİTİKA (tam geçmişi her gece yeniden çekmek gereksiz yük; ilk dolum
     // elle ERP Hub'dan, cron tazeler), ölçüm değil. Tarih kolonu olmayan 8 tanımda etkisiz.
     const GECE_PENCERESI_GUN = 90;
+    /** Gece e-belge çekiminin ORTAK süre bütçesi (üç çekim birlikte; şartname «e-belge gece» EG6). Emsal: GİB taraması 10 dk. */
+    const EBELGE_GECE_BUTCE_MS = 10 * 60_000;
     const geceIlkTarih = (pencere: SqlImportOpts['gecePenceresi']): string =>
       pencere === 'tam'
         ? '2000-01-01'
@@ -3843,10 +3928,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // sunucu dilimi düzeltilene kadar ikisi arasında sıra ilişkisi yoktur.
     // CRON ÇAĞRI DESENİ DEĞİŞMEZ: SQL_IMPORT_TANIMLARI → mikroSqlImportCalistir DOĞRUDAN; arka plan
     // yardımcısına (arkaPlanIsiBaslat) BAĞLANMAZ, kilit ALMAZ, `ilerle` geçmez (parite testi d). Bu kural YALNIZ SQL tanımları
-    // içindir. Ardından gelen dört adım YAZICIDIR ve bakım kilidine uyar (şartname «Mikro bağlantı A», 2026-11-05; «Mikro bağlantı
-    // B» BH17): cari bakiye (`yaziciOlarakCalistir`), banka / kasa bakiyesi (aynı), faturadan sipariş (aynı) ve SON adım stok miktarı
-    // (arka plan işi; kilit + yazıcı kaydı `arkaPlanIsiBaslat`'ta). SIRA: SQL döngüsü → cari bakiye → banka / kasa bakiyesi → GİB
-    // taraması → faturadan sipariş → stok miktarı.
+    // içindir. Ardından gelen beş adım YAZICIDIR ve bakım kilidine uyar (şartname «Mikro bağlantı A», 2026-11-05; «Mikro bağlantı
+    // B» BH17; «e-belge gece» EG6, 08.12.2026): cari bakiye (`yaziciOlarakCalistir`), banka / kasa bakiyesi (aynı), faturadan sipariş
+    // (aynı), e-belge çekimi (aynı) ve SON adım stok miktarı (arka plan işi; kilit + yazıcı kaydı `arkaPlanIsiBaslat`'ta). SIRA: SQL
+    // döngüsü → cari bakiye → banka / kasa bakiyesi → GİB taraması → faturadan sipariş → e-belge çekimi → stok miktarı.
     // BİLİNÇLİ FARK (S5/K-A ortak gövde, 2026-09-25): sayfa sorgusu + iptal süpürgesi listeZamanAsimiMs()
     // kullanır → burada da sayfa zaman aşımı 30 sn → 120 sn (env ile en çok 600 sn). SQL yolunda devre
     // kesici YOK (yalnız stok/cari adaptif sayfalamada): Mikro bağlantıyı kabul edip yanıt vermezse her
@@ -3953,8 +4038,8 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       // `inventoryMovements`'tan) VE GİB taramasının (alıcının reddettiği faturaya hiç sipariş türetilmez) ARDINDAN, ayrı try.
       // Önkoşul / atlama kuralı YOK: varsayılan mod boş kalemi ertesi koşuda doldurur. Panel ucuyla AYNI işlev, AYNI kiracı
       // (yukarıda çözülen `companyId`), sistem aktörü; `kalemYenile` VERİLMEZ (kalem yenileme yalnız elle önizle → uygula).
-      // BAKIM KİLİDİ: kilide bakan dört adımdan biri (cari bakiye, banka / kasa bakiyesi, faturadan sipariş, stok miktarı; 13 tanım
-      // ve GİB taraması bakmıyor).
+      // BAKIM KİLİDİ: kilide bakan beş adımdan biri (cari bakiye, banka / kasa bakiyesi, faturadan sipariş, e-belge çekimi, stok
+      // miktarı; 13 tanım ve GİB taraması bakmıyor).
       // GÜNLÜK: adıma ulaşan her koşuda TAM BİR sistem syncLog satırı — tamam → true; satış faturası yok → true (yönsüz > 0 ise
       // false), nedeni metinde; bakım kilidi → false «bakım kilidi: …»; istisna → false, hata metni. Denetim satırı da TEK
       // (writeSyncLog'un içindeki) ve HEDEF KİRACIYA yazılır — ucun ayrı denetimi gecede yazılmaz, `'system'` kiracısı yok.
@@ -3974,6 +4059,57 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           satir = { ozet: GECE_ADIMI, basarili: false, hata: e instanceof Error ? e.message : String(e) };
         }
         await geceGunlugu('faturadan-siparis', 'orders', 'Faturadan sipariş', satir, t1);
+      }
+      // E-BELGE ÇEKİMİ (şartname «e-belge gece» EG6, 08.12.2026; kullanıcı 20.11.2026: «e-Belge Merkezi her gece çeksin: çek»).
+      // e-Belge Merkezi'nin çekme düğmeleriyle AYNI işlevler (`eBelgeGelenCek`, `eBelgeIrsaliyeCek`), AYNI kiracı. SIRA: faturadan
+      // siparişten SONRA (GİB taraması → faturadan sipariş zincirine araya iş girmez), stok miktarından ÖNCE (stok SON adım kalır).
+      // YAZICIDIR: bakım kilidine uyar. Pencere: son 90 gün → bugün. Üç çekim sırayla (gelen e-fatura; e-irsaliye giden; e-irsaliye
+      // gelen); biri düşerse ötekiler yine koşar. SÜRE BÜTÇESİ: üçü ORTAK 10 dk (emsal GİB taraması); dolunca süren çekim hiçbir
+      // belge yazmadan düşer, başlamamış çekim Mikro'ya istek ATMAZ. Bütçesiz üst sınır 3 × 50 sayfa × 30 sn = 75 dk olurdu ve stok
+      // adımı 04:00 saatlik senkronuna çarpardı. Mikro'dan yalnız OKUMA.
+      // GÜNLÜK: adıma ulaşan her koşuda TAM İKİ sistem satırı: `GelenFaturalarV2` ve `EIrsaliyeListesiV2` (hedef `eBelgeler`). Özet
+      // «N kayıt» ile başlar (açılış tanısının `kayit` deseni). e-İrsaliye satırı TEKTİR: iki yön de tamam → başarılı; en az biri
+      // düştü → başarısız, hata yalnız düşen yönleri sayar, özet tamamlanan yönün yazdığını taşır («yarım liste yazılmaz» çekim
+      // başınadır). Durum blokları (kart / rozet) çekim işlevinin içinde, yön başına ayrı yazılır.
+      // BİLİNEN (ölçü 08.12.2026): Mikro `GelenFaturalarV2`'yi kendi hatasıyla reddediyor; gelen satırı Mikro tarafı düzelene kadar
+      // her gece başarısız yazılır. Bilerek: durum gerçeği gösterir, Mikro düzelince kod değişmeden çalışır.
+      {
+        const tE = Date.now();
+        const hataMetni = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+        type GeceCekimi = EBelgeCekimSonucu | { tur: 'kosmadi'; mesaj: string };
+        let gelen: GeceCekimi, irsGiden: GeceCekimi, irsGelen: GeceCekimi;
+        try {
+          const y = await yaziciOlarakCalistir(C.getPgPool?.() ?? null, 'mikro-cron:ebelge', async () => {
+            const ilkTarih = geceIlkTarih(undefined);
+            const sonTarih = mikroBugun();
+            const sonZaman = Date.now() + EBELGE_GECE_BUTCE_MS;
+            const kos = async (is: () => Promise<EBelgeCekimSonucu>): Promise<GeceCekimi> => {
+              try { return await is(); } catch (e) { return { tur: 'mikroHata', mesaj: hataMetni(e) }; }
+            };
+            return {
+              g: await kos(() => eBelgeGelenCek(companyId, ilkTarih, sonTarih, '', sonZaman)),
+              ig: await kos(() => eBelgeIrsaliyeCek(companyId, ilkTarih, sonTarih, 'giden', sonZaman)),
+              il: await kos(() => eBelgeIrsaliyeCek(companyId, ilkTarih, sonTarih, 'gelen', sonZaman)),
+            };
+          });
+          if ('kilit' in y) { const k: GeceCekimi = { tur: 'kosmadi', mesaj: geceKilitMetni(y.kilit) }; gelen = k; irsGiden = k; irsGelen = k; }
+          else { gelen = y.sonuc.g; irsGiden = y.sonuc.ig; irsGelen = y.sonuc.il; }
+        } catch (e) {
+          const k: GeceCekimi = { tur: 'kosmadi', mesaj: hataMetni(e) }; gelen = k; irsGiden = k; irsGelen = k;
+        }
+        const notEki = (s: GeceCekimi): string => (s.tur === 'tamam' && s.not ? ` — ${s.not}` : '');
+        await geceGunlugu('GelenFaturalarV2', 'eBelgeler', 'Gelen e-fatura',
+          gelen.tur === 'tamam' ? { ozet: `${gelen.yazilan} kayıt${notEki(gelen)}`, basarili: true, hata: null } : { ozet: GECE_ADIMI, basarili: false, hata: gelen.mesaj }, tE);
+        const yazG = irsGiden.tur === 'tamam' ? irsGiden.yazilan : null;
+        const yazL = irsGelen.tur === 'tamam' ? irsGelen.yazilan : null;
+        const parcalar = [yazG !== null ? `giden ${yazG}` : null, yazL !== null ? `gelen ${yazL}` : null].filter((x): x is string => !!x);
+        const irsOzet = `${(yazG === null ? 0 : yazG) + (yazL === null ? 0 : yazL)} kayıt${parcalar.length ? ` (${parcalar.join(', ')})` : ''}${notEki(irsGiden)}${notEki(irsGelen)}`;
+        const dusen = [irsGiden.tur !== 'tamam' ? `giden: ${irsGiden.mesaj}` : null, irsGelen.tur !== 'tamam' ? `gelen: ${irsGelen.mesaj}` : null].filter((x): x is string => !!x);
+        // Adım hiç koşmadıysa (bakım kilidi / istisna) iki yönün nedeni aynıdır: özet «0 kayıt» DEĞİL adım adı, neden TEK kez yazılır.
+        const irsSatiri: GeceSatiri = dusen.length === 0 ? { ozet: irsOzet, basarili: true, hata: null }
+          : irsGiden.tur === 'kosmadi' && irsGelen.tur === 'kosmadi' ? { ozet: GECE_ADIMI, basarili: false, hata: irsGiden.mesaj }
+          : { ozet: irsOzet, basarili: false, hata: dusen.join(' · ') };
+        await geceGunlugu('EIrsaliyeListesiV2', 'eBelgeler', 'e-İrsaliye', irsSatiri, tE);
       }
       // STOK MİKTAR / MALİYET: gecenin SON adımı (şartname «Mikro bağlantı A» A1 + AH1 / AH4, 2026-11-05). Eskiden ayrı 04:00
       // cron'uydu (crons.ts) ve `MIKRO_JUMP_SURUM < 17` bayrağıyla ilk satırda dönüyordu: canlıda sürüm 16 olduğu için 17.10'dan beri
@@ -4280,7 +4416,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
             batch.update(r.it.ref, {
               stockLevel: r.qty,
               // Yuvarlama (2 hane) stokMiktarEsle'de yapılıyor — burada tekrar yuvarlanmaz.
-              ...(r.cost !== null ? { costPrice: r.cost } : {}),
+              // `mikroMaliyet` DAMGASI (SK6, 08.12.2026): maliyeti yazdığımız gece AYNI değer damgaya da yazılır, yazmadığımız gece damga
+              // boşaltılır. Stok maliyet dökümü (server/rapor/stokMaliyetDokumu) «Mikro maliyet listesi» etiketini yalnız
+              // `mikroMaliyet === costPrice` iken verir: elle girilen, Mikro dışı ya da bu gece Mikro'nun vermediği (bayat) maliyet ayrışır.
+              ...(r.cost !== null ? { costPrice: r.cost, mikroMaliyet: r.cost } : { mikroMaliyet: null }),
               mikroSyncedAt: pgServerTimestamp(),
             });
             ops++;
@@ -5537,8 +5676,30 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
   // okunamayan tutara ₺0 yazıyordu; artık ödenecek tutar en-spesifikten-genele seçilir, okunamazsa `tutar`
   // HİÇ yazılmaz ve yanıtın `note`una sayaç / okuma arızası uyarısı düşer.
 
+  /** e-Belge durum belgesi (şartname «e-belge gece» EG4, 08.12.2026): kiracıya ait `settings/<cid>__gib`. DÖRT DÜZ blok, her biri
+   *  `{ basarili, zaman, not }`; iç içe nesne YOK (`mergeDocData` sığ birleştirir: iç içe blokta tek yön yazımı öteki yönü silerdi).
+   *  Her yazıcı YALNIZ kendi bloğunu yazar. Belgedeki eski `connected` / `lastCheck` alanları (ekrandan elle tıklanan anahtar)
+   *  okunmaz ve yazılmaz. `settings` yalnız Yönetici / Müdür'e açık olduğu için ekranlar bu belgeyi `/api/db` ile DEĞİL,
+   *  `GET /api/mikro/ebelge/ozet` ile okur (Muhasebe de görsün). */
+  type EBelgeDurumBlogu = 'durumSorgu' | 'gelen' | 'eIrsaliyeGiden' | 'eIrsaliyeGelen';
+  const EBELGE_DURUM_BLOKLARI: readonly EBelgeDurumBlogu[] = ['durumSorgu', 'gelen', 'eIrsaliyeGiden', 'eIrsaliyeGelen'];
+  const eBelgeDurumBelgesi = (companyId: string) => C.getAdminDb().collection('settings').doc(`${companyId}${AYAR_AYRACI}gib`);
+  /** Durum bloğunu yaz. Yazılamazsa çağıran DÜŞMEZ (uyarı basılır). Kiracı boşsa YAZILMAZ: `__gib` kimliği kiracısız sayılır
+   *  (`ayarSahibi`) ve akış olayı bütün kiracılara giderdi. */
+  async function eBelgeDurumYaz(companyId: string, blok: EBelgeDurumBlogu, basarili: boolean, not: string): Promise<void> {
+    if (!companyId || !C.getAdminDb()) return;
+    try {
+      await eBelgeDurumBelgesi(companyId).set({ [blok]: { basarili, zaman: new Date().toISOString(), not: not.slice(0, 500) } }, { merge: true });
+    } catch (e) { console.warn(`[ebelge/durum-kaydi] ${blok} yazılamadı:`, e instanceof Error ? e.message : String(e)); }
+  }
+
+  /** Belgenin kalıcı kimliği var mı: GİB UUID'si ya da belge numarası. */
+  const eBelgeKimlikli = (k: Record<string, unknown>): boolean => !!(String(k.uuid || '').trim() || String(k.belgeNo || '').trim());
+
   /** Normalize edilmiş belgeleri eBelgeler'e yaz. UUID varsa doc id olur
-   *  (idempotent — aynı belge tekrar çekilince kopyalanmaz). */
+   *  (idempotent — aynı belge tekrar çekilince kopyalanmaz).
+   *  KİMLİKSİZ SATIR YAZILMAZ (EG2, 08.12.2026): UUID'si de belge numarası da okunamayan satıra eskiden RASTGELE kimlik veriliyordu;
+   *  aynı satır her çekimde yeni belge oluyordu (gece çekiminde her gece birikirdi). Çağıran kimliksizleri `eBelgeKimlikli` ile sayar. */
   async function eBelgeYaz(
     kayitlar: Record<string, unknown>[], companyId: string,
   ): Promise<number> {
@@ -5547,11 +5708,12 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     for (const k of kayitlar) {
       const uuid = String(k.uuid || '').trim();
       const belgeNo = String(k.belgeNo || '').trim();
+      if (!uuid && !belgeNo) continue;
       // UUID (GİB ETTN) küresel benzersizdir, doğrudan id olabilir. belgeNo
       // DEĞİLDİR ("EF-2026-0001" her firmada olabilir) — docs tablosunun PK'sı
       // (coll,id) olduğu için kiracı öneki olmadan iki firma birbirinin
       // belgesini ezer. Bu, recurringBilling'de bir kez yaşandı.
-      const id = uuid || (belgeNo ? `${companyId}__${k.yon}-${belgeNo}` : C.getAdminDb().collection('eBelgeler').doc().id);
+      const id = uuid || `${companyId}__${k.yon}-${belgeNo}`;
       batch.set(C.getAdminDb().collection('eBelgeler').doc(id.replace(/[/\\]/g, '_')), {
         ...k, companyId, syncedAt: pgServerTimestamp(),
       }, { merge: true });
@@ -5561,6 +5723,88 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     if (ops > 0) await batch.commit();
     return n;
   }
+
+  // e-belge satırı → `eBelgeler` şeması: tek kaynak server/mikro/eBelge.ts (yukarıdaki not).
+  /** Ortak e-belge liste çekimi (EG1): elle uç ve 03:20 gece adımı AYNI gövdeyi koşar. `req` almaz, denetim satırı YAZMAZ (uçtaki
+   *  `writeAuditLog` uçta kalır; gecede tek denetim `geceGunlugu` içindekidir).
+   *    • «Yarım liste yazılmaz»: bir sayfa hata verirse o çekimde HİÇBİR belge yazılmaz (`mikroHata`).
+   *    • Mikro satır döndürdüğü hâlde satırların HEPSİ kimliksizse bu veri değil OKUMA ARIZASIDIR (alan adı değişmiş): `okumaArizasi`.
+   *      Kısmi kimliksizde sonuç `tamam` kalır, nota «⚠ K satır kimliksiz, yazılmadı» eklenir.
+   *    • Mikro hatasız yanıt verdi, `Data` dolu ama içinde satır DİZİSİ yoksa bu da `okumaArizasi`dır (EK1); boş dizi / boş nesne meşru «0 kayıt».
+   *    • Sayfa tavanına (50) ulaşan çekim `tamam` kalır, nota «⚠ SAYFA TAVANINA ÇARPTI, veri eksik olabilir» eklenir (EK2).
+   *    • `sonZaman` (epoch ms; YALNIZ gece verir, EG6 süre bütçesi): her sayfa çağrısından ÖNCE bakılır; dolduysa hiçbir belge
+   *      yazılmadan `mikroHata` «süre bütçesi doldu». Sayfa başına seçeneksiz `mikroPost` (genel zaman aşımı 30 sn) × 50 sayfa
+   *      bütçesiz 25 dk sürebilirdi.
+   *    • Durum bloğunu (EG4) işlev KENDİ yazar: `basarili` yalnız `tamam` iken true. İstisnada blok başarısız yazılır, istisna
+   *      çağırana ulaşır. Mikro'dan yalnız OKUMA. */
+  type EBelgeCekimSonucu =
+    | { tur: 'tamam'; yazilan: number; kimliksiz: number; not: string | null }
+    | { tur: 'mikroHata'; mesaj: string }
+    | { tur: 'okumaArizasi'; satir: number; mesaj: string };
+  const EBELGE_SAYFA = 100;
+  const EBELGE_SAYFA_TAVANI = 50;
+  async function eBelgeListeCek(p: {
+    yontem: 'GelenFaturalarV2' | 'EIrsaliyeListesiV2'; govde: Record<string, unknown>; tur: 'e-fatura' | 'e-irsaliye'; yon: 'gelen' | 'giden';
+    companyId: string; blok: EBelgeDurumBlogu; hataOneki: string; etiket: string; sonZaman?: number;
+  }): Promise<EBelgeCekimSonucu> {
+    const bitir = async (s: EBelgeCekimSonucu): Promise<EBelgeCekimSonucu> => {
+      await eBelgeDurumYaz(p.companyId, p.blok, s.tur === 'tamam', s.tur === 'tamam' ? `${s.yazilan} kayıt${s.not ? ` — ${s.not}` : ''}` : s.mesaj);
+      return s;
+    };
+    try {
+      const tumu: Record<string, unknown>[] = [];
+      let tavanaCarpti = false;
+      for (let index = 0; index < EBELGE_SAYFA_TAVANI; index++) {
+        if (p.sonZaman !== undefined && Date.now() >= p.sonZaman) return await bitir({ tur: 'mikroHata', mesaj: `süre bütçesi doldu (${index} sayfa okundu)` });
+        // ZARF İÇİ (EG12, 08.12.2026): Mikro API belgesinde bu iki liste yönteminin parametreleri (IlkTarih, SonTarih, Size, Index …)
+        // `Mikro` nesnesinin İÇİNDEDİR. 30.07.2026'dan beri zarfın DIŞINDA gönderiliyordu: Mikro tarih aralığını görmüyor, her
+        // çağrıya «İstenilen aralıktaki kayıtlar getirilirken hata oluştu» diyordu (e-Belge Merkezi «Gelen» hiç çalışmadı).
+        const { ok, data } = await mikroPost(p.yontem, { ...p.govde, Size: EBELGE_SAYFA, Index: index }, true);
+        const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
+        // Hiçbir şey yazma — yarım liste "tam liste" gibi görünmesin.
+        if (!ok || !r0 || r0.IsError) return await bitir({ tur: 'mikroHata', mesaj: `${p.hataOneki}: ${mikroHata(data)}` });
+        const rows = mikroSatirlar(data);
+        if (!rows.length) {
+          // «Satır dizisi boş» (meşru 0 kayıt) ≠ «yanıt dolu, satır dizisi bulunamadı» (EK1): bu iki yöntemin BAŞARILI yanıt şekli
+          // canlıda hiç ölçülmedi (Ö2, Ö5). Satırlar sarmalsız düz dizi gelirse (`Data: [{UUID…}, …]`) `mikroSatirlar` dış diziyi
+          // sarmal sayıp [] döner; koruma olmasa çekim sessizce «0 kayıt, başarılı» yazardı. Boş dizi / boş nesne meşru 0'dır.
+          const d = (r0.Data ?? r0.data ?? {}) as unknown;
+          const parcalar = (Array.isArray(d) ? d : [d]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
+          const diziVar = (Array.isArray(d) && d.some(Array.isArray)) || parcalar.some(x => Object.values(x).some(Array.isArray));
+          const anahtarlar = [...new Set(parcalar.flatMap(x => Object.keys(x)))];
+          if (!diziVar && anahtarlar.length) return await bitir({ tur: 'okumaArizasi', satir: 0, mesaj: `Mikro yanıtında satır dizisi bulunamadı (Data anahtarları: ${anahtarlar.slice(0, 8).join(', ')})` });
+          break;
+        }
+        tumu.push(...rows);
+        if (rows.length < EBELGE_SAYFA) break;
+        if (index === EBELGE_SAYFA_TAVANI - 1) tavanaCarpti = true;
+      }
+      const n = eBelgeleriNormalize(tumu, p.tur, p.yon);
+      if (n.okumaArizasi) console.warn(`[${p.etiket}] okuma arızası:`, n.not);
+      const kimlikli = n.kayitlar.filter(eBelgeKimlikli);
+      const kimliksiz = n.kayitlar.length - kimlikli.length;
+      if (n.kayitlar.length > 0 && kimlikli.length === 0) {
+        const mesaj = `${n.kayitlar.length} satırın hiçbirinde UUID / belge no okunamadı — Mikro alan adlarını kontrol edin`;
+        console.warn(`[${p.etiket}] okuma arızası:`, mesaj);
+        return await bitir({ tur: 'okumaArizasi', satir: n.kayitlar.length, mesaj });
+      }
+      const yazilan = await eBelgeYaz(kimlikli, p.companyId);
+      // Sayfa tavanı (EK2): 50 sayfanın hepsi dolu geldiyse liste kesilmiş olabilir; koşu başarılı kalır, not uyarır (dosyadaki `tavanaCarpti` deseni).
+      const notlar = [n.not, kimliksiz > 0 ? `⚠ ${kimliksiz} satır kimliksiz, yazılmadı` : null, tavanaCarpti ? '⚠ SAYFA TAVANINA ÇARPTI, veri eksik olabilir' : null].filter((x): x is string => !!x);
+      return await bitir({ tur: 'tamam', yazilan, kimliksiz, not: notlar.length ? notlar.join(' · ') : null });
+    } catch (e) {
+      await eBelgeDurumYaz(p.companyId, p.blok, false, (e instanceof Error ? e.message : String(e)).slice(0, 200));
+      throw e;
+    }
+  }
+  /** Gelen e-fatura listesi (GİB gelen kutusu, `GelenFaturalarV2`). */
+  const eBelgeGelenCek = (companyId: string, ilk: string, son: string, vkn: string, sonZaman?: number): Promise<EBelgeCekimSonucu> =>
+    eBelgeListeCek({ yontem: 'GelenFaturalarV2', govde: { IlkTarih: ilk, SonTarih: son, GIBFaturaNo: '', VKNo: vkn }, tur: 'e-fatura', yon: 'gelen',
+      companyId, blok: 'gelen', hataOneki: 'Gelen e-fatura listesi alınamadı', etiket: 'ebelge/gelen', sonZaman });
+  /** e-İrsaliye listesi (`EIrsaliyeListesiV2`; EIrsaliyeTipi 0 = giden, 1 = gelen). Her yön KENDİ durum bloğunu yazar. */
+  const eBelgeIrsaliyeCek = (companyId: string, ilk: string, son: string, yon: 'gelen' | 'giden', sonZaman?: number): Promise<EBelgeCekimSonucu> =>
+    eBelgeListeCek({ yontem: 'EIrsaliyeListesiV2', govde: { IlkTarih: ilk, SonTarih: son, EIrsaliyeTipi: yon === 'gelen' ? 1 : 0 }, tur: 'e-irsaliye', yon,
+      companyId, blok: yon === 'gelen' ? 'eIrsaliyeGelen' : 'eIrsaliyeGiden', hataOneki: 'e-İrsaliye listesi alınamadı', etiket: 'ebelge/eirsaliye', sonZaman });
 
   /** POST /api/mikro/ebelge/gelen — GİB'den gelen e-faturaları listele → eBelgeler
    *  Body: { ilkTarih?: 'YYYY-MM-DD', sonTarih?: 'YYYY-MM-DD', vkn?: string } */
@@ -5574,90 +5818,21 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const son = sqlTarih(req.body?.sonTarih, mikroBugun());
     const vkn = String(req.body?.vkn ?? '').replace(/\D/g, '').slice(0, 11);
     try {
-      const SAYFA = 100;
-      const tumu: Record<string, unknown>[] = [];
-      for (let index = 0; index < 50; index++) {
-        const { ok, data } = await mikroPost('GelenFaturalarV2', {
-          IlkTarih: ilk, SonTarih: son, GIBFaturaNo: '', VKNo: vkn,
-          Size: SAYFA, Index: index,
-        });
-        const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
-        if (!ok || !r0 || r0.IsError) {
-          // Hiçbir şey yazma — yarım liste "tam liste" gibi görünmesin.
-          return res.status(502).json({ success: false, error: `Gelen e-fatura listesi alınamadı: ${mikroHata(data)}` });
-        }
-        const rows = mikroSatirlar(data);
-        if (!rows.length) break;
-        tumu.push(...rows);
-        if (rows.length < SAYFA) break;
-      }
-      const gelen = eBelgeleriNormalize(tumu, 'e-fatura', 'gelen');
-      if (gelen.okumaArizasi) console.warn('[ebelge/gelen] okuma arızası:', gelen.not);
-      const yazilan = await eBelgeYaz(gelen.kayitlar, await C.reqCompanyId(req));
-      await C.writeAuditLog(C.reqActor(req), 'Gelen e-Fatura Listesi', `${yazilan} belge (${ilk} → ${son})${gelen.not ? ' — ' + gelen.not : ''}`);
-      res.json({ success: true, total: yazilan, ilkTarih: ilk, sonTarih: son, ...(gelen.not ? { note: gelen.not } : {}), duration: Date.now() - t0 });
+      const s = await eBelgeGelenCek(await C.reqCompanyId(req), ilk, son, vkn);
+      if (s.tur !== 'tamam') return res.status(502).json({ success: false, error: s.mesaj });
+      await C.writeAuditLog(C.reqActor(req), 'Gelen e-Fatura Listesi', `${s.yazilan} belge (${ilk} → ${son})${s.not ? ' — ' + s.not : ''}`);
+      res.json({ success: true, total: s.yazilan, ilkTarih: ilk, sonTarih: son, ...(s.not ? { note: s.not } : {}), duration: Date.now() - t0 });
     } catch (err) {
       console.error('[ebelge/gelen]', err);
       res.status(500).json({ success: false, error: 'Gelen e-fatura listesi alınamadı.' });
     }
   });
 
-  /** POST /api/mikro/ebelge/giden — GİDEN e-fatura + e-arşiv → eBelgeler
-   *  V17'de giden belge listesi metodu YOK; EBELGE_EVRAK_HAREKETLERI tablosundan
-   *  SQL ile çekilir. Kolonlar çalışma anında keşfedilir, tahmin edilmez.
-   *  Body: { ilkTarih?, sonTarih? } */
-  // Rol kapısı (2026-10-10): yalnız kimlik + MFA idi — dış rol (B2B / Bayi) ve rolsüz hesap dâhil oturum açmış herkese açıktı.
-  // Karar turu (2026-10-11, K6): İ1 — uç `eBelgeler`'e yazar → yazma kapısı; kilitlenen: Satış, Lojistik (bilerek).
-  app.post('/api/mikro/ebelge/giden', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('eBelgeler', 'write'), C.mikroLimiter, async (req: Request, res: Response) => {
-    if (!(await getMikroCreds())) return res.status(503).json({ success: false, notConfigured: true });
-    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Firebase Admin başlatılamadı.' });
-    const t0 = Date.now();
-    const ilk = sqlTarih(req.body?.ilkTarih, `${new Date().getFullYear()}-01-01`);
-    const son = sqlTarih(req.body?.sonTarih, mikroBugun());
-    try {
-      const cols = await mikroKolonlar('EBELGE_EVRAK_HAREKETLERI');
-      if (!cols.length) {
-        return res.status(502).json({ success: false,
-          error: 'EBELGE_EVRAK_HAREKETLERI tablosu okunamadı (SqlVeriOkuV2 izni veya farklı şema).' });
-      }
-      const tarihCol = kolonBul(cols, /tarih/i);
-      const siraCol  = kolonBul(cols, /_Guid$/i) ?? cols[0];
-      if (!sqlTanimlayici(siraCol) || (tarihCol && !sqlTanimlayici(tarihCol))) {
-        return res.status(500).json({ success: false, error: 'Geçersiz kolon adı.' });
-      }
-      const where = tarihCol ? ` WHERE ${tarihCol} BETWEEN '${ilk}' AND '${son}'` : '';
-      const { rows, hata } = await mikroSql(
-        `SELECT * FROM EBELGE_EVRAK_HAREKETLERI${where} ORDER BY ${siraCol} OFFSET 0 ROWS FETCH NEXT 5000 ROWS ONLY`,
-      );
-      if (hata) return res.status(502).json({ success: false, error: `Giden e-belge sorgusu başarısız: ${hata}` });
-
-      // e-fatura mı e-arşiv mi: belge türü kolonundan ayır; kolon yoksa
-      // hepsini 'e-fatura' saymak YANLIŞ olurdu -> tür bilinmiyorsa işaretle.
-      const turCol = kolonBul(cols, /ebelge_?tur|belge_?tip|earsiv/i);
-      let gidenTutarsiz = 0;
-      const kayitlar = rows.map(r => {
-        const ham = turCol ? String(r[turCol] ?? '') : '';
-        const tur: 'e-fatura' | 'e-arsiv' = /arsiv|arşiv|1/i.test(ham) ? 'e-arsiv' : 'e-fatura';
-        const n = eBelgeNormalize(r, tur, 'giden');
-        if (n.bilinmeyen.includes('tutar')) gidenTutarsiz++;
-        return { ...n.kayit, turBelirsiz: !turCol };
-      });
-      // Okuma arızası eşiği eBelge.eBelgeleriNormalize ile aynı: ≥ 5 belgenin TAMAMINDA tutar okunamadıysa kolon adı değişmiştir.
-      const gidenArizasi = rows.length >= 5 && gidenTutarsiz === rows.length;
-      const gidenNot = gidenArizasi ? 'UYARI: tutar hiçbir belgede okunamadı — Mikro kolon adı/şema kontrol edin'
-        : gidenTutarsiz > 0 ? `${gidenTutarsiz} belgenin tutarı okunamadı` : null;
-      if (gidenArizasi) console.warn('[ebelge/giden] okuma arızası:', gidenNot);
-      const yazilan = await eBelgeYaz(kayitlar, await C.reqCompanyId(req));
-      await C.writeAuditLog(C.reqActor(req), 'Giden e-Belge Listesi', `${yazilan} belge (${ilk} → ${son})${gidenNot ? ' — ' + gidenNot : ''}`);
-      res.json({ success: true, total: yazilan, ilkTarih: ilk, sonTarih: son,
-                 ...(turCol ? {} : { uyari: 'Belge türü kolonu bulunamadı — hepsi e-fatura olarak işaretlendi.' }),
-                 ...(gidenNot ? { note: gidenNot } : {}),
-                 duration: Date.now() - t0 });
-    } catch (err) {
-      console.error('[ebelge/giden]', err);
-      res.status(500).json({ success: false, error: 'Giden e-belge listesi alınamadı.' });
-    }
-  });
+  // GİDEN e-fatura / e-arşiv ÇEKME UCU KALDIRILDI (şartname «e-belge gece» EG3, 08.12.2026). `/api/mikro/ebelge/giden`
+  // `EBELGE_EVRAK_HAREKETLERI` tablosunu okuyordu; o tablo giden belge listesi DEĞİL, e-belgenin ödeme / sevk ek bilgisidir (canlıda
+  // 40 satır, `ebh_*` kolonları) ve uç tarih süzgecini `ebh_gonderi_tarihi` üstünden kurduğu için hiç satır dönmüyordu. Giden
+  // e-Fatura / e-Arşiv'in kaynağı fatura aynasıdır (`mikroFaturalar`; her gece çekilir, GİB durumu gece taramasıyla işlenir):
+  // e-Belge Merkezi onu doğrudan okur (istemci `utils/ebelge/gidenBelgeler`), kopya yazılmaz.
 
   /** POST /api/mikro/ebelge/eirsaliye — e-irsaliye listesi → eBelgeler
    *  Body: { ilkTarih?, sonTarih?, yon?: 'gelen'|'giden' }  (EIrsaliyeTipi 0=giden, 1=gelen) */
@@ -5671,30 +5846,36 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const son = sqlTarih(req.body?.sonTarih, mikroBugun());
     const yon: 'gelen' | 'giden' = req.body?.yon === 'gelen' ? 'gelen' : 'giden';
     try {
-      const SAYFA = 100;
-      const tumu: Record<string, unknown>[] = [];
-      for (let index = 0; index < 50; index++) {
-        const { ok, data } = await mikroPost('EIrsaliyeListesiV2', {
-          IlkTarih: ilk, SonTarih: son, Size: SAYFA, Index: index,
-          EIrsaliyeTipi: yon === 'gelen' ? 1 : 0,
-        });
-        const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
-        if (!ok || !r0 || r0.IsError) {
-          return res.status(502).json({ success: false, error: `e-İrsaliye listesi alınamadı: ${mikroHata(data)}` });
-        }
-        const rows = mikroSatirlar(data);
-        if (!rows.length) break;
-        tumu.push(...rows);
-        if (rows.length < SAYFA) break;
-      }
-      const irsaliyeler = eBelgeleriNormalize(tumu, 'e-irsaliye', yon);
-      if (irsaliyeler.okumaArizasi) console.warn('[ebelge/eirsaliye] okuma arızası:', irsaliyeler.not);
-      const yazilan = await eBelgeYaz(irsaliyeler.kayitlar, await C.reqCompanyId(req));
-      await C.writeAuditLog(C.reqActor(req), 'e-İrsaliye Listesi', `${yazilan} belge (${yon}, ${ilk} → ${son})${irsaliyeler.not ? ' — ' + irsaliyeler.not : ''}`);
-      res.json({ success: true, total: yazilan, yon, ...(irsaliyeler.not ? { note: irsaliyeler.not } : {}), duration: Date.now() - t0 });
+      const s = await eBelgeIrsaliyeCek(await C.reqCompanyId(req), ilk, son, yon);
+      if (s.tur !== 'tamam') return res.status(502).json({ success: false, error: s.mesaj });
+      await C.writeAuditLog(C.reqActor(req), 'e-İrsaliye Listesi', `${s.yazilan} belge (${yon}, ${ilk} → ${son})${s.not ? ' — ' + s.not : ''}`);
+      res.json({ success: true, total: s.yazilan, yon, ...(s.not ? { note: s.not } : {}), duration: Date.now() - t0 });
     } catch (err) {
       console.error('[ebelge/eirsaliye]', err);
       res.status(500).json({ success: false, error: 'e-İrsaliye listesi alınamadı.' });
+    }
+  });
+
+  /** GET /api/mikro/ebelge/ozet — e-belge durum belgesinin dört bloğu (EG5, 08.12.2026): Pano E-Belge kartı ve e-Belge Merkezi
+   *  rozeti buradan okur. Çağıranın kiracısının belgesinden YALNIZ blokları döner (yoksa `null`); eski `connected` alanı DÖNMEZ.
+   *  ZİNCİR: kimlik + `eBelgeler` OKUMA (Yönetici, Müdür, Muhasebe = e-Belge sekmesini gören roller). MFA halkası ve hız sınırı
+   *  YOK (bilerek): salt okuma, yalnız PostgreSQL, Mikro'ya istek yok (emsal `GET /api/mikro/tablolar`). */
+  app.get('/api/mikro/ebelge/ozet', C.requireAuth, C.requireCollectionAccess('eBelgeler', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Firebase Admin başlatılamadı.' });
+    try {
+      const cid = await C.reqCompanyId(req);
+      const snap = cid ? await eBelgeDurumBelgesi(cid).get() : null;
+      const d = (snap?.exists ? snap.data() : undefined) ?? {};
+      const blok = (v: unknown): { basarili: boolean; zaman: string; not: string } | null => {
+        if (!v || typeof v !== 'object') return null;
+        const o = v as Record<string, unknown>;
+        if (typeof o.basarili !== 'boolean' || typeof o.zaman !== 'string') return null;
+        return { basarili: o.basarili, zaman: o.zaman, not: typeof o.not === 'string' ? o.not : '' };
+      };
+      res.json({ success: true, ...Object.fromEntries(EBELGE_DURUM_BLOKLARI.map(b => [b, blok((d as Record<string, unknown>)[b])])) });
+    } catch (err) {
+      console.error('[ebelge/ozet]', err);
+      res.status(500).json({ success: false, error: 'e-Belge durumu okunamadı.' });
     }
   });
 

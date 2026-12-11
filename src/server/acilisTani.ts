@@ -87,6 +87,11 @@ export function senkronSatiri(data: Readonly<Record<string, unknown>>, zaman: st
   };
 }
 
+/** Saatlik Mikro kart senkronunun syncLog işlem adı (08.12.2026; crons.ts yazar). Günde 24 sistem satırı bırakır: gece sayımına
+ *  (`geceOzeti`) ve gün özeti sorgusuna GİRMEZ, yoksa 03:20 bloğunun «18/18» ölçüsü ve ilk / son saat bozulur. Satır `satirlar`
+ *  listesinde görünmeye devam eder. */
+export const SAATLIK_ISLEM_ADI = 'saatlik-kart-senkronu';
+
 export interface GeceOzeti {
   /** İstanbul takvim günü (YYYY-AA-GG). */
   gun: string;
@@ -112,7 +117,7 @@ const istanbul = (iso: string): { gun: string; saat: string } | null => {
 export function geceOzeti(satirlar: readonly SenkronSatiri[]): GeceOzeti[] {
   const gunler = new Map<string, GeceOzeti>();
   for (const s of satirlar) {
-    if (!s.sistem) continue;
+    if (!s.sistem || s.islem === SAATLIK_ISLEM_ADI) continue;
     const z = istanbul(s.zaman);
     if (!z) continue;
     const g = gunler.get(z.gun) ?? { gun: z.gun, basarili: 0, hatali: 0, ilk: z.saat, son: z.saat };

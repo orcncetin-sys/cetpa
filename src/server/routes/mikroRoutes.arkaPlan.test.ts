@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import cron from 'node-cron';
-import { duzenekKur, type Duzenek } from './mikroRoutes.testDuzenegi';
+import { duzenekKur, pgliteDocs, type Duzenek } from './mikroRoutes.testDuzenegi';
 import { mikroPost, mikroSql, mikroKolonlar, listeZamanAsimiMs, v17MetoduKullanilabilir } from '../mikroClient.js';
 import { arkaPlanIsiBaslat, arkaPlanIsiKosan } from '../mikro/arkaPlanIsi.js';
 
@@ -284,8 +284,9 @@ describe('import/iptal-faturalar — ayrı koleksiyon + TERS süpürge (yalnız 
     expect(vi.mocked(mikroPost).mock.calls.filter(c => c[0] === 'SqlVeriOkuV2')).toEqual([]);   // iptal süpürgesi koşmadı
     expect(d.koleksiyon('mikroIptalFaturalar').filter(y => y.op === 'set').map(y => y.ref.id)).toEqual(['g1']);
     expect(d.koleksiyon('mikroIptalFaturalar').filter(y => y.op === 'delete').map(y => y.ref.id)).toEqual(['g2']);
+    // Tam parça (şartname fiyat-ters-supurge FH9 g): `tersSupurgeNedeni`'siz tanımın metni BİREBİR korunur.
     expect(d.syncLog).toHaveBeenCalledWith('SQL:CARI_HESAP_HAREKETLERI cha', 'mikroIptalFaturalar',
-      expect.stringContaining('1 kayıt artık sonuçta yok'), true, null, null, expect.any(Number), expect.anything());
+      expect.stringContaining(' — 1 kayıt artık sonuçta yok (iptali geri alındı / silindi), kaldırıldı'), true, null, null, expect.any(Number), expect.anything());
   });
 
   // Şartname kapısı + inceleme 2026-10-02: sayfa döngüsü boş sayfada biter; Mikro bir ara sayfayı hatasız ama BOŞ dönerse ya da
@@ -369,10 +370,12 @@ describe('import/iptal-faturalar — ayrı koleksiyon + TERS süpürge (yalnız 
 
   it("GUID'siz satır varsa (eşleşme kurulamaz) ters süpürge atlanır", async () => {
     pgKur();
-    vi.mocked(mikroSql).mockResolvedValue({ rows: [{ cha_tarihi: '2026-01-05T00:00:00' }], hata: null });
-    await d.cagir('POST', '/api/mikro/import/iptal-faturalar');
-    await d.isBitisi('mikroImport-iptal-faturalar');
-    expect(d.koleksiyon('mikroIptalFaturalar').filter(y => y.op === 'delete')).toEqual([]);
+    // Bir GUID'li + bir GUID'siz satır, küme yanıtı sağlamayı geçer (inceleme 2026-11-20): yalnız GUID'siz sayfada «GUID kolonu
+    // belirlenemedi» fırlatması testi yeşil tutuyordu, `guidsizSatir > 0` koşulu sınanmıyordu. Koşul kalkarsa g2 silinir.
+    sayfaVeKume([...G1, { cha_tarihi: '2026-01-05T00:00:00' }], { rows: [{ guid: 'g1' }], hata: null });
+    await silinenYok();
+    expect(d.syncLog).toHaveBeenCalledWith('SQL:CARI_HESAP_HAREKETLERI cha', 'mikroIptalFaturalar',
+      expect.stringContaining('ters süpürge atlandı (sonuç eksiksiz değil)'), true, null, null, expect.any(Number), expect.anything());
   });
 });
 
@@ -470,6 +473,113 @@ describe('import/cari-hareket · Mikro\'dan SİLİNEN hareket ters süpürgeyle 
     expect(d.syncLog).toHaveBeenCalledWith('SQL:CARI_HESAP_HAREKETLERI', 'mikroCariHareketler',
       expect.stringContaining('25 / 100 kayıt silinecekti — OLAĞANDIŞI'), true, null, null, expect.any(Number), expect.anything());
   });
+});
+
+// 2026-11-06 (şartname `.wf/SARTNAME-fiyat-ters-supurge.md`): `mikroFiyatListeleri` saf Mikro aynası; Mikro'dan silinen fiyat satırı
+// aynada kalıyordu (canlı: 2.079 belge, Mikro'da 2.075 satır). Tanım `tersSupurge` + `tersSupurgeNedeni` taşır. GERÇEK SQL (PGlite):
+// sahte havuz kiracı süzgecini kendisi uyguladığı için «başka kiracının / etiketsiz belge kalır» iddiası onunla sınanamaz (kapı, FH9 a).
+// Silmeler sahte adminDb'ye düşer (`d.koleksiyon`); PGlite yalnız ters süpürgenin `SELECT id, data FROM docs …` sorgusunu karşılar.
+describe('import/fiyat · Mikro\'dan SİLİNEN fiyat satırı ters süpürgeyle kalkar (FH1–FH9)', () => {
+  const G1 = { sfiyat_Guid: 'g1', sfiyat_stokkod: 'CMT-50', sfiyat_listesirano: 1, sfiyat_fiyati: 310, sfiyat_doviz: 0 };
+  const TEMEL: Array<[string, string, Record<string, unknown>]> = [
+    ['mikroFiyatListeleri', 'g1', { companyId: 'A', sfiyat_stokkod: 'CMT-50' }],                    // Mikro'da duruyor → kalır
+    ['mikroFiyatListeleri', 'gEski', { companyId: 'A', sfiyat_stokkod: 'IZMIRFIRCA-10 13 701S' }],  // Mikro'dan silinmiş → SİLİNİR
+    ['mikroFiyatListeleri', 'gB', { companyId: 'B', sfiyat_stokkod: 'CMT-50' }],                    // başka kiracı → aday değil
+    ['mikroFiyatListeleri', 'gEtiketsiz', { sfiyat_stokkod: 'X' }],                                  // companyId yok → aday değil
+    ['mikroCariHareketler', 'h1', { companyId: 'A' }],                                               // başka koleksiyon → dokunulmaz
+  ];
+  const kur = async (belgeler: Array<[string, string, Record<string, unknown>]>, sayfa: Record<string, unknown>[],
+    kume: { rows: Record<string, unknown>[]; hata: string | null }, sorgular?: string[]) => {
+    const pg = await pgliteDocs();
+    for (const [coll, id, veri] of belgeler) await pg.belgeKoy(coll, id, veri);
+    d.pgAyarla(pg.sorgu);
+    vi.mocked(mikroKolonlar).mockResolvedValue(['sfiyat_Guid', 'sfiyat_stokkod', 'sfiyat_listesirano', 'sfiyat_fiyati', 'sfiyat_doviz']);
+    vi.mocked(mikroSql).mockImplementation((async (sql: string) => { sorgular?.push(sql); return KUME_SORGUSU.test(sql) ? kume : { rows: sayfa, hata: null }; }) as unknown as typeof mikroSql);
+  };
+  const kos = async (govde?: Record<string, unknown>) => {
+    await d.cagir('POST', '/api/mikro/import/fiyat', govde);
+    await d.isBitisi('mikroImport-fiyat');
+    return d.koleksiyon('mikroFiyatListeleri').filter(y => y.op === 'delete').map(y => y.ref.id);
+  };
+  /** Bu koşunun syncLog özeti (ters süpürge notu yalnız burada; iş kartının `note` alanı taşımaz). */
+  const ozet = () => String(d.syncLog.mock.calls.find(c => c[0] === 'SQL:STOK_SATIS_FIYAT_LISTELERI' && c[3] === true)?.[2] ?? '');
+
+  it("Mikro'da olmayan kiracı belgesi silinir; başka kiracının, etiketsiz ve başka koleksiyonun belgesi KALIR; küme sorgusu WHERE'siz; özet fiyata özgü", async () => {
+    const sorgular: string[] = [];
+    await kur(TEMEL, [G1], { rows: [{ guid: 'g1' }], hata: null }, sorgular);
+    const silinen = await kos();
+    expect(silinen).toEqual(['gEski']);
+    // «Başka koleksiyona dokunulmaz» BÜTÜN silme yazımları üzerinden (inceleme 2026-11-20): silme hedefi koleksiyonu tanımdan
+    // alır, yani `coll = $1` süzgeci kalksa h1 silmesi `mikroFiyatListeleri/h1` diye düşer; koleksiyona göre süzülmüş liste boş kalırdı.
+    expect(silinen).not.toContain('h1');
+    expect(d.yazilan.filter(y => y.op === 'delete').map(y => y.ref.id)).toEqual(['gEski']);
+    expect(sorgular.filter(q => KUME_SORGUSU.test(q))).toEqual(['SELECT sfiyat_Guid AS guid FROM STOK_SATIS_FIYAT_LISTELERI']);
+    // FH12: sayfa sırası GUID ile tekilleşir (aynı kod + liste altında ikinci satır sayfa sınırında sırayı belirsizleştirmesin).
+    expect(sorgular.find(q => !KUME_SORGUSU.test(q))).toContain(' ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY');
+    expect(ozet()).toContain(" — 1 fiyat satırı Mikro'da artık yok, kaldırıldı");
+    expect(ozet()).not.toContain('iptali geri');
+    expect(ozet()).not.toContain('1 kayıt artık');
+  });
+
+  it('kart fiyatı postProcess ile Mikro satırından yazılır; süpürge karta DOKUNMAZ (FH5)', async () => {
+    d.snapAyarla('inventory', {
+      k1: { sku: 'CMT-50', companyId: 'A', prices: { Retail: 300 } },
+      k2: { sku: 'IZMIRFIRCA-10 13 701S', companyId: 'A', prices: { Retail: 50 } },   // süpürülen gEski'nin kartı: fiyatı KALIR
+    });
+    await kur(TEMEL, [G1], { rows: [{ guid: 'g1' }], hata: null });
+    expect(await kos()).toEqual(['gEski']);
+    const kart = d.koleksiyon('inventory');
+    expect(kart.map(y => `${y.op}:${y.ref.id}`)).toEqual(['update:k1']);
+    expect(kart.filter(y => y.ref.id === 'k2')).toEqual([]);
+    expect(kart[0].data).toMatchObject({ prices: { Retail: 310 } });
+    // FH9 (f): postProcess süpürgeden ÖNCE koşar (`d.yazilan` sıralı).
+    const sira = d.yazilan.map(y => `${y.op}:${y.ref.coll}`);
+    expect(sira.indexOf('update:inventory')).toBeGreaterThanOrEqual(0);
+    expect(sira.indexOf('update:inventory')).toBeLessThan(sira.indexOf('delete:mikroFiyatListeleri'));
+  });
+
+  it("küme UYUŞMAZLIĞINDA (Mikro anlık kümesi okunandan büyük) hiçbir fiyat satırı silinmez", async () => {
+    await kur(TEMEL, [G1], { rows: [{ guid: 'g1' }, { guid: 'g7' }], hata: null });
+    expect(await kos()).toEqual([]);
+    expect(ozet()).toContain("ters süpürge atlandı: Mikro'daki küme okunanla aynı değil (Mikro 2, okunan 1)");
+  });
+
+  it('BOŞ sonuçta hiçbir fiyat satırı silinmez (okunamayan yanıt da `rows: []` döner)', async () => {
+    await kur(TEMEL, [], { rows: [], hata: null });
+    expect(await kos()).toEqual([]);
+    expect(ozet()).toContain('ters süpürge atlandı (sonuç boş');
+  });
+
+  it('gövdede `sonTarih` verilirse sonuç eksiksiz sayılmaz → süpürge atlanır, hiçbir şey silinmez', async () => {
+    await kur(TEMEL, [G1], { rows: [{ guid: 'g1' }], hata: null });
+    expect(await kos({ sonTarih: '2026-09-30' })).toEqual([]);
+    expect(ozet()).toContain('ters süpürge atlandı (sonuç eksiksiz değil)');
+  });
+
+  // İnceleme 2026-11-20 (FH2): KISMİ GUID'siz sonuç. Küme yanıtı sağlamayı GEÇECEK biçimde kurulu (NULL GUID süzülür, iki küme de
+  // {g1}); silmeyi durduran tek şey `guidsizSatir > 0` koşuludur. Koşul kalkarsa gEski silinir (canlıda az önce rastgele kimlikle
+  // yazılan GUID'siz satırların belgeleri de).
+  it("KISMİ GUID'siz sonuçta (bir GUID'li + bir GUID'siz satır) süpürge atlanır, hiçbir şey silinmez", async () => {
+    await kur(TEMEL, [G1, { sfiyat_stokkod: 'X-1', sfiyat_listesirano: 1, sfiyat_fiyati: 5, sfiyat_doviz: 0 }],
+      { rows: [{ guid: 'g1' }, { guid: null }], hata: null });
+    expect(await kos()).toEqual([]);
+    expect(d.yazilan.filter(y => y.op === 'delete')).toEqual([]);
+    expect(ozet()).toContain('⚠ 1 satırda GUID yok');
+    expect(ozet()).toContain('ters süpürge atlandı (sonuç eksiksiz değil)');
+  });
+
+  it("SİLME TAVANI: 100 belgeden 25'i silinecekken HİÇBİRİ silinmez; 300'den 21'i (20'yi aşar, %10'u aşmaz) silinir", async () => {
+    const belgeler = (n: number) => Array.from({ length: n }, (_, i) => ['mikroFiyatListeleri', `p${i}`, { companyId: 'A' }] as [string, string, Record<string, unknown>]);
+    const satirlar = (n: number) => Array.from({ length: n }, (_, i) => ({ sfiyat_Guid: `p${i}`, sfiyat_stokkod: `K-${i}`, sfiyat_listesirano: 1, sfiyat_fiyati: 1, sfiyat_doviz: 0 }));
+    await kur(belgeler(100), satirlar(75), { rows: satirlar(75).map(r => ({ guid: r.sfiyat_Guid })), hata: null });
+    expect(await kos()).toEqual([]);
+    expect(ozet()).toContain('25 / 100 kayıt silinecekti — OLAĞANDIŞI');
+
+    d.sifirla();
+    await kur(belgeler(300), satirlar(279), { rows: satirlar(279).map(r => ({ guid: r.sfiyat_Guid })), hata: null });
+    expect((await kos()).length).toBe(21);
+    expect(ozet()).toContain(" — 21 fiyat satırı Mikro'da artık yok, kaldırıldı");
+  }, 20_000);   // 400 PGlite belgesi + iki tam import: tam paket yükünde varsayılan 5 sn'yi aşabiliyor (inceleme 2026-11-20)
 });
 
 // AH11 (2026-11-05): stok hareketi ters süpürgesi Dilim A'dan ÇIKTI (kullanıcıya soru 20). `inventoryMovements` karma koleksiyon
@@ -629,15 +739,20 @@ describe('(d) cron paritesi: SQL_IMPORT_TANIMLARI → mikroSqlImportCalistir DO�
     // 13 tanım (2026-09-25: + iptal-faturalar) → cari bakiye (2026-11-05, «Mikro bağlantı A» A3: SQL döngüsünden SONRA; boş
     // `Data` → «satır yok», true) → banka / kasa bakiyesi (2026-11-05, «Mikro bağlantı B» BH17: cari bakiyeden SONRA, GİB'den ÖNCE;
     // bu düzenekte PG havuzu YOK → 0 → null geçişi yapılamaz, TEK başarısız satır) → GİB durum taraması (2026-10-02) → faturadan
-    // sipariş (2026-10-18, «fatura gövde + gece MF» G3; satış faturası yok → «bulunamadı», true) → stok miktarı (A1 / AH1, SON adım;
-    // yoklama false → «geçmedi», false).
-    expect(dc.syncLog).toHaveBeenCalledTimes(18);
+    // sipariş (2026-10-18, «fatura gövde + gece MF» G3; satış faturası yok → «bulunamadı», true) → e-belge çekimi (08.12.2026,
+    // «e-belge gece» EG6: gelen e-fatura + e-irsaliye, İKİ satır; Mikro boş liste döndü → «0 kayıt», true) → stok miktarı (A1 / AH1,
+    // SON adım; yoklama false → «geçmedi», false).
+    expect(dc.syncLog).toHaveBeenCalledTimes(20);
     expect(dc.syncLog).toHaveBeenNthCalledWith(14, 'SQL:CARI_HESAP_HAREKETLERI', 'cariBalances', 'satır yok; bakiye yazılmadı', true, null, null, expect.any(Number),
       { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
     expect(dc.syncLog).toHaveBeenNthCalledWith(15, 'banka-kasa-bakiye', 'bankAccounts', 'gece senkronu', false, null, 'PG havuzu yok: 0 → null geçişi yapılmadı',
       expect.any(Number), { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
     expect(dc.syncLog).toHaveBeenNthCalledWith(16, 'EBelgeDurumSorgulamaV2', 'mikroFaturalar', expect.stringContaining('GİB durum taraması'), true, null, null, expect.any(Number), expect.anything());
     expect(dc.syncLog).toHaveBeenNthCalledWith(17, 'faturadan-siparis', 'orders', expect.stringContaining('Satış faturası bulunamadı'), true, null, null, expect.any(Number),
+      { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
+    expect(dc.syncLog).toHaveBeenNthCalledWith(18, 'GelenFaturalarV2', 'eBelgeler', '0 kayıt', true, null, null, expect.any(Number),
+      { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
+    expect(dc.syncLog).toHaveBeenNthCalledWith(19, 'EIrsaliyeListesiV2', 'eBelgeler', '0 kayıt (giden 0, gelen 0)', true, null, null, expect.any(Number),
       { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
     expect(dc.syncLog).toHaveBeenLastCalledWith('GenelAmacliMaliyetListesiV2', 'inventory', 'gece senkronu', false, null, 'V17 yoklaması geçmedi; stok miktarı çekilmedi',
       expect.any(Number), { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
@@ -931,6 +1046,28 @@ describe('stok-miktar: Cetpa miktarı Mikro\'dan farklı kart SAYILIR (AH2)', ()
     expect(ozet, ozet).toMatch(/^3 ürünün miktarı güncellendi, 0 hata, 0 üründe depo dağılımı yazıldı, 3 satırın maliyet bedeli bilinmiyor \(\d+sn\)$/);
     expect(son && 'note' in son).toBe(false);
     expect(son && 'cetpaFarkli' in son).toBe(false);
+  });
+});
+
+// SK6 (şartname «stok maliyet dökümü», 08.12.2026): gece stok işi maliyeti yazdığı anda AYNI değeri `mikroMaliyet` damgasına da yazar,
+// yazmadığı gece damgayı boşaltır. Döküm (server/rapor/stokMaliyetDokumu) «Mikro maliyet listesi» etiketini yalnız damga karttaki
+// maliyete eşitken verir; damga yazılmaz / boşaltılmazsa elle girilen ya da bayat maliyet Mikro maliyeti diye etiketlenirdi.
+describe('stok-miktar: `mikroMaliyet` damgası (SK6)', () => {
+  it('MaliyetBedeli gelen kartta damga = yazılan costPrice; gelmeyen ya da miktarı 0 olan kartta damga null ve `costPrice` anahtarı YOK', async () => {
+    miktarDuzenegi(govde => ({ ok: true, status: 200, data: { result: [{ Data:
+      govde.StokKod === 'CMT-1' ? { EldekiMiktar: 10, MaliyetBedeli: 50 } : govde.StokKod === 'CMT-2' ? { EldekiMiktar: 7 } : { EldekiMiktar: 0, MaliyetBedeli: 90 } }] } }));
+    d.snapAyarla('inventory', {
+      u1: { sku: 'CMT-1', companyId: 'A', source: 'mikro_import', costPrice: 3, mikroMaliyet: 3 },
+      u2: { sku: 'CMT-2', companyId: 'A', source: 'mikro_import', costPrice: 8, mikroMaliyet: 8 },   // bu gece Mikro maliyet vermedi: eski damga KALMAMALI
+      u3: { sku: 'CMT-3', companyId: 'A', source: 'mikro_cron', costPrice: 9, mikroMaliyet: 9 },     // miktar 0: birim maliyet hesaplanamaz
+    });
+    await d.cagir('POST', '/api/mikro/import/stok-miktar');
+    await d.isBitisi('stokMiktarImport');
+    const yazilan = Object.fromEntries(d.koleksiyon('inventory').map(y => [y.ref.id, y.data ?? {}]));
+    expect(Object.keys(yazilan).sort()).toEqual(['u1', 'u2', 'u3']);
+    expect(yazilan.u1).toEqual({ stockLevel: 10, costPrice: 5, mikroMaliyet: 5, mikroSyncedAt: 'TS' });
+    expect(yazilan.u2).toEqual({ stockLevel: 7, mikroMaliyet: null, mikroSyncedAt: 'TS' });
+    expect(yazilan.u3).toEqual({ stockLevel: 0, mikroMaliyet: null, mikroSyncedAt: 'TS' });
   });
 });
 
@@ -1250,7 +1387,7 @@ describe('03:20 gece: cari bakiye (A3) + SON adım stok miktarı (A1 / AH1 / AH4
     expect(kayit).toBeGreaterThanOrEqual(0);
     expect(kayit < bakis && bakis < silme).toBe(true);
     // Sonraki adımlar yine koşar (stok adımı da aynı kapıyla atlar).
-    expect(dc.syncLog.mock.calls.map(c => c[0]).slice(-3)).toEqual(['EBelgeDurumSorgulamaV2', 'faturadan-siparis', 'GenelAmacliMaliyetListesiV2']);
+    expect(dc.syncLog.mock.calls.map(c => c[0]).slice(-5)).toEqual(['EBelgeDurumSorgulamaV2', 'faturadan-siparis', 'GelenFaturalarV2', 'EIrsaliyeListesiV2', 'GenelAmacliMaliyetListesiV2']);
   });
 
   it("MBS-1 önekli gece kaydı ('mikro-cron:faturadan-siparis') bakiye kapısına girmez: bakiye sorgusu TAM 1, satır «satır yok»", async () => {
@@ -1304,7 +1441,7 @@ describe('03:20 gece: cari bakiye (A3) + SON adım stok miktarı (A1 / AH1 / AH4
     const dc = await geceKostur({ hazirla: x => x.snapAyarla('leads', LEADLER), bakiye: { ok: false, status: 500, data: { result: [{ IsError: true, ErrorMessage: 'Timeout' }] } } });
     expect([dc.koleksiyon('cariBalances'), dc.koleksiyon('leads')]).toEqual([[], []]);
     expect(bakiyeSatirlari(dc).map(c => [c[2], c[3], c[5]])).toEqual([['gece senkronu', false, 'Bakiye sorgusu çalıştırılamadı: Timeout. Hiçbir bakiye değiştirilmedi.']]);
-    expect(dc.syncLog.mock.calls.map(c => c[0]).slice(-3)).toEqual(['EBelgeDurumSorgulamaV2', 'faturadan-siparis', 'GenelAmacliMaliyetListesiV2']);
+    expect(dc.syncLog.mock.calls.map(c => c[0]).slice(-5)).toEqual(['EBelgeDurumSorgulamaV2', 'faturadan-siparis', 'GelenFaturalarV2', 'EIrsaliyeListesiV2', 'GenelAmacliMaliyetListesiV2']);
   });
 
   it('A3 okuma arızası (bakiye hiçbir satırda okunamadı) → yazım 0; TEK başarısız satır', async () => {

@@ -291,6 +291,8 @@ export function useSekmeVerileri({
         const upcoming = snap.docs
           .map(d => ({ id: d.id, ...(d.data() as { vergiTuru: string; sonTarih: string; durum: string }) }))
           .filter(d => d.sonTarih >= today543 && d.durum !== 'Tamamlandı')
+          // 08.12.2026: en yakın dört tarih. Koleksiyon ekleme sırasıyla gelir; sonraki yılın satırları eklenince sırasız dilim yanlış dördü verirdi.
+          .sort((a, b) => a.sonTarih.localeCompare(b.sonTarih))
           .slice(0, 4);
         setDashVergiDeadlines(upcoming);
       },

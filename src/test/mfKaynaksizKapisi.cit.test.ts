@@ -231,6 +231,8 @@ const IZINLI_KALEM: Record<string, string> = {
   'src/components/reports/UrunlerRapor.tsx': 'RAPOR',
   'src/components/reports/genel/GenelBloklar1.tsx': 'RAPOR', 'src/components/reports/genel/GenelBloklar5.tsx': 'RAPOR',
   'src/components/reports/genel/GenelBloklar6.tsx': 'RAPOR',
+  // 08.12.2026: «En Çok Satan Ürünler» kartı `lineItems`e bağlandı (eskiden olmayan `items` alanını okuyor, hiç çizilmiyordu).
+  'src/components/AnalyticsPanel.tsx': 'RAPOR: RaporlarPage `orders` (kapılı liste) → Analitik alt sekmesi',
 };
 
 describe('(5) kalem cirosu okuyan her dosya kapı çağırır ya da gerekçeli istisnadır (Y29 bulgu 1)', () => {

@@ -81,12 +81,18 @@ export default function AIChat({ businessContext, currentLanguage = 'tr' }: AICh
         }),
       });
 
-      if (!res.ok) throw new Error(`AI proxy ${res.status}`);
+      if (!res.ok) {
+        // 08.12.2026: sunucu nedeni gövdede `{ error }` olarak yazar (yapılandırılmamış / kota / zaman aşımı / iki adımlı doğrulama);
+        // eskiden atılıyor, kullanıcı her arızada aynı cümleyi görüyordu. Gövde JSON değilse (vekil sunucu sayfası) HTTP kodu.
+        const j = await res.json().catch(() => ({})) as { error?: unknown };
+        throw new Error(typeof j.error === 'string' && j.error ? j.error : `HTTP ${res.status}`);
+      }
       const data = await res.json() as { text: string };
       setMessages(prev => [...prev, { role: 'ai', text: data.text || (isTR ? 'Üzgünüm, bir hata oluştu.' : 'Sorry, an error occurred.') }]);
     } catch (error) {
       console.error('[AIChat]', error);
-      setMessages(prev => [...prev, { role: 'ai', text: isTR ? 'Üzgünüm, şu an yanıt veremiyorum.' : 'Sorry, I cannot respond right now.' }]);
+      const neden = error instanceof Error ? error.message : String(error);
+      setMessages(prev => [...prev, { role: 'ai', text: (isTR ? 'Üzgünüm, şu an yanıt veremiyorum: ' : 'Sorry, I cannot respond right now: ') + neden }]);
     } finally {
       setIsLoading(false);
     }
@@ -125,11 +131,9 @@ export default function AIChat({ businessContext, currentLanguage = 'tr' }: AICh
                 <div className="w-8 h-8 rounded-full bg-[#ff4000]/10 flex items-center justify-center">
                   <Bot className="text-[#ff4000]" size={18} />
                 </div>
+                {/* Koşulsuz yeşil «Çevrimiçi» satırı KALDIRILDI (08.12.2026): durum ölçülmüyor; Gemini yanıt vermezken de yazıyordu. */}
                 <div>
                   <div className="text-sm">Cetpa AI Asistan</div>
-                  <div className="text-[10px] text-green-500 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span> Çevrimiçi
-                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-1">

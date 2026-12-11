@@ -3356,10 +3356,23 @@ export default function CRMPage({
                           <button
                             disabled={rescoreLeadId === selectedLead.id}
                             onClick={async () => {
+                              // AI ONAYI KAPISI (08.12.2026, inceleme): düğme eskiden hiçbir şey yapmıyordu ama aday verisini (ad, firma,
+                              // telefon) yapay zekâya YİNE gönderiyordu; onarılınca sonuç da yazılır oldu. Aday ekleme yolu (App.tsx) aydınlatma
+                              // metni ve kullanım koşulları onayı (`aiOnayli`) yoksa AI çağırmaz; bu düğme de aynı kurala uyar. Onay yoksa
+                              // İSTEK ATILMAZ.
+                              if (aiOnayli !== true) {
+                                toast(currentLanguage === 'tr'
+                                  ? 'Yapay zekâ kullanımı için önce aydınlatma metni ve kullanım koşulları onayı gerekli.'
+                                  : 'AI consent (privacy notice and terms) is required first.', 'error');
+                                return;
+                              }
                               setRescoreLeadId(selectedLead.id);
                               try {
-                                const newScore = await scoreLead(selectedLead as unknown as Record<string, unknown>);
-                                if (typeof newScore === 'number' && !isNaN(newScore)) {
+                                // 08.12.2026: `scoreLead` `{ score, reasoning }` NESNESİ döndürür; eskiden nesnenin kendisi sayı diye sınanıyor, koşul
+                                // hiç doğru olmuyor, düğme hiçbir şey yapmıyordu. AI hatasında `scoreLead` fırlatmaz, 0 puan döndürür: 0 = puansız,
+                                // adaya YAZILMAZ (bilinmeyen puan yazılmaz) → `else` hata bildirimine düşer.
+                                const { score: newScore } = await scoreLead(selectedLead as unknown as Record<string, unknown>);
+                                if (typeof newScore === 'number' && Number.isFinite(newScore) && newScore > 0) {
                                   await updateDoc(doc(db, 'leads', selectedLead.id), { score: newScore, scoredAt: serverTimestamp() });
                                   setSelectedLead({ ...selectedLead, score: newScore });
                                   toast(
@@ -3368,7 +3381,7 @@ export default function CRMPage({
                                       : `AI score updated: ${newScore}/100`,
                                     'success'
                                   );
-                                }
+                                } else throw new Error('AI puanı alınamadı');
                               } catch (e) { console.error("[lead-rescore]", e); toast(currentLanguage === "tr" ? "AI skorlama başarısız." : "AI scoring failed.", "error"); }
                               finally { setRescoreLeadId(null); }
                             }}

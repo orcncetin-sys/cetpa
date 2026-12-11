@@ -91,8 +91,8 @@ const BEKLENEN: Record<string, Kapi> = {
   [`POST ${P}/cari/ara`]: 'leads:read',                            // A1 (2026-10-17) — salt okuyan cari araması (İ2)
   [`POST ${P}/pull/uretim-receteleri`]: 'bom:write',               // K5
   [`POST ${P}/ebelge/gelen`]: 'eBelgeler:write',                   // K6
-  [`POST ${P}/ebelge/giden`]: 'eBelgeler:write',                   // K6
-  [`POST ${P}/ebelge/eirsaliye`]: 'eBelgeler:write',               // K6
+  [`POST ${P}/ebelge/eirsaliye`]: 'eBelgeler:write',               // K6 (`ebelge/giden` 08.12.2026'da KALKTI — şartname «e-belge gece» EG3)
+  [`GET ${P}/ebelge/ozet`]: 'eBelgeler:read',                      // EG5 (08.12.2026) — e-belge durum özeti; salt okur, MFA halkası ve hız sınırı YOK
   [`POST ${P}/ebelge/pdf`]: 'mikroFaturalar:read',                 // K7 / H1 — iki yönde de tek sabit kapı
   [`POST ${P}/ebelge/xml`]: 'mikroFaturalar:read',                 // K7 / H1
   [`GET ${P}/tablolar`]: 'settings:read',
@@ -170,6 +170,7 @@ const GECEN: Record<string, AppRole[]> = {
   'accountingPeriods:write': ['Admin', 'Manager', 'Accounting'],
   'orders:delete': ['Admin', 'Manager'],
   'eBelgeler:write': ['Admin', 'Manager', 'Accounting'],
+  'eBelgeler:read': ['Admin', 'Manager', 'Accounting'],            // EG5 — e-Belge sekmesini gören roller (Ç17: okuma kümesi)
   'shipments:write': ['Admin', 'Manager', 'Logistics'],
   // ── yalnız evrak/kaydet yöntem tablosunda geçenler ──
   'servisTalepleri:write': ['Admin', 'Manager', 'Logistics', 'Sales'],
@@ -224,8 +225,8 @@ const UC_TABLOSU_BEKLENEN: Record<string, string> = {
   [`POST ${P}/pull/personel`]: 'employees:write',                  // K4
   [`POST ${P}/pull/uretim-receteleri`]: 'bom:write',               // K5
   [`POST ${P}/ebelge/gelen`]: 'eBelgeler:write',                   // K6
-  [`POST ${P}/ebelge/giden`]: 'eBelgeler:write',
   [`POST ${P}/ebelge/eirsaliye`]: 'eBelgeler:write',
+  [`GET ${P}/ebelge/ozet`]: 'eBelgeler:read',                      // EG5 — `useEBelgeOzeti` isteği atmadan önce bu satırı sorar
   [`POST ${P}/ebelge/pdf`]: 'mikroFaturalar:read',                 // K7 / H1
   [`POST ${P}/ebelge/xml`]: 'mikroFaturalar:read',
   [`POST ${P}/tahsilat/kaydet`]: 'kasaHareketleri:write',          // K9
@@ -249,6 +250,7 @@ const MFASIZ = new Set<string>([
   'GET /api/mikro/cari-hareket/turler',
   'GET /api/mikro/cari-hareket/:cariKod',
   'GET /api/mikro/ebelge/mukellef/:vkn',
+  'GET /api/mikro/ebelge/ozet',                                    // EG5 — salt okuma, yalnız PostgreSQL (emsal `tablolar`)
 ]);
 
 // ── İ3: düğmeyi / çağrıyı gören roller (ölü düğme değişmezi) ─────────────────
@@ -289,9 +291,9 @@ const EKRANI_GOREN: Record<string, AppRole[]> = {
   [`POST ${P}/pull/personel`]: ['Admin', 'HR'],                              // K4 / H5 — Ayarlar kartı + «Tümünü Çek» adımı + İK düğmesi + İK ekranı açılışı
   [`POST ${P}/pull/uretim-receteleri`]: ['Admin', 'Manager', 'Logistics', 'Purchasing'],   // K5 — Ayarlar kartı + Üretim ekranı açılışı
   [`POST ${P}/siparis/sil`]: ['Admin', 'Manager'],                           // sil düğmesi `orders` silme kuralına bağlı
-  [`POST ${P}/ebelge/gelen`]: EBELGE,                                        // K6 — e-Belge Merkezi «çek» düğmeleri
-  [`POST ${P}/ebelge/giden`]: EBELGE,
+  [`POST ${P}/ebelge/gelen`]: EBELGE,                                        // K6 — e-Belge Merkezi «çek» düğmeleri (giden düğmesi 08.12.2026'da kalktı)
   [`POST ${P}/ebelge/eirsaliye`]: EBELGE,
+  [`GET ${P}/ebelge/ozet`]: EBELGE,                                          // EG5 — Pano E-Belge kartı + e-Belge Merkezi rozeti (sessiz çağrı, `useEBelgeOzeti`)
   [`POST ${P}/ebelge/pdf`]: ['Admin', 'Manager', 'Accounting'],              // K7 / H1 — Fatura Detayı + e-Belge Merkezi indirme düğmeleri
   [`POST ${P}/ebelge/xml`]: ['Admin', 'Manager', 'Accounting'],
   [`POST ${P}/irsaliye/kaydet`]: ['Admin', 'Manager', 'Logistics'],          // düğme `shipments` yazma kuralına bağlı
@@ -346,8 +348,7 @@ const KARAR_KILIDI: Record<string, AppRole[]> = {
   [`POST ${P}/evrak/kaydet#DepolarArasiSiparisKaydetV2`]: ['Purchasing', 'Accounting', 'Sales'],           // K3-k
   [`POST ${P}/pull/personel`]: ['Manager', 'Accounting'],                                                  // K4
   [`POST ${P}/pull/uretim-receteleri`]: ['Quality'],                                                       // K5
-  [`POST ${P}/ebelge/gelen`]: ['Sales', 'Logistics'],                                                      // K6
-  [`POST ${P}/ebelge/giden`]: ['Sales', 'Logistics'],
+  [`POST ${P}/ebelge/gelen`]: ['Sales', 'Logistics'],                                                      // K6 (`ebelge/giden` satırı uçla birlikte kalktı — EG3)
   [`POST ${P}/ebelge/eirsaliye`]: ['Sales', 'Logistics'],
   [`POST ${P}/ebelge/pdf`]: ['Sales', 'Logistics', 'Purchasing'],                                          // K7 / H1
   [`POST ${P}/ebelge/xml`]: ['Sales', 'Logistics', 'Purchasing'],
@@ -526,6 +527,25 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
       expect(k.baslik).toBe(`app.get('${k.yol}', async (req: Request, res: Response) => {`);
       expect(k.sonraki, `${k.yol} ilk satırı`).toBe('if (!opsJetonuGecerli(req, res)) return;');
     }
+  });
+
+  // Şartname «e-belge gece» EG5 / EG3 (08.12.2026). Ç3 MFA halkasının yokluğunu MFASIZ üstünden kilitler ama hız sınırını isteğe bağlı
+  // sayar; bu uçta zincir TAM OLARAK iki halkadır (salt okuma, yalnız PostgreSQL; emsal `GET /api/mikro/tablolar`).
+  it('EG5 / EG3 — `ebelge/ozet` zinciri TAM OLARAK kimlik + `eBelgeler` OKUMA (MFA halkası ve hız sınırı YOK); `ebelge/giden` kaydı kaynakta YOK', () => {
+    const ozet = yazili().filter(k => k.yol === '/api/mikro/ebelge/ozet');
+    expect(ozet.map(k => [k.yontem, k.halkalar])).toEqual([['GET', ['C.requireAuth', "C.requireCollectionAccess('eBelgeler', 'read')"]]]);
+    // Emsal uçla AYNI biçim: kimlik + tek okuma kapısı.
+    expect(yazili().filter(k => k.yol === '/api/mikro/tablolar').map(k => k.halkalar)).toEqual([['C.requireAuth', "C.requireCollectionAccess('settings', 'read')"]]);
+    // Çekme uçları yazma kapısında KALDI (EH3): MFA + hız sınırı dâhil dört halka.
+    for (const yol of ['/api/mikro/ebelge/gelen', '/api/mikro/ebelge/eirsaliye']) {
+      expect(yazili().filter(k => k.yol === yol).map(k => [k.yontem, k.halkalar]), yol).toEqual([['POST',
+        ['C.requireAuth', 'C.requireMfaVerified', "C.requireCollectionAccess('eBelgeler', 'write')", 'C.mikroLimiter']]]);
+    }
+    expect(yazili().filter(k => k.yol === '/api/mikro/ebelge/giden')).toEqual([]);
+    expect(mikroSatir.filter(k => /['"`]\/api\/mikro\/ebelge\/giden['"`]/.test(k))).toEqual([]);
+    // Yanlış tabloyu «giden belge listesi» diye okuyan gövde de gitti (başka bir uca taşınmadı): tablonun şema keşfi + süzgeçli
+    // seçimi artık yok. Tablo adı yalnız jetonlu şema keşfi ucunun (sema-kesif) sabit tanı sorgularında geçer.
+    expect(mikroSatir.filter(k => /mikroKolonlar\('EBELGE_EVRAK_HAREKETLERI'\)|FROM EBELGE_EVRAK_HAREKETLERI\$\{/.test(k))).toEqual([]);
   });
 
   it('Ç7 — gövdeye bağlı iki kapı tam metin; işleyiciler kapıyla AYNI ayıklayıcıyı kullanır; ayrı beyaz liste yok', () => {
@@ -727,13 +747,15 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
       // Tablo SABİT kapılı ucu taşır (ince ikili ya da yalnız `staff`): gövdeye bağlı ya da iç personel ÇİFTLİ kapı tek satırla anlatılamaz.
       if (etiket !== 'staff') expect(etiketKosullari(etiket).icRol, `${anahtar}: iç personel çiftli kapı ortak uç tablosuna yazılamaz`).toBe(false);
     }
-    // Karar turunda kapısı değişen HER uç tabloda (istemci koşulu sorabilsin); K9 kapısı değişmeden, A1 (`cari/ara`) yeni uç
-    // olarak tabloda — ikisinin de kilitlediği rol yok (KARAR_KILIDI'nda değiller).
+    // Karar turunda kapısı değişen HER uç tabloda (istemci koşulu sorabilsin); K9 kapısı değişmeden, A1 (`cari/ara`) ve EG5
+    // (`ebelge/ozet`, 08.12.2026) yeni uç olarak tabloda — hiçbirinin kilitlediği rol yok (KARAR_KILIDI'nda değiller).
     const kararUclari = Object.keys(KARAR_KILIDI).filter(a => !a.includes('#'));
     expect(kararUclari.filter(a => !(a in UC_TABLOSU_BEKLENEN)), 'kilitleyen ama ortak tabloda olmayan uç = istemci koşulu soramaz').toEqual([]);
     expect(sirali(Object.keys(UC_TABLOSU_BEKLENEN).filter(a => !kararUclari.includes(a)))).toEqual(sirali([
-      `POST ${P}/cari/ara`, `POST ${P}/tahsilat/kaydet`, `POST ${P}/fatura/kaydet`, `POST ${P}/fatura/sonuc`,
+      `POST ${P}/cari/ara`, `POST ${P}/tahsilat/kaydet`, `POST ${P}/fatura/kaydet`, `POST ${P}/fatura/sonuc`, `GET ${P}/ebelge/ozet`,
     ]));
+    // EG3: kalkan uç ortak tabloda da YOK (istemci var olmayan uca «geçer» demesin).
+    expect(Object.keys(MIKRO_UC_KAPILARI).filter(a => a.includes('ebelge/giden'))).toEqual([]);
     for (const [anahtar, etiket] of Object.entries(UC_TABLOSU_BEKLENEN)) {
       const uc = anahtar as MikroKapiliUc;
       for (const rol of APP_ROLES) expect(ucKapisindanGecer(rol, uc), `${anahtar} × ${rol}`).toBe(gecenRoller(etiket).includes(rol));
@@ -801,8 +823,10 @@ describe('kilit değişmezi (İ3) — ÖLÜ DÜĞME YOK: düğmeyi / çağrıyı
       expect(kilitli.filter(sor), `${anahtar}: ortak tablo kilitli rolü geçiriyor`).toEqual([]);
       expect(gorenler.filter(r => !sor(r)), `${anahtar}: ortak tablo düğmeyi gören rolü geçirmiyor`).toEqual([]);
     }
-    // Tablonun TAMAMI: 19 satır (K1, K2, K3 × 10 yöntem, K4, K5, K6 × 3, K7 × 2) — kilitleyen yeni kapı buraya adıyla girer.
-    expect(Object.keys(KARAR_KILIDI)).toHaveLength(19);
+    // Tablonun TAMAMI: 18 satır (K1, K2, K3 × 10 yöntem, K4, K5, K6 × 2, K7 × 2) — kilitleyen yeni kapı buraya adıyla girer.
+    // 08.12.2026: 19 → 18 (`ebelge/giden` ucu kalktı; şartname «e-belge gece» EG3). `ebelge/ozet` kimseyi kilitlemez (aşağıda).
+    expect(Object.keys(KARAR_KILIDI)).toHaveLength(18);
+    expect(Object.keys(KARAR_KILIDI).filter(a => /ebelge\/(giden|ozet)/.test(a))).toEqual([]);
     // K3-a ↔ K2: dekont penceresini açabilen (yazma) her rol pencerenin okuduğu tür listesini de okur — pencere yarım açılmaz.
     expect(gecenRoller('mikroCariHareketler:write').filter(r => !gecenRoller('mikroCariHareketler:read').includes(r))).toEqual([]);
   });
@@ -985,7 +1009,7 @@ describe('davranış — gerçek express + üretim zinciri (Mikro\'ya hiç gidil
     expect({
       ops: dagilim(k => k === 'ops'), staff: dagilim(k => k === 'staff'), staffArtiInce: dagilim(k => k === 'staff+orders:write'),
       govde: dagilim(k => k.startsWith('govde:')), ince: dagilim(k => /^[A-Za-z]+:(read|write|delete)$/.test(k)),
-    }).toEqual({ ops: 8, staff: 5, staffArtiInce: 2, govde: 2, ince: 46 });   // e-Fatura çift kesim D6: `fatura/sonuc` personel (4 → 5)   // karar turu: 6 uç `staff` → ince, `cari/listesi` gövdeye bağlı → ince; Q serisi: `seri-ozet` ops jetonu (7 → 8); A1: `cari/ara` ince (45 → 46)
+    }).toEqual({ ops: 8, staff: 5, staffArtiInce: 2, govde: 2, ince: 46 });   // «e-belge gece» (08.12.2026): `ebelge/giden` kalktı, `ebelge/ozet` geldi (ince 46 KALDI, toplam 63 KALDI)   // e-Fatura çift kesim D6: `fatura/sonuc` personel (4 → 5)   // karar turu: 6 uç `staff` → ince, `cari/listesi` gövdeye bağlı → ince; Q serisi: `seri-ozet` ops jetonu (7 → 8); A1: `cari/ara` ince (45 → 46)
   });
 
   it('D1 — kimliksiz istek: 55 kapılı ucun hepsi 401', async () => {
@@ -1171,6 +1195,30 @@ describe('davranış — gerçek express + üretim zinciri (Mikro\'ya hiç gidil
         expect(sonuc, `${uc} ${JSON.stringify(govde)}`).toEqual(beklenen);
       }
     }
+  });
+
+  // Şartname «e-belge gece» EG5 / EG3 / EH3 (08.12.2026): özet ucu e-Belge sekmesini gören rollere açık (Muhasebe DÂHİL: `settings`
+  // yalnız Yönetici / Müdür'e açık olduğu için ekran durum belgesini `/api/db` ile okuyamıyordu); dış rol ve rolsüz hesap ulaşamaz.
+  it('D13 — EG5: `GET ebelge/ozet` Yönetici, Müdür, Muhasebe (+ sahip hesabı) 200, öteki 10 kimlik 403 «Bu veri için yetkiniz yok.»; kimliksiz 401; kalkan `POST ebelge/giden` 404', async () => {
+    const uc = `GET ${P}/ebelge/ozet`;
+    const kimlikler = Object.keys(KIMLIKLER);
+    expect(kimlikler).toHaveLength(14);
+    const sonuc = Object.fromEntries(await Promise.all(kimlikler.map(async k => [k, await istek(uc, { kimlik: k })] as const)));
+    expect(Object.fromEntries(kimlikler.map(k => [k, sonuc[k].kod]))).toEqual(
+      Object.fromEntries(kimlikler.map(k => [k, ['Admin', 'Manager', 'Accounting', 'super-rolsuz'].includes(k) ? 200 : 403])));
+    for (const k of kimlikler.filter(x => sonuc[x].kod === 403)) expect(sonuc[k].govde, k).toEqual({ error: 'Bu veri için yetkiniz yok.' });
+    expect((await istek(uc)).kod).toBe(401);
+    // Pano kartını / rozeti gören roller (EKRANI_GOREN) = kapıdan geçen roller: Satış ve Lojistik kartı görmez, istek de atmaz (EH3).
+    expect(sirali(EKRANI_GOREN[uc])).toEqual(sirali(gecenRoller(BEKLENEN[uc])));
+    expect(sirali(APP_ROLES.filter(r => ucKapisindanGecer(r, uc)))).toEqual(sirali(EKRANI_GOREN[uc]));
+    // Okuma kümesi yazma kümesinden DAR değil: çekme düğmesine basabilen her rol sonucu (durum bloklarını) da okur.
+    expect(gecenRoller('eBelgeler:write').filter(r => !gecenRoller('eBelgeler:read').includes(r))).toEqual([]);
+    // EG3: uç kayıtlı değil → express 404 (kimlikten ve rolden BAĞIMSIZ; kapıya bile ulaşılmaz). GET özet yolu POST ile de yok.
+    for (const kimlik of ['Admin', 'Sales', 'B2B', 'super-rolsuz']) {
+      expect((await fetch(`${taban}${P}/ebelge/giden`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-test-kimlik': kimlik }, body: '{}' })).status, kimlik).toBe(404);
+    }
+    expect((await fetch(`${taban}${P}/ebelge/giden`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(`${taban}${P}/ebelge/ozet`, { method: 'POST', headers: { 'x-test-kimlik': 'Admin' } })).status).toBe(404);
   });
 
   it('D12 — evrak/kaydet: kural halkası FIRLATIRSA istek asılı kalmaz, hata express\'e taşınır (500) — çiftli dalda da (personel halkasının `next`\'i içinde)', async () => {

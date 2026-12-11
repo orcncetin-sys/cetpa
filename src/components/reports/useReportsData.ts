@@ -162,7 +162,7 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
   const reportsTab = externalTab ?? _localReportsTab;
   const setReportsTab = (t: 'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik') => { _setLocalReportsTab(t); setExternalTab?.(t); };
   const [invSummarySort, setInvSummarySort] = useState<{key: string; dir: 'asc'|'desc'}>({key: 'name', dir: 'asc'});
-  const [logisticsSummarySort, setLogisticsSummarySort] = useState<{key: string; dir: 'asc'|'desc'}>({key: 'customerName', dir: 'asc'});
+  const [logisticsSummarySort, setLogisticsSummarySort] = useState<{key: string; dir: 'asc'|'desc'}>({key: 'createdAt', dir: 'desc'});   // 08.12.2026: «Son Siparişler» en yeniden başlar (müşteri adına göre ilk 8 değil)
   // fmtAna uses revenueCurrency (same as the per-card toggle — no separate global state needed)
   //
   // İMZA KORUNDU, GÖVDE TEK KAYNAĞA DEVREDİLDİ (2026-09-05, Faz 2 para biçimi):

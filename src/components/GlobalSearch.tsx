@@ -11,6 +11,7 @@ import { Search, Package, Users, ShoppingCart, X, ArrowRight, Hash } from 'lucid
 import type { Order, Lead, InventoryItem } from '../types';
 import { paraYaz } from '../utils/currency';
 import { teslimatAdresiMetni } from '../utils/siparisler/teslimatAdresi';
+import { katla } from '../utils/arama';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,11 +55,19 @@ function match(haystack: string, needle: string) {
   return haystack.toLowerCase().includes(needle.toLowerCase());
 }
 
+/** Aranan sözcüğün katlanmış hâli. Her tuş vuruşunda aynı sözcük binlerce alanla karşılaştırılır: bir kez katlanır, yinelenmez. */
+let sonSozcuk = '', sonKatli = '';
+function katlanmisSozcuk(needle: string): string {
+  if (needle !== sonSozcuk) { sonSozcuk = needle; sonKatli = katla(needle); }
+  return sonKatli;
+}
+
 // Phase 64: field relevance scorer
 function fieldScore(haystack: string, needle: string): number {
   if (!haystack) return 0;
-  const h = haystack.toLowerCase();
-  const n = needle.toLowerCase();
+  // 08.12.2026: dil ayarsız toLowerCase «İ»yi i + U+0307 yapıyor, «izmir» «İZMİR»i bulmuyordu; `katla` iki yönü de tutar.
+  const h = katla(haystack);
+  const n = katlanmisSozcuk(needle);
   if (h === n) return 10;
   if (h.startsWith(n)) return 7;
   if (h.includes(n)) return 4;

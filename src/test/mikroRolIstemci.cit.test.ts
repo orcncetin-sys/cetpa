@@ -20,9 +20,13 @@
  *   Ç-İ6  Adresi parçalardan kuran çağrı (şablon dizesi / birleştirme) Ç-İ1'den KAÇAR; bilinen tek örnek adıyla yazılı.
  *   Ç-İ7  A1 / H3: `cari/ara` sarmalayıcısını (`araMikroCari`) çağıran dosyalar ADIYLA; her biri kapıyı ortak tablodan sorar.
  *         Ç-İ1 / Ç-İ2 YOLU arar: sarmalayıcıyı çağırıp kapı anahtarını hiç yazmayan yeni bir dosya onlara görünmezdi.
+ *   Ç-İ8  EG3 (şartname «e-belge gece», 08.12.2026): `ebelge/giden` ucu KALKTI (yanlış tabloyu okuyordu) — ortak tabloda anahtarı
+ *         yok ve istemcide hiçbir kod satırı yolu geçirmiyor. Kalkan uca bağlı düğme / sessiz çağrı kalırsa 404'e giden ölü
+ *         düğme olur; Ç-İ1 onu GÖRMEZ (yalnız tablodaki yolları arar).
  *
  * Davranış tarafı bileşen / kanca testlerinde: `MikroSyncPanel.test.tsx`, `useMikroPersonel.test.ts`,
- * `useMikroUretimReceteleri.test.ts`, `HRModule.rol.test.tsx`, `TahsilatModule.rol.test.tsx`, `PurchasingModule.rol.test.tsx`.
+ * `useMikroUretimReceteleri.test.ts`, `HRModule.rol.test.tsx`, `TahsilatModule.rol.test.tsx`, `PurchasingModule.rol.test.tsx`,
+ * `useEBelgeOzeti.test.ts`.
  * Sunucu tarafı: `server/routes/mikroRoutes.rolKapisi.test.ts` (rota satırı ═ beklenen tablo ═ ortak tablo).
  *
  * Tarama YALNIZ kod satırlarına bakar (`kodSatirlari` — yorum, JSX yorumu hariç): çit kendi açıklamasına ya da bir dosyanın
@@ -38,7 +42,7 @@ const ANAHTARLAR = Object.keys(MIKRO_UC_KAPILARI) as MikroKapiliUc[];
 /** Ortak tablo anahtarının yol parçası: `'POST /api/mikro/x'` → `'/api/mikro/x'`. */
 const yolu = (anahtar: MikroKapiliUc): string => anahtar.slice(anahtar.indexOf(' ') + 1);
 const kacis = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Yol TAM geçmeli: `/api/mikro/ebelge/giden`, `/api/mikro/ebelge/giden-ozet` içinde eşleşmez. */
+/** Yol TAM geçmeli: `/api/mikro/ebelge/gelen`, `/api/mikro/ebelge/gelen-ozet` içinde eşleşmez. */
 const yolDeseni = (anahtar: MikroKapiliUc): RegExp => new RegExp(`${kacis(yolu(anahtar))}(?![\\w/-])`);
 
 interface Dosya { ad: string; kod: string[] }
@@ -104,6 +108,9 @@ describe('Ç-İ1 / Ç-İ2 — Mikro uç yolunu çağıran her istemci dosyası k
       // A1: iki «Mikro'da ara» kutusu — kapı sorusundaki anahtar yolu taşır (çağrı sarmalayıcıdan; Ç-İ7).
       'src/components/PurchasingModule.tsx': ['POST /api/mikro/cari/ara'],
       'src/pages/CRMPage.tsx': ['POST /api/mikro/cari/ara'],
+      // EG8 (08.12.2026): e-belge durum özeti kancası — Pano kartı ve e-Belge Merkezi rozeti isteği BURADAN atar; yol, kapı
+      // sorusundaki anahtardan türetilir (`OZET_UCU`), yani anahtar satırı aynı zamanda çağrının adresidir.
+      'src/hooks/useEBelgeOzeti.ts': ['GET /api/mikro/ebelge/ozet'],
     });
   });
 
@@ -186,6 +193,24 @@ describe('Ç-İ7 — A1 / H3: `cari/ara` sarmalayıcısının çağıranları ad
 
   it('yol istemcide yalnız tabloda, sarmalayıcıda ve kapıyı soran iki bileşende geçer', () => {
     expect(gecenDosyalar(yolDeseni(ARA))).toEqual([CRM, SATIN_ALMA, TABLO, SARMALAYICI].sort());
+  });
+});
+
+describe('Ç-İ8 — EG3: kalkan `ebelge/giden` ucunun tablo satırı ve istemcide çağıranı yok', () => {
+  const KALKAN_YOL = '/api/mikro/ebelge/giden';
+  /** `yolDeseni` ile aynı sınır kuralı; kalkan yol tabloda olmadığı için (tip dışı) desen burada elle kurulur. */
+  const KALKAN_DESEN = new RegExp(`${kacis(KALKAN_YOL)}(?![\\w/-])`);
+
+  it('ortak tabloda anahtarı yok; öbür iki çekme ucu duruyor (çit boş kümede geçmiyor)', () => {
+    const cekmeUclari = ANAHTARLAR.filter(a => /^POST \/api\/mikro\/ebelge\/(gelen|giden|eirsaliye)$/.test(a));
+    expect(cekmeUclari.sort()).toEqual(['POST /api/mikro/ebelge/eirsaliye', 'POST /api/mikro/ebelge/gelen']);
+  });
+
+  it('yol istemcide hiçbir KOD satırında geçmiyor (düğme de sessiz çağrı da kalmadı)', () => {
+    // Desen çalışıyor: çağrıyı yakalar, önek paylaşan başka yolu yakalamaz.
+    expect(KALKAN_DESEN.test("await authFetch('/api/mikro/ebelge/giden', { method: 'POST' })")).toBe(true);
+    expect(KALKAN_DESEN.test("'/api/mikro/ebelge/giden-ozet'")).toBe(false);
+    expect(gecenDosyalar(KALKAN_DESEN)).toEqual([]);
   });
 });
 

@@ -14,10 +14,11 @@ import type { AdminDbLike, DocDaralt } from '../adminDbTypes.js';
 import { stokFiyatOzeti, stokFiyatDetay, faturaToplamlari, birimSapmalari, netCozumleri, mikroTutarsizliklari, dogrulanamayanSatirlar } from '../../lib/stokFiyat.js';
 import { bilinenSayi } from '../../utils/para.js';
 import { cariBakiyeToplamlari } from '../../utils/muhasebe/finansalOranlar.js';
-import { sonGuncellemeMs } from '../../utils/zaman.js';
+import { sonGuncellemeMs, zamanMs } from '../../utils/zaman.js';
 import { siparisIptalMi } from '../../utils/siparis.js';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
+import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
@@ -33,6 +34,43 @@ export interface ReportsRouteCtx {
 }
 
 export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
+  /**
+   * GET /api/reports/stok-maliyet-dokumu[?yil=YYYY] — stok kartı başına maliyet dökümü (08.12.2026; kullanıcı: «stok maliyeti de
+   * hesapla … ERP dökümü kurulsun»). Stok ekranındaki «Maliyet dökümü» düğmesi bunu indirir (TEK CSV: üstte bilgi, altta satırlar).
+   * KAPI: kimlik + `mikroFaturalar` OKUMA (Yönetici, Müdür, Muhasebe): döküm alış tutarlarını ve birim maliyeti taşır (muhasebe
+   * verisi). İstemci düğmeyi AYNI kuralla çizer (`isAllowed(rol, 'mikroFaturalar', 'read')`).
+   * SALT OKUMA: Cetpa'nın Mikro aynasından (inventory, warehouseItems, inventoryMovements, warehouses, mikroFaturalar); Mikro'ya
+   * istek ATILMAZ, hiçbir yere YAZILMAZ. Hesap ve alan anlamları saf çekirdekte: server/rapor/stokMaliyetDokumu.ts.
+   * `?yil` GEÇMİŞ YIL (SK5): alış / satış o yılındır, dönem başı o yılın başına geri sarılır (sonraki yılların hareketi de düşülür);
+   * miktar ve stok değeri her zaman BUGÜNÜNDÜR. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir (SK1; Fiyat Karşılaştırma
+   * ile aynı çözüm: lib/stokFiyat).
+   */
+  app.get('/api/reports/stok-maliyet-dokumu', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const simdi = new Date();
+      const istenen = Number(req.query.yil);
+      const yil = Number.isInteger(istenen) && istenen >= 2000 && istenen <= simdi.getFullYear() ? istenen : simdi.getFullYear();
+      const [kartlar, depoKayitlari, hareketler, depolar, basliklar] = await Promise.all([
+        C.loadCompanyDocs('inventory', cid),
+        C.loadCompanyDocs('warehouseItems', cid),
+        C.loadCompanyDocs('inventoryMovements', cid),
+        C.loadCompanyDocs('warehouses', cid),
+        C.loadCompanyDocs('mikroFaturalar', cid),
+      ]);
+      const depoAdlari = new Map<string, string>();
+      for (const d of depolar) {
+        const ad = typeof d.name === 'string' ? d.name.trim() : '';
+        if (bilinenSayi(d.depoNo) && ad) depoAdlari.set(String(Number(d.depoNo)), ad);
+      }
+      res.json({ success: true, ...stokMaliyetDokumu({ kartlar, depoKayitlari, hareketler, depoAdlari, yil, simdi, faturaToplamlari: faturaToplamlari(basliklar) }) });
+    } catch (e) {
+      console.error('[reports/stok-maliyet-dokumu]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Stok maliyet dökümü üretilemedi.' });
+    }
+  });
+
   // ── Reports Summary API ────────────────────────────────────────────────────
   // GET /api/reports/summary — aggregated KPIs for the last 30 days vs prior 30 days
   // requireStaff (2026-10-02, sipariş satır süzgeci): yalnız requireAuth'tu — dış rol (B2B / Bayi) /api/db süzgecini bu uçtan aşıyordu (kiracının sipariş sayısı ve CİROSU).
@@ -51,18 +89,18 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
         C.loadCompanyDocs('inventory', cid),
       ]);
 
-      function dateOf(o: Record<string, unknown>): Date {
-        const raw = o.createdAt as { toDate?: () => Date } | string | null;
-        if (!raw) return new Date(0);
-        if (typeof raw === 'string') return new Date(raw);
-        return raw.toDate?.() ?? new Date(0);
-      }
+      // `createdAt` ortak yardımcıyla çözülür (08.12.2026). Veri bu uca HAM JSON gelir; uygulamadan açılan siparişin ve Mikro'dan
+      // aktarılan carinin tarihi `{_seconds,_nanoseconds}` zarfıdır. Yerel `dateOf` zarfı tanımıyor, kaydı 1970 sayıyordu: sipariş iki
+      // pencerenin de dışında kalıyor, Pano rozetleri eksik hesaplanıyordu. Çözülemeyen tarih NaN: karşılaştırması hep false, hiçbir
+      // pencereye girmez (uydurma tarih yok).
+      const ms = (o: Record<string, unknown>): number => zamanMs(o.createdAt) ?? NaN;
+      const t30 = d30.getTime(), t60 = d60.getTime(), tSimdi = now.getTime();
 
       // İPTAL HARİÇ (K2; inceleme 2026-09-25): Mikro'da faturası iptal edilen MF siparişi artık 'Cancelled' — özet onu
       // sipariş sayısına ve ciroya katıyordu. İptal edilen sipariş satış değildir.
       const iptalsiz = orders.filter(o => !siparisIptalMi(o));
-      const thisOrders = iptalsiz.filter(o => dateOf(o) >= d30 && dateOf(o) <= now);
-      const prevOrders = iptalsiz.filter(o => dateOf(o) >= d60 && dateOf(o) < d30);
+      const thisOrders = iptalsiz.filter(o => ms(o) >= t30 && ms(o) <= tSimdi);
+      const prevOrders = iptalsiz.filter(o => ms(o) >= t60 && ms(o) < t30);
 
       // B2 (şartname «Mikro bağlantı B», 2026-11-05): işaretli kaynaksız MF ciroya GİRMEZ (sipariş SAYISI ham); bu dönemin dışlananı
       // `revenue.kaynaksizDisi`'nde.
@@ -76,7 +114,7 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
         period: { start: d30.toISOString().slice(0, 10), end: now.toISOString().slice(0, 10) },
         orders:     { count: thisOrders.length, prevCount: prevOrders.length, delta: thisOrders.length - prevOrders.length },
         revenue:    { total: thisRevenue, prev: prevRevenue, delta: thisRevenue - prevRevenue, kaynaksizDisi: mfKaynaksizSay(thisOrders) },
-        leads:      { total: leads.length, new30: leads.filter(l => dateOf(l) >= d30).length },
+        leads:      { total: leads.length, new30: leads.filter(l => ms(l) >= t30).length },
         inventory:  { total: inventory.length, lowStock: lowStock.length },
         delivered:  thisOrders.filter(o => o.status === 'Delivered').length,
       });

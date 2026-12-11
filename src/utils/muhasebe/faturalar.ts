@@ -34,6 +34,7 @@
  */
 import { bilinenSayi, kdvAyristir, sayiSirala, toplaBilinen, tutarBirlestir, type Tutar } from '../para';
 import { faturasizDisiSay, faturasizMi, type FaturasizDisi } from './faturasizDisi';
+import { gecerliEbelgeTuru } from './ebelgeTuru';
 
 export type { Tutar };
 
@@ -51,6 +52,8 @@ export interface MikroFaturaGirdi {
   faturaNo?: string;
   cariKod?: string;
   ebelgeTuru?: unknown;
+  /** GİB'in yanıt verdiği tip (useMikroFaturalar `gibBelgeTipi`); varsa tür süzgecinde Mikro işaretinin ÖNÜNE geçer (`gecerliEbelgeTuru`). */
+  gibBelgeTipi?: unknown;
   tutar?: unknown;
   kdv?: unknown;
   /** Seri Q satış faturası (useMikroFaturalar `faturasiz`) — e-belge süzgeçlerine girmez (K3). */
@@ -93,7 +96,8 @@ export function mikroFaturaSatirlari<F extends MikroFaturaGirdi>(
     // Yıl filtresi: tarih 'YYYY-...' ile başlıyorsa o yıl. 'hepsi' → tüm yıllar.
     .filter(f => s.yil === 'hepsi' || (typeof f.tarih === 'string' && f.tarih.startsWith(s.yil)))
     .filter(f => !f.faturaNo || !s.cetpaEvrakNolari.has(f.faturaNo))
-    // e-belge türü filtresi. Tür `ebelgeTuruCoz`'dan gelir (0 = e-Fatura, 1 = e-Arşiv, -1 = bilinmiyor).
+    // e-belge türü filtresi. Tür `gecerliEbelgeTuru`'ndan gelir (0 = e-Fatura, 1 = e-Arşiv, -1 = bilinmiyor): önce GİB'in yanıt verdiği
+    // tip, yoksa Mikro'nun işlem türü (`ebelgeTuruCoz`). e-Belge Merkezi giden listesi AYNI yardımcıyı okur (EK7, 08.12.2026).
     //   • e-Arşiv: YALNIZ türü e-Arşiv olarak BİLİNEN fatura. Eskiden bilinmeyen (-1) de gösteriliyordu ve tür yanlış
     //     kolondan okunuyordu — süzgeç e-Arşiv olmayan 68 fatura listeliyordu (kullanıcı 2026-10-02: "bunlar e-arşiv değil").
     //   • e-Fatura: e-Fatura + türü BİLİNMEYEN. Gelen faturada Mikro türü tutmuyor (hep bilinmiyor); bunları gizlemek
@@ -106,8 +110,9 @@ export function mikroFaturaSatirlari<F extends MikroFaturaGirdi>(
     .filter(f => {
       if (s.ebelgeTuru === 'all') return true;
       if (faturasizMi(f)) return false;
-      if (s.ebelgeTuru === 'e-fatura') return f.ebelgeTuru === 0 || f.ebelgeTuru === -1;
-      if (s.ebelgeTuru === 'e-arsiv') return f.ebelgeTuru === 1;
+      const tur = gecerliEbelgeTuru(f);
+      if (s.ebelgeTuru === 'e-fatura') return tur === 0 || tur === -1;
+      if (s.ebelgeTuru === 'e-arsiv') return tur === 1;
       return false; // ihracat
     })
     .map(f => { const kod = f.cariKod ?? ''; return { ...f, musteri: s.cariAdMap.get(kod) || kod || '—' }; });

@@ -46,6 +46,22 @@ describe('/api/db settings kapıları server.ts\'e bağlı', () => {
   it('atomik artırma ve koşullu yazma settings\'te kapalı (iki uç)', () => {
     expect(say(SERVER, /if \(ayarAtomikYasak\(coll, res\)\) return;/)).toBe(2);
   });
+  it('`settings/gib` yalnız sunucunun yazdığı ayar (EK3, 08.12.2026): PUT / PATCH / DELETE yazım engelinden geçer, GET geçmez', () => {
+    // Davranış (403 + özet değişmez) gerçek zincirde: geceFaturadanSiparis.zincir.test.ts. Bu çit kapının ÜÇ rotaya da bağlı olduğunu
+    // ve veritabanına dokunan her şeyden ÖNCE (rol kapısından da önce: sıra `rejectNamespacedSettings` → engel → `denied`) durduğunu sabitler.
+    const engel = satirNo(SERVER, /^\s*if \(sunucuAyariYazimEngeli\(coll, id, res\)\) return;$/);
+    expect(engel).toHaveLength(3);
+    const kod = new Map(kodSatirlari(SERVER).map(({ n, kod: k }) => [n, k.trim()]));
+    expect(engel.map(n => kod.get(n - 1))).toEqual(Array(3).fill('if (rejectNamespacedSettings(coll, id, res)) return;'));
+    expect(engel.map(n => kod.get(n + 1))).toEqual([
+      "if (await denied(req, res, coll, 'write', id)) return;", "if (await denied(req, res, coll, 'write', id)) return;", "if (await denied(req, res, coll, 'delete')) return;",
+    ]);
+    // Okuma DEĞİŞMEZ: düz kimlik kapısı dört rotada (GET dâhil), yazım engeli yalnız üçünde.
+    expect(say(SERVER, /^\s*if \(rejectNamespacedSettings\(coll, id, res\)\) return;$/)).toBe(4);
+    // Engel yalnız `gib` anahtarına bakar ve 403 döner (başka ayarın yazımı etkilenmez).
+    expect(say(SERVER, /^\s*if \(coll !== 'settings' \|\| id !== 'gib'\) return false;$/)).toBe(1);
+    expect(say(SERVER, /^\s*res\.status\(403\)\.json\(\{ error: 'Bu ayar yalnız sunucu tarafından yazılır\.' \}\);$/)).toBe(1);
+  });
   it('PUT ve PATCH: maske geri yüklenir, bağlantı adresi kapısından geçer, yanıt maskelenir', () => {
     // TAM SATIR: kapının çağrıldığını değil, SONUCUNUN kullanıldığını çitler (`if (…) return;` düşerse ya da birleştirme ham
     // gövdeyle yapılırsa sayım çağrı sayısına bakarken yeşil kalırdı — inceleme 2026-10-02).

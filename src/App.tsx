@@ -63,6 +63,7 @@ import {
   resetStream
 } from './lib/dbClient';
 import { sortByCreatedAt } from './utils/fsSort';
+import { STOK_SAYFASI_HAREKET_SAYISI, hareketleriYenidenEskiye, pencereIcindeYazildi, zilBildirimleri } from './utils/enYeniKayitlar';
 import {
   ref,
   uploadBytes,
@@ -1068,8 +1069,6 @@ function AppContent() {
     setMikroSettings,
     lucaSettings,
     setLucaSettings,
-    gibConnected,
-    setGibConnected,
     exchangeRates,
     setExchangeRates,
     branchNames,
@@ -1125,8 +1124,6 @@ function AppContent() {
     setMikroSettings: s.setMikroSettings,
     lucaSettings: s.lucaSettings,
     setLucaSettings: s.setLucaSettings,
-    gibConnected: s.gibConnected,
-    setGibConnected: s.setGibConnected,
     exchangeRates: s.exchangeRates,
     setExchangeRates: s.setExchangeRates,
     branchNames: s.branchNames,
@@ -1572,8 +1569,10 @@ function AppContent() {
 
   useEffect(() => {
     if (!veriOturumu || !userRole || disRol) return;
-    const unsubNotifications = onSnapshot(query(collection(db, 'notifications'), where('userId', '==', veriOturumu.uid), limit(10)), (snap) => {
-      setNotifications(sortByCreatedAt(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))));
+    // 08.12.2026: sorguda sırasız limit(10) vardı. dbClient sınırı önbellek sırasıyla keser: hep aynı 10 bildirim görünüyor,
+    // yeni bildirim zile düşmüyordu. Tamamı alınır, `zilBildirimleri` sıralayıp en yeni 10'u keser.
+    const unsubNotifications = onSnapshot(query(collection(db, 'notifications'), where('userId', '==', veriOturumu.uid)), (snap) => {
+      setNotifications(zilBildirimleri(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))));
     }, (error) => importedLogFirestoreError(error, OperationType.LIST, 'notifications', auth.currentUser?.uid));
     return () => unsubNotifications();
   }, [veriOturumu, userRole, disRol]);
@@ -1631,12 +1630,10 @@ function AppContent() {
           collection(db, 'notifications'),
           where('userId', '==', user.uid),
           where('title', '==', title),
-          limit(1)
         ));
-        if (!recent.empty) {
-          const ts = recent.docs[0].data().createdAt?.toMillis?.() ?? 0;
-          if (now - ts < DAY) return; // already notified today
-        }
+        // 08.12.2026: sırasız limit(1) sırası belirsiz ilk eşleşmeye bakıyordu; o kayıt 24 saati geçince koruma düşüyor, her
+        // yeni sekme aynı bildirimi yeniden yazıyordu. Karar EN YENİ eşleşmeye göre verilir.
+        if (pencereIcindeYazildi(recent.docs.map(d => d.data().createdAt), now, DAY)) return; // already notified today
         await addDoc(collection(db, 'notifications'), {
           userId: user.uid, title, message, type, read: false, createdAt: serverTimestamp()
         });
@@ -2428,6 +2425,9 @@ function AppContent() {
     inventory.map(i => i.category).filter((c): c is string => !!c)
   )].sort((a, b) => a.localeCompare(b, 'tr'));
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  // 08.12.2026: Stok sayfasının hareket kartı aldığı listenin TAMAMINI basar; kart `InventoryView` içinde kesilene kadar
+  // sayfaya en yeni dilim gider (eskiden sorgudaki sırasız 200). Raporlar ve Yönetim `inventoryMovements`ın tamamını alır.
+  const stokSayfasiHareketleri = React.useMemo(() => inventoryMovements.slice(0, STOK_SAYFASI_HAREKET_SAYISI), [inventoryMovements]);
 
   // ── Confirmation Modal state (replaces PIN + window.confirm) ──────────────
   /**
@@ -2991,8 +2991,11 @@ function AppContent() {
       setLocationStocks(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as LocationStock)));
     }, (error) => importedLogFirestoreError(error, OperationType.LIST, 'locationStocks', auth.currentUser?.uid));
 
-    const unsubMovements = onSnapshot(query(collection(db, 'inventoryMovements'), where('companyId', '==', companyId), limit(200)), (snapshot) => {
-      setInventoryMovements(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryMovement)));
+    // 08.12.2026: sorguda sırasız limit(200) vardı. dbClient sınırı önbellek sırasıyla keser: hareketlerin belirsiz 200'ü
+    // geliyor, yeni kayıt (önbelleğin sonuna düşer) hiç görünmüyor, raporlar eksik veriyle hesaplanıyordu. Tamamı alınır,
+    // yeniden eskiye sıralanır; Stok sayfasına giden dilim `stokSayfasiHareketleri`.
+    const unsubMovements = onSnapshot(query(collection(db, 'inventoryMovements'), where('companyId', '==', companyId)), (snapshot) => {
+      setInventoryMovements(hareketleriYenidenEskiye(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as InventoryMovement))));
     }, (error) => importedLogFirestoreError(error, OperationType.LIST, 'inventoryMovements', auth.currentUser?.uid));
 
     const unsubConsignments = onSnapshot(query(collection(db, 'consignments'), where('companyId', '==', companyId)), (snapshot) => {
@@ -5632,7 +5635,6 @@ function AppContent() {
                 dateRange={dateRange}
                 setDateRange={setDateRange}
                 dashClock={dashClock}
-                gibConnected={gibConnected}
                 dashVergiDeadlines={dashVergiDeadlines}
                 recentlyViewed={recentlyViewed}
                 setRecentlyViewed={setRecentlyViewed}
@@ -6502,7 +6504,7 @@ function AppContent() {
                 userRole={userRole}
                 darkMode={darkMode}
                 inventory={inventory}
-                inventoryMovements={inventoryMovements}
+                inventoryMovements={stokSayfasiHareketleri}
                 inventoryCategories={inventoryCategories}
                 orders={orders}
                 warehouses={warehouses}

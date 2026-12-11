@@ -25,3 +25,13 @@ export function ebelgeTuruCoz(x: Readonly<Record<string, unknown>>): number {
   const islem = Number(ham);
   return islem === 1 ? EBELGE_TURU.eFatura : islem === 2 ? EBELGE_TURU.eArsiv : EBELGE_TURU.bilinmiyor;
 }
+
+/**
+ * GEÇERLİ e-belge türü — TEK KAYNAK (EK7, 08.12.2026): önce GİB'in bu belge için YANIT VERDİĞİ tip (`gibBelgeTipi`; tarama yazar),
+ * yoksa Mikro'nun işlem türü (`ebelgeTuru`). İkisi çelişebilir (ölçüm 08.12.2026: evrak 474 Mikro'da e-Arşiv işaretli, GİB'de
+ * e-Fatura); çelişkide GİB'in dediği geçerlidir. Muhasebe → Faturalar (tür süzgeci + tür çipi + «türü bilinmiyor» sayacı) ve e-Belge
+ * Merkezi giden listesi AYNI yardımcıyı okur: aynı belge iki ekranda iki farklı tür göstermez. `ebelgeTuru` alanının kendisi değişmez.
+ * Dönüş: 0 = e-Fatura, 1 = e-Arşiv, başka her değer (-1, undefined) = bilinmiyor.
+ */
+export const gecerliEbelgeTuru = (f: { ebelgeTuru?: unknown; gibBelgeTipi?: unknown }): unknown =>
+  (f.gibBelgeTipi === 0 || f.gibBelgeTipi === 1 ? f.gibBelgeTipi : f.ebelgeTuru);

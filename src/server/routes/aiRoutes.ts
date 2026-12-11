@@ -81,12 +81,23 @@ export function aiRoutes(app: Express, C: AiRouteCtx): void {
     const client = await C.resolveGeminiClient();
     if (!client) return { ok: true, detail: 'AI yapılandırılmamış, atlandı' };
     const model = C.resolveGeminiModel();
-    try {
-      await client.models.generateContent({ model, contents: 'ping' });
-      return { ok: true, detail: `${model} yanıt veriyor (kaynak: ${C.geminiKeySource()})` };
-    } catch (e) {
-      return { ok: false, detail: `${model}: ` + C.safeAiError(e instanceof Error ? e.message : String(e)) };
+    // İki deneme + süre (08.12.2026): bekçi günde bir koşar; tek çağrı 30 sn'lik genel fetch sınırına (server.ts) takılınca kart
+    // ertesi sabaha kadar kırmızı kalıyor, ayrıntıdan tek gecikme mi kalıcı arıza mı anlaşılmıyordu. `geminiDene` KULLANILMAZ:
+    // zaman aşımını yeniden denemez; `GECICI` genişletilirse kullanıcı uçları 3 x 30 sn beklerdi.
+    let sonHata = '';
+    for (let deneme = 1; deneme <= 2; deneme++) {
+      const t0 = Date.now();
+      const sn = () => ((Date.now() - t0) / 1000).toFixed(1);
+      try {
+        await client.models.generateContent({ model, contents: 'ping' });
+        return { ok: true, detail: `${model} yanıt veriyor (${sn()} sn, ${deneme}. deneme; kaynak: ${C.geminiKeySource()})` };
+      } catch (e) {
+        const m = e instanceof Error ? e.message : String(e);
+        sonHata = `${deneme}. deneme ${sn()} sn: ` + C.safeAiError(m);
+        if (!/timeout|aborted|UNAVAILABLE|overloaded|\b503\b/i.test(m)) break; // anahtar / kota: yeniden denemek anlamsız
+      }
     }
+    return { ok: false, detail: `${model}: ${sonHata}` };
   });
 
   /**

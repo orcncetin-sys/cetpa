@@ -53,14 +53,14 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
   });
   it('`useMikroFaturalar(` çağıranları (seri / faturasız alanını bu kancadan alan ekranlar)', () => {
     expect(okuyucular(/\buseMikroFaturalar\(/)).toEqual([
-    'src/components/AccountingModule.tsx', 'src/components/FinancePanel.tsx', 'src/components/ProductDetail.tsx',
+    'src/components/AccountingModule.tsx', 'src/components/EBelgeMerkezi.tsx', 'src/components/FinancePanel.tsx', 'src/components/ProductDetail.tsx',
     'src/components/SubeModule.tsx', 'src/hooks/useMikroFaturalar.ts', 'src/pages/DashboardPage.tsx', 'src/pages/MuhasebePage.tsx',
     'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx',
     ]);
   });
   it('`mikroFaturalar` okuyan üretim dosyaları', () => {
     expect(okuyucular(/\bmikroFaturalar\b/)).toEqual([
-    'src/components/AccountingModule.tsx', 'src/components/DemandForecastPanel.tsx', 'src/components/FinancePanel.tsx',
+    'src/components/AccountingModule.tsx', 'src/components/DemandForecastPanel.tsx', 'src/components/EBelgeMerkezi.tsx', 'src/components/FinancePanel.tsx',
     'src/components/FiyatKarsilastirmaPanel.tsx', 'src/components/ProductDetail.tsx', 'src/components/SubeModule.tsx',
     'src/components/accounting/FaturalarTab.tsx', 'src/hooks/useMikroTedarikciler.ts', 'src/lib/rbac.ts', 'src/pages/DashboardPage.tsx',
     'src/pages/MuhasebePage.tsx', 'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx', 'src/server/routes/mikroRoutes.ts',

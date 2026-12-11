@@ -28,8 +28,12 @@ import {
 import { db, auth } from '../../firebase';
 import { logFirestoreError as importedLogFirestoreError, OperationType } from '../../utils/firebase';
 import { siparisDurumEtiketi } from '../../utils/durumEtiketi';
-import { gorunenSiparisNo } from '../../utils/siparis';
+import { gorunenSiparisNo, siparisTarihMs } from '../../utils/siparis';
 import { teslimatAdresiMetni, siparisSehri } from '../../utils/siparisler/teslimatAdresi';
+import { teslimSureleri } from '../../utils/rapor/lojistik';
+import { oranYuzde } from '../../utils/siparisler/lojistikKpi';
+import { yuzdeYaz } from '../../utils/rapor/bicim';
+import { rc } from '../../i18n/rapor';
 import { sortByCreatedAt } from '../../utils/fsSort';
 import { zamanDate, zamanMs, ayAnahtari } from '../../utils/zaman';
 import { formatInCurrency, paraYaz, kisaTutar } from '../../utils/currency';
@@ -44,6 +48,34 @@ import {
 import { itemCostTRY, itemPriceTRY, type ReportsCtx } from './useReportsData';
 import { KpiCard, KpiGrid } from './ReportKit';
 import { oc } from '../../i18n/ortak';
+
+/**
+ * «Son Siparişler» tablosu: sütun anahtarı → hücrede GÖSTERİLEN metin; sıralama bununla yapılır (08.12.2026).
+ * Eskiden ham alan sıralanıyordu: Mikro türevi siparişte numara `orderNumber`dadır (`shopifyOrderId` boş), il de
+ * `teslimatSehri`ndedir (`shippingAddress` yalnız kalan) → «Sipariş» ve «Adres» başlıkları sırayı değiştirmiyordu.
+ */
+const SON_SIPARIS_SUTUN_METNI: Partial<Record<string, (o: Order) => string>> = {
+  shopifyOrderId: gorunenSiparisNo,
+  customerName: o => o.customerName || '',
+  shippingAddress: teslimatAdresiMetni,
+  status: o => String(o.status ?? ''),
+};
+
+/**
+ * Teslim edilmiş siparişlerin sipariş ayına göre teslim özeti, eskiden yeniye (08.12.2026). «Geç Teslimat Oranı» ve
+ * «On-Time Delivery Rate» kartları AYNI özetten okur: eskiden ikisi de teslim tarihini `updatedAt`ten uyduruyor, tarihi
+ * olmayan siparişi biri zamanında öteki geç sayıyordu. Kural `rapor/lojistik.teslimSureleri`nde (K17): gerçekleşen teslim
+ * yalnız `deliveredAt`, «zamanında» siparişin kendi `estimatedDelivery`sine göre, ölçülemeyen ayrı sayılır.
+ */
+function aylikTeslim(teslimEdilenler: readonly Order[]) {
+  const aylar: Record<string, Order[]> = {};
+  for (const o of teslimEdilenler) {
+    const ay = ayAnahtari(o.createdAt);
+    if (!ay) continue;
+    (aylar[ay] ??= []).push(o);
+  }
+  return Object.keys(aylar).sort().map(ay => ({ ay, t: teslimSureleri(aylar[ay]) }));
+}
 
 export default function LojistikRapor(ctx: ReportsCtx) {
   const { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, employees, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, salesByDate, trendData, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF } = ctx;
@@ -110,13 +142,15 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...orders].sort((a,b) => {
-                    const av = (a as unknown as Record<string,unknown>)[logisticsSummarySort.key] as string|number ?? '';
-                    const bv = (b as unknown as Record<string,unknown>)[logisticsSummarySort.key] as string|number ?? '';
-                    if (av < bv) return logisticsSummarySort.dir === 'asc' ? -1 : 1;
-                    if (av > bv) return logisticsSummarySort.dir === 'asc' ? 1 : -1;
-                    return 0;
-                  }).slice(0,8).map((o,i) => (
+                  {/* 08.12.2026 — başlık «Son Siparişler»: ÖNCE en yeni 8 seçilir (Siparişler ekranıyla aynı tarih, `siparisTarihMs`;
+                      tarihsiz en sona), sütun sıralaması bu 8'in İÇİNDE, gösterilen metinle ve Türkçe harf sırasıyla yapılır.
+                      Eskiden bütün liste ham alana göre sıralanıp ilk 8 kesiliyordu: müşteri adı alfabetik ilk 8 görünüyordu. */}
+                  {[...orders].sort((a,b) => siparisTarihMs(b) - siparisTarihMs(a)).slice(0,8).sort((a,b) => {
+                    const metin = SON_SIPARIS_SUTUN_METNI[logisticsSummarySort.key];
+                    if (!metin) return 0;
+                    const fark = metin(a).localeCompare(metin(b), 'tr', { numeric: true });
+                    return logisticsSummarySort.dir === 'asc' ? fark : -fark;
+                  }).map((o,i) => (
                     <tr key={i} className="border-b border-gray-50 hover:bg-gray-50">
                       <td className="py-2.5 px-3 font-mono text-xs text-gray-600">{gorunenSiparisNo(o)}</td>
                       <td className="py-2.5 px-3 font-medium text-gray-800 hidden sm:table-cell">{o.customerName||'—'}</td>
@@ -224,20 +258,10 @@ export default function LojistikRapor(ctx: ReportsCtx) {
 
           {/* ── Phase 170: Order Lead Time Analysis ── */}
           {orders.filter(o => o.status === 'Delivered').length >= 3 && (() => {
-            const delivered = orders.filter(o => o.status === 'Delivered' && o.createdAt);
-            const leadTimes: number[] = [];
-            for (const o of delivered) {
-              try {
-                const created = zamanDate(o.createdAt);
-                if (!created) continue;
-                // Approximate delivery date as updatedAt or +7 days heuristic
-                const delivered_date = zamanDate((o as unknown as Record<string,unknown>).updatedAt);
-                if (delivered_date) {
-                  const days = Math.round((delivered_date.getTime() - created.getTime()) / 86400000);
-                  if (days >= 0 && days <= 90) leadTimes.push(days);
-                }
-              } catch { /* skip */ }
-            }
+            // 08.12.2026 — teslim tarihi YALNIZ `deliveredAt` (K17, `teslimSureleri`). Eskiden `updatedAt` okunuyordu: süre
+            // «son dokunuşa kadar geçen gün»dü. Üst sınır aynı (90 gün dâhil); tarihi olmayan sipariş SAYILIR, alttaki notta.
+            const t170 = teslimSureleri(orders.filter(o => o.status === 'Delivered'), { ustSinir: { deger: 90, birim: 'gun', dahil: true } });
+            const leadTimes = t170.olcumler.map(m => m.gun);
             if (leadTimes.length < 2) return null;
             const avgLT = Math.round(leadTimes.reduce((s, d) => s + d, 0) / leadTimes.length);
             const minLT = Math.min(...leadTimes);
@@ -277,7 +301,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                     </div>
                   ))}
                 </div>
-                <p className="text-[10px] text-gray-400 mt-2">{currentLanguage==='tr'?`${leadTimes.length} teslim üzerinden hesaplandı`:`Calculated from ${leadTimes.length} deliveries`}</p>
+                <p className="text-[10px] text-gray-400 mt-2">{currentLanguage==='tr'?`${leadTimes.length} teslim üzerinden hesaplandı`:`Calculated from ${leadTimes.length} deliveries`}{t170.tarihsiz > 0 && (currentLanguage==='tr'?` · ${t170.tarihsiz} siparişte sipariş ya da teslim tarihi yok, süreye girmedi`:` · ${t170.tarihsiz} order(s) have no order or delivery date, not included`)}</p>
               </div>
             );
           })()}
@@ -560,7 +584,8 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         // Orders with deliveredAt vs expectedDelivery or estimatedDelivery
         const deliveredOrders = orders.filter(o => {
           const m = o as unknown as Record<string,unknown>;
-          return o.status === 'Delivered' && (m.deliveredAt || m.updatedAt) && (m.expectedDelivery || m.estimatedDelivery || m.promisedDate);
+          // 08.12.2026 — `updatedAt` yedeği kalktı (K17): son dokunuş teslim tarihi değildir; teslim tarihi olmayan sipariş orana girmez.
+          return o.status === 'Delivered' && m.deliveredAt && (m.expectedDelivery || m.estimatedDelivery || m.promisedDate);
         });
         if (deliveredOrders.length < 2) {
           // Show basic delivered vs total breakdown instead
@@ -599,7 +624,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         for (const o of deliveredOrders) {
           const m = o as unknown as Record<string,unknown>;
           try {
-            const deliveredDate = zamanDate(m.deliveredAt) ?? zamanDate(m.updatedAt);
+            const deliveredDate = zamanDate(m.deliveredAt);
             const expectedDate = zamanDate(m.expectedDelivery) ?? zamanDate(m.estimatedDelivery);
             if (deliveredDate && expectedDate && deliveredDate <= expectedDate) onTime++;
           } catch { /* skip */ }
@@ -976,30 +1001,18 @@ export default function LojistikRapor(ctx: ReportsCtx) {
       {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
         const delivered324 = orders.filter(o => o.status === 'Delivered');
         if (delivered324.length < 3) return null;
-        const lateOrders = delivered324.filter(o => {
-          const created = zamanMs(o.createdAt) ?? 0;
-          const updated = zamanMs((o as unknown as Record<string,unknown>).updatedAt) ?? 0;
-          return updated > 0 && created > 0 && (updated - created) > 3 * 86400000;
-        });
-        const onTime = delivered324.length - lateOrders.length;
-        const lateRate = (lateOrders.length / delivered324.length * 100).toFixed(1);
-        const months324: Record<string, {late: number; total: number}> = {};
-        delivered324.forEach(o => {
-          const key = ayAnahtari(o.createdAt);
-          if (!key) return;
-          if (!months324[key]) months324[key] = {late: 0, total: 0};
-          months324[key].total++;
-          const created = zamanMs(o.createdAt) ?? 0;
-          const updated = zamanMs((o as unknown as Record<string,unknown>).updatedAt) ?? 0;
-          if (updated > 0 && created > 0 && (updated - created) > 3 * 86400000) months324[key].late++;
-        });
-        const monthKeys = Object.keys(months324).sort().slice(-6);
+        // 08.12.2026 — «geç» artık `updatedAt − createdAt > 3 gün` DEĞİL (K17, `teslimSureleri`): teslim `deliveredAt`,
+        // söz verilen tarih siparişin kendi `estimatedDelivery`si. İkisinden biri yoksa sipariş zamanında da geç de sayılmaz:
+        // «Ölçülemedi» sayacına düşer, oranın paydasına girmez. Ölçüm yoksa oran «—», aylık çubuk çizilmez.
+        const dil324 = currentLanguage === 'tr' ? 'tr' : 'en';
+        const t324 = teslimSureleri(delivered324);
+        const aylar324 = aylikTeslim(delivered324).slice(-6);
         return (
           <div className="apple-card p-6">
             <h3 className="font-bold text-gray-800 mb-1">{currentLanguage === 'tr' ? 'Geç Teslimat Oranı' : 'Late Delivery Rate'}</h3>
-            <p className="text-xs text-gray-500 mb-4">Orders taking {'>'}3 days to deliver · Overall late rate: <span className="font-bold text-red-500">{lateRate}%</span></p>
+            <p className="text-xs text-gray-500 mb-4">{currentLanguage === 'tr' ? 'Tahmini teslim tarihinden sonra teslim edilenler · Genel geç oranı: ' : 'Orders delivered after their estimated delivery date · Overall late rate: '}<span className="font-bold text-red-500">{yuzdeYaz(oranYuzde(t324.gec, t324.zamaninda + t324.gec), 1, dil324)}</span></p>
             <div className="flex items-center gap-6 mb-4">
-              {[{label: 'On-Time', val: onTime, color: '#10b981'}, {label: 'Late (>3d)', val: lateOrders.length, color: '#ef4444'}].map((s, i) => (
+              {[{label: rc(currentLanguage).zamaninda, val: t324.zamaninda, color: '#10b981'}, {label: rc(currentLanguage).gec, val: t324.gec, color: '#ef4444'}, {label: rc(currentLanguage).olculemedi, val: t324.olculemedi, color: '#9ca3af'}].map((s, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-full" style={{background: s.color}} />
                   <span className="text-sm font-bold text-gray-700">{s.val}</span>
@@ -1007,15 +1020,19 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                 </div>
               ))}
             </div>
-            {monthKeys.length >= 2 && (
+            {t324.olculemedi > 0 && (
+              <p className="text-[11px] text-gray-500 mb-4">{currentLanguage === 'tr' ? `${t324.olculemedi} siparişte tahmini ya da gerçek teslim tarihi yok, orana girmedi` : `${t324.olculemedi} order(s) have no estimated or actual delivery date, excluded from the rate`}</p>
+            )}
+            {aylar324.length >= 2 && (
               <div className="flex items-end gap-1 h-20">
-                {monthKeys.map(k => {
-                  const m = months324[k];
-                  const rate = m.total > 0 ? m.late / m.total : 0;
+                {aylar324.map(({ ay, t }) => {
+                  const oran = oranYuzde(t.gec, t.zamaninda + t.gec);
                   return (
-                    <div key={k} className="flex-1 flex flex-col items-center gap-0.5">
-                      <div className="w-full rounded-t" style={{height: `${Math.max(rate * 80, 2)}px`, background: rate > 0.3 ? '#ef4444' : rate > 0.15 ? '#f59e0b' : '#10b981'}} />
-                      <span className="text-[9px] text-gray-400">{k.slice(5)}</span>
+                    <div key={ay} className="flex-1 flex flex-col items-center gap-0.5">
+                      {oran !== null
+                        ? <div className="w-full rounded-t" style={{height: `${Math.max(oran / 100 * 80, 2)}px`, background: oran > 30 ? '#ef4444' : oran > 15 ? '#f59e0b' : '#10b981'}} />
+                        : <span className="text-[9px] text-gray-400">—</span>}
+                      <span className="text-[9px] text-gray-400">{ay.slice(5)}</span>
                     </div>
                   );
                 })}
@@ -1145,14 +1162,11 @@ export default function LojistikRapor(ctx: ReportsCtx) {
       })()}
 
       {reportsTab === 'lojistik' && orders.filter(o => o.status === 'Delivered').length >= 3 && (() => {
-        const delivTimes = orders
-          .filter(o => o.status === 'Delivered')
-          .map(o => {
-            const created = zamanMs(o.createdAt) ?? 0;
-            const updated = zamanMs((o as unknown as Record<string,unknown>).updatedAt || (o as unknown as Record<string,unknown>).deliveredAt) ?? 0;
-            return (created && updated && updated > created) ? Math.floor((updated - created) / 86400000) : -1;
-          })
-          .filter(d => d >= 0 && d <= 60);
+        // 08.12.2026 — teslim tarihi YALNIZ `deliveredAt` (K17, `teslimSureleri`); eskiden ÖNCE `updatedAt` okunuyordu.
+        // Gün aşağı yuvarlanır ve üst sınır 60 gündür (eski `Math.floor` + `d <= 60`): ham saatte 61 × 24'ten küçük.
+        // Tarihi olmayan sipariş SAYILIR, alttaki notta.
+        const t349 = teslimSureleri(orders.filter(o => o.status === 'Delivered'), { ustSinir: { deger: 61 * 24, birim: 'saat' } });
+        const delivTimes = t349.olcumler.map(m => Math.floor(m.saat / 24));
         if (delivTimes.length < 3) return null;
         const avg349 = (delivTimes.reduce((s, d) => s + d, 0) / delivTimes.length).toFixed(1);
         const sorted349 = [...delivTimes].sort((a, b) => a - b);
@@ -1180,6 +1194,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                 </div>
               ))}
             </div>
+            {t349.tarihsiz > 0 && (
+              <p className="text-[10px] text-gray-400 mt-2">{currentLanguage === 'tr' ? `${t349.tarihsiz} siparişte sipariş ya da teslim tarihi yok, süreye girmedi` : `${t349.tarihsiz} order(s) have no order or delivery date, not included`}</p>
+            )}
           </div>
         );
       })()}
@@ -1316,34 +1333,31 @@ export default function LojistikRapor(ctx: ReportsCtx) {
       })()}
 
       {reportsTab === 'lojistik' && orders.filter(o => o.status === 'Delivered').length >= 4 && (() => {
-        const monthOTD: Record<string, {total: number; onTime: number}> = {};
-        orders.filter(o => o.status === 'Delivered').forEach(o => {
-          const created = zamanMs(o.createdAt);
-          const updated = zamanMs((o as unknown as Record<string,unknown>).updatedAt || (o as unknown as Record<string,unknown>).deliveredAt) ?? 0;
-          const key = ayAnahtari(o.createdAt);
-          if (!created || !key) return;
-          if (!monthOTD[key]) monthOTD[key] = {total: 0, onTime: 0};
-          monthOTD[key].total++;
-          const days = (updated && updated > created) ? (updated - created) / 86400000 : 0;
-          if (days > 0 && days <= 3) monthOTD[key].onTime++;
-        });
-        const keys375 = Object.keys(monthOTD).sort().slice(-7);
-        if (keys375.length < 2) return null;
-        const otdData = keys375.map(k => ({k, rate: monthOTD[k].total > 0 ? (monthOTD[k].onTime / monthOTD[k].total) * 100 : 0, total: monthOTD[k].total}));
-        const avgOTD = otdData.reduce((s, d) => s + d.rate, 0) / otdData.length;
+        // 08.12.2026 — «zamanında» artık `updatedAt − createdAt ≤ 3 gün` DEĞİL (K17, `teslimSureleri`): «Geç Teslimat Oranı»
+        // kartıyla AYNI aylık özet. Ölçülebilir teslimatı olmayan ay «—» basar, çubuğu çizilmez ve ortalamaya 0 olarak girmez.
+        const dil375 = currentLanguage === 'tr' ? 'tr' : 'en';
+        const aylar375 = aylikTeslim(orders.filter(o => o.status === 'Delivered')).slice(-7);
+        if (aylar375.length < 2) return null;
+        const otdData = aylar375.map(({ ay, t }) => ({ k: ay, rate: t.zamanindaOrani }));
+        const olculenOranlar = otdData.flatMap(d => (d.rate === null ? [] : [d.rate]));
+        const avgOTD = olculenOranlar.length > 0 ? olculenOranlar.reduce((s, r) => s + r, 0) / olculenOranlar.length : null;
+        const olculemedi375 = aylar375.reduce((s, a) => s + a.t.olculemedi, 0);
         return (
           <div className="apple-card p-6">
-            <h3 className="font-bold text-gray-800 mb-1">On-Time Delivery Rate (≤3d)</h3>
-            <p className="text-xs text-gray-500 mb-4">Monthly OTD % · Avg: <span className="font-bold" style={{color: avgOTD >= 80 ? '#10b981' : avgOTD >= 60 ? '#f59e0b' : '#ef4444'}}>{avgOTD.toFixed(1)}%</span></p>
+            <h3 className="font-bold text-gray-800 mb-1">On-Time Delivery Rate</h3>
+            <p className="text-xs text-gray-500 mb-4">Monthly OTD % · Avg: <span className="font-bold" style={{color: avgOTD === null ? '#9ca3af' : avgOTD >= 80 ? '#10b981' : avgOTD >= 60 ? '#f59e0b' : '#ef4444'}}>{yuzdeYaz(avgOTD, 1, dil375)}</span></p>
             <div className="flex items-end gap-2 h-24">
               {otdData.map((d, i) => (
                 <div key={i} className="flex-1 flex flex-col items-center gap-0.5">
-                  <span className="text-[9px] text-gray-500">{d.rate.toFixed(0)}%</span>
-                  <div className="w-full rounded-t-lg transition-all" style={{height: `${Math.max(d.rate / 100 * 72, 4)}px`, background: d.rate >= 80 ? '#10b981' : d.rate >= 60 ? '#f59e0b' : '#ef4444'}} />
+                  <span className="text-[9px] text-gray-500">{yuzdeYaz(d.rate, 0, dil375)}</span>
+                  {d.rate !== null && <div className="w-full rounded-t-lg transition-all" style={{height: `${Math.max(d.rate / 100 * 72, 4)}px`, background: d.rate >= 80 ? '#10b981' : d.rate >= 60 ? '#f59e0b' : '#ef4444'}} />}
                   <span className="text-[9px] text-gray-400">{d.k.slice(5)}</span>
                 </div>
               ))}
             </div>
+            {olculemedi375 > 0 && (
+              <p className="text-[10px] text-gray-400 mt-2">{currentLanguage === 'tr' ? `${olculemedi375} sipariş ölçülemedi (tahmini ya da gerçek teslim tarihi yok)` : `${olculemedi375} order(s) not measurable (no estimated or actual delivery date)`}</p>
+            )}
           </div>
         );
       })()}

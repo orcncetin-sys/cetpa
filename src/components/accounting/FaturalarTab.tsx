@@ -11,6 +11,7 @@ import { faturaTipiEtiketi } from '../../utils/durumEtiketi';
 import { paraYaz } from '../../utils/currency';
 import { bilinenSayi, ekranTutari } from '../../utils/para';
 import { faturaKpi, faturaSatirKarsilastir, faturaTutarlari } from '../../utils/muhasebe/faturalar';
+import { gecerliEbelgeTuru } from '../../utils/muhasebe/ebelgeTuru';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
 
@@ -75,7 +76,8 @@ export default function FaturalarTab({
   // Tablo ile "türü bilinmiyor" notu AYNI kümeyi sayar (arama kutusu dâhil) — not arama öncesi toplamı yazıyordu (hakem 2026-10-02).
   const mikroGorunen = mikroFaturaSatirlari.filter(f => eslesir(invoiceSearch, f.musteri, f.faturaNo, bilinenSayi(f.tutar) ? f.tutar : null));
   // Faturasız (seri Q) satış e-belge değildir — «türü bilinmiyor» sayılmaz (K3; şartname q-serisi v3 Q9-2).
-  const turuBilinmeyen = mikroGorunen.filter(f => f.ebelgeTuru === -1 && f.faturasiz !== true).length;
+  // Tür = GEÇERLİ tür (EK7): GİB'in yanıt verdiği tip varsa o, yoksa Mikro işareti; süzgeç (utils/muhasebe/faturalar) aynı yardımcıyı okur.
+  const turuBilinmeyen = mikroGorunen.filter(f => gecerliEbelgeTuru(f) === -1 && f.faturasiz !== true).length;
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
       {/* Invoice creation modal */}
@@ -394,9 +396,9 @@ export default function FaturalarTab({
                         {TUR_CIPI.faturasiz[currentLanguage==='tr'?'tr':'en']}
                       </span>
                     ) : (
-                    <span className={`ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${f.ebelgeTuru === 1 ? 'bg-amber-100 text-amber-700' : f.ebelgeTuru === 0 ? 'bg-gray-100 text-gray-600' : 'bg-gray-50 text-gray-400'}`}>
-                      {f.ebelgeTuru === 0 ? TUR_CIPI['e-fatura'][currentLanguage==='tr'?'tr':'en']
-                        : f.ebelgeTuru === 1 ? TUR_CIPI['e-arsiv'][currentLanguage==='tr'?'tr':'en']
+                    <span className={`ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${gecerliEbelgeTuru(f) === 1 ? 'bg-amber-100 text-amber-700' : gecerliEbelgeTuru(f) === 0 ? 'bg-gray-100 text-gray-600' : 'bg-gray-50 text-gray-400'}`}>
+                      {gecerliEbelgeTuru(f) === 0 ? TUR_CIPI['e-fatura'][currentLanguage==='tr'?'tr':'en']
+                        : gecerliEbelgeTuru(f) === 1 ? TUR_CIPI['e-arsiv'][currentLanguage==='tr'?'tr':'en']
                         : (currentLanguage === 'tr' ? 'tür bilinmiyor' : 'type unknown')}
                     </span>
                     )}

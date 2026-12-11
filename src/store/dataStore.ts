@@ -35,8 +35,6 @@ interface DataState {
   setMikroSettings: (val: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => void;
   lucaSettings: Record<string, unknown>;
   setLucaSettings: (val: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => void;
-  gibConnected: boolean;
-  setGibConnected: (val: boolean | ((prev: boolean) => boolean)) => void;
   branchNames: string[];
   setBranchNames: (val: string[] | ((prev: string[]) => string[])) => void;
   exchangeRates: Record<string, number> | null;
@@ -177,8 +175,6 @@ export const useDataStore = create<DataState>((set) => ({
   setMikroSettings: (val) => set((state) => ({ mikroSettings: typeof val === 'function' ? val(state.mikroSettings) : val })),
   lucaSettings: {},
   setLucaSettings: (val) => set((state) => ({ lucaSettings: typeof val === 'function' ? val(state.lucaSettings) : val })),
-  gibConnected: false,
-  setGibConnected: (val) => set((state) => ({ gibConnected: typeof val === 'function' ? val(state.gibConnected) : val })),
   branchNames: [],
   setBranchNames: (val) => set((state) => ({ branchNames: typeof val === 'function' ? val(state.branchNames) : val })),
   exchangeRates: null,

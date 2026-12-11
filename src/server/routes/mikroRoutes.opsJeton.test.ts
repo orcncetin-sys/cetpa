@@ -62,6 +62,38 @@ describe.each(['/api/mikro/sema-kesif', '/api/mikro/ebelge-tani'])('%s — jeton
   });
 });
 
+// SK4 (şartname «stok maliyet dökümü», 08.12.2026): stok hareketlerinin sınıf dağılımı ölçüsü. Dökümün iade ve depo transferi kuralı
+// bu çıktıya göre kesinleşir; sorgu SABİT, salt okuma, iptalsiz. Kolon adları kodda kullanılan gerçek adlardan (tahmin yok).
+describe('GET /api/mikro/sema-kesif · sthSinifDagilimi (SK4)', () => {
+  const cagir = () => d.cagir('GET', '/api/mikro/sema-kesif', undefined, undefined, { headers: { 'x-ops-token': JETON } });
+  const DEPO = 'CASE WHEN sth_giris_depo_no = sth_cikis_depo_no THEN 0 WHEN sth_giris_depo_no <> sth_cikis_depo_no THEN 1 END';
+  const SQL = 'SELECT sth_evraktip, sth_tip, sth_cins, sth_normal_iade, ' + DEPO + ' AS depoFarkli, ' +
+    'COUNT(*) AS adet, SUM(sth_miktar) AS miktar FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 ' +
+    'GROUP BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade, ' + DEPO + ' ' +
+    'ORDER BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade';
+
+  it('sorgu birebir: evrak tipi × sth_tip × sth_cins × sth_normal_iade × (giriş deposu ≠ çıkış deposu) → adet, miktar; iptalsiz', async () => {
+    vi.mocked(mikroSql).mockImplementation((async (sql: string) => ({ rows: sql === SQL ? [{ sth_evraktip: 2, sth_tip: 2, adet: 45 }] : [], hata: null })) as unknown as typeof mikroSql);
+    const r = await cagir();
+    expect(r.kod).toBe(200);
+    expect(vi.mocked(mikroSql).mock.calls.map(c => String(c[0])).filter(q => q === SQL)).toHaveLength(1);
+    expect((r.govde as { sonuc: Record<string, unknown> }).sonuc.sthSinifDagilimi).toEqual([{ sth_evraktip: 2, sth_tip: 2, adet: 45 }]);
+    // Kolon çiti: sorgudaki her `sth_` kolonu kodda zaten kullanılan adlardan biri.
+    expect([...new Set(SQL.match(/sth_\w+/g))].sort()).toEqual(['sth_cikis_depo_no', 'sth_cins', 'sth_evraktip', 'sth_giris_depo_no', 'sth_iptal', 'sth_miktar', 'sth_normal_iade', 'sth_tip']);
+    vi.mocked(mikroSql).mockImplementation((async () => ({ rows: [] as Record<string, unknown>[], hata: null })) as unknown as typeof mikroSql);
+  });
+
+  it('kolon okunamazsa YALNIZ bu satır `{ hata }`; öteki sorgular döner (yüksek sesle, sessiz boş değil)', async () => {
+    vi.mocked(mikroSql).mockImplementation((async (sql: string) => (sql === SQL
+      ? { rows: [], hata: "Invalid column name 'sth_normal_iade'" }
+      : { rows: [{ t: 'X', n: 3 }], hata: null })) as unknown as typeof mikroSql);
+    const sonuc = ((await cagir()).govde as { sonuc: Record<string, unknown> }).sonuc;
+    expect(sonuc.sthSinifDagilimi).toEqual({ hata: "Invalid column name 'sth_normal_iade'" });
+    expect(sonuc.satirEvrakTipleri).toEqual([{ t: 'X', n: 3 }]);
+    vi.mocked(mikroSql).mockImplementation((async () => ({ rows: [] as Record<string, unknown>[], hata: null })) as unknown as typeof mikroSql);
+  });
+});
+
 // Şartname «Mikro bağlantı A» A7 / AH16 (2026-11-05): `SIPARISLER` satır sayısı AYRI sorguda; tablo okunamazsa yalnız o satır hata.
 describe('GET /api/mikro/sema-kesif · SIPARISLER sayımı ayrı sorguda', () => {
   const TABLOLAR = ['CARI_HESAP_HAREKETLERI', 'STOK_HAREKETLERI', 'CARI_HESAPLAR', 'STOKLAR', 'EBELGE_EVRAK_HAREKETLERI'];

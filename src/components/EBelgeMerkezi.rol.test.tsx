@@ -10,8 +10,13 @@
  * H2'den sonra sekmeyi yalnız geçen roller açar; bu test bileşeni BİLEREK `isAuthenticated={true}` ile çizer: sekme
  * tablosu «evet» dese bile kilitli rol düğmeyi görmemelidir (bileşen kendi koşulunu taşır).
  *
- * Bileşen GERÇEKTEN çizilir; rol gerçek depodan, kapı gerçek ortak tablodan, indirme gerçek servisten geçer. Yalnız ağ
- * (`authFetch`), veri katmanı (`dbClient`) ve Mikro durum ucu sahte.
+ * 08.12.2026 (şartname «e-belge gece» EG3 / EG10 / EG11): «Giden» çekme düğmesi ve ucu KALKTI (yanlış tabloyu okuyordu; giden
+ * belgeler fatura aynasından türetilir), «Yeniden Gönder» düğmesi KALKTI (uygulamada GİB'e gönderim yok). Çekme düğmesi İKİ:
+ * gelen e-fatura ve e-irsaliye. Bileşen ayrıca durum özetini (`GET /api/mikro/ebelge/ozet`, `useEBelgeOzeti`) okur: o da ortak
+ * tablodaki kapısından geçen rolde istenir. Türetilmiş giden satırların davranışı: EBelgeMerkezi.giden.test.tsx.
+ *
+ * Bileşen GERÇEKTEN çizilir; rol gerçek depodan, kapı gerçek ortak tablodan, indirme gerçek servisten, özet gerçek kancadan
+ * geçer. Yalnız ağ (`authFetch`), veri katmanı (`dbClient`; `mikroFaturalar` dinleyicisi boş görüntü alır) ve Mikro durum ucu sahte.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { join } from 'node:path';
@@ -20,7 +25,7 @@ import EBelgeMerkezi from './EBelgeMerkezi';
 import { useAppStore } from '../store/appStore';
 import { UserRole } from '../types';
 import { APP_ROLES } from '../lib/rbac';
-import { ucKapisindanGecer, type MikroKapiliUc } from '../lib/mikroUcKapilari';
+import { MIKRO_UC_KAPILARI, ucKapisindanGecer, type MikroKapiliUc } from '../lib/mikroUcKapilari';
 import { entegrasyonUcKapisindanGecer } from '../lib/entegrasyonUcKapilari';
 import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 import { SRC_KOK, gorece, kaynakDosyalari, kodSatirlari, oku } from '../test/kaynakTarama';
@@ -40,12 +45,17 @@ const GECEN = [UserRole.Admin, UserRole.Manager, UserRole.Accounting];
 const KILITLI = [UserRole.Sales, UserRole.Logistics, UserRole.Purchasing];
 const TUM_ROLLER = Object.values(UserRole);
 
-/** Üç «çek» düğmesi: ipucu metni (yön süzgecindeki «Gelen» / «Giden» düğmeleriyle karışmasın) → ortak tablo anahtarı. */
+/** İki «çek» düğmesi: ipucu metni (yön süzgecindeki «Gelen» / «Giden» düğmeleriyle karışmasın) → ortak tablo anahtarı. */
 const CEKIM: { ipucu: string; uc: MikroKapiliUc; yol: string; ek: Record<string, unknown> }[] = [
   { ipucu: "GİB'den gelen e-faturaları çek", uc: 'POST /api/mikro/ebelge/gelen', yol: '/api/mikro/ebelge/gelen', ek: {} },
-  { ipucu: "Mikro'dan giden e-fatura ve e-arşiv belgelerini çek", uc: 'POST /api/mikro/ebelge/giden', yol: '/api/mikro/ebelge/giden', ek: {} },
   { ipucu: 'e-İrsaliye listesini çek', uc: 'POST /api/mikro/ebelge/eirsaliye', yol: '/api/mikro/ebelge/eirsaliye', ek: { yon: 'giden' } },
 ];
+/** KALKAN düğmeler (08.12.2026): «Giden» çekme düğmesinin ve «Yeniden Gönder»in eski ipuçları; hiçbir rolde çizilmemeli. */
+const ESKI_GIDEN_IPUCU = "Mikro'dan giden e-fatura ve e-arşiv belgelerini çek";
+const ESKI_YENIDEN_GONDER_IPUCU = 'Yeniden Gönder';
+/** Durum özeti ucu (salt okunur): kapısı ortak tabloda, isteği `useEBelgeOzeti` atar. */
+const OZET_UCU = 'GET /api/mikro/ebelge/ozet' satisfies MikroKapiliUc;
+const OZET_YOLU = '/api/mikro/ebelge/ozet';
 const PDF_IPUCU = "Resmi PDF'i indir (Mikro/GİB)";
 const XML_IPUCU = 'XML indir — e-belgenin yasal aslı (PDF yalnız görüntüsüdür)';
 
@@ -68,19 +78,24 @@ const XML_DUZ = `<?xml version="1.0" encoding="UTF-8"?><Invoice>${'<Satir>ÇİME
 function yonlendir() {
   authFetch.mockImplementation((url: string) => {
     if (url === '/api/luca/kontor') return json({ success: false, notConfigured: true });
+    if (url === OZET_YOLU) return json({ success: true, durumSorgu: null, gelen: null, eIrsaliyeGiden: null, eIrsaliyeGelen: null });
     if (CEKIM.some(c => c.yol === url)) return json({ success: true, total: 3 });
     if (url === '/api/mikro/ebelge/pdf') return json({ success: true, data: PDF_B64 });
     if (url === '/api/mikro/ebelge/xml') return json({ success: true, data: XML_DUZ });
     return json({ success: false, error: `beklenmeyen istek ${url}` });
   });
 }
-/** Mikro e-belge uçlarına atılan istekler: yol + yöntem + çözülmüş gövde (Luca kontör çağrısı hariç). */
+/** Mikro e-belge uçlarına atılan ÇEKME / İNDİRME istekleri: yol + yöntem + çözülmüş gövde (Luca kontör çağrısı ve gövdesiz durum
+ *  özeti hariç; özet `ozetIstekleri` ile AYRI sayılır). */
 const mikroIstekleri = () => authFetch.mock.calls
-  .filter(c => String(c[0]).startsWith('/api/mikro/'))
+  .filter(c => String(c[0]).startsWith('/api/mikro/') && String(c[0]) !== OZET_YOLU)
   .map(c => {
     const init = c[1] as { method?: string; body?: string } | undefined;
     return { yol: String(c[0]), yontem: init?.method, govde: JSON.parse(String(init?.body)) as Record<string, unknown> };
   });
+
+/** Durum özeti istekleri (yol + varsa ikinci argüman): kanca gövdesiz, seçeneksiz GET atar. */
+const ozetIstekleri = () => authFetch.mock.calls.filter(c => String(c[0]) === OZET_YOLU);
 
 const asilAdres = { olustur: URL.createObjectURL, birak: URL.revokeObjectURL };
 let indirilen: string[] = [];
@@ -117,29 +132,41 @@ const satirOf = (belgeNo: string): HTMLElement => {
   return tr;
 };
 
-describe('e-Belge Merkezi — K6: üç «çek» düğmesi ortak tablodan (ölü düğme yok)', () => {
-  it.each(GECEN)('geçen rol %s: Gelen, Giden, e-İrsaliye düğmeleri ÇİZİLİR', async (rol) => {
+describe('e-Belge Merkezi — K6: iki «çek» düğmesi ortak tablodan (ölü düğme yok); «Giden» çekme düğmesi KALKTI', () => {
+  it.each(GECEN)('geçen rol %s: Gelen ve e-İrsaliye düğmeleri ÇİZİLİR; «Giden» çekme düğmesi YOK; durum özeti BİR kez istenir', async (rol) => {
     await ciz(rol);
     for (const c of CEKIM) expect(screen.queryByTitle(c.ipucu), c.ipucu).not.toBeNull();
+    expect(screen.queryByTitle(ESKI_GIDEN_IPUCU)).toBeNull();
+    expect(ozetIstekleri()).toEqual([[OZET_YOLU]]);
   });
 
-  it.each(KILITLI)('kilitli rol %s: sekme tablosu «tam yetkili» dese de üç düğme ÇİZİLMEZ, Mikro\'ya istek atılmaz', async (rol) => {
+  it.each(KILITLI)('kilitli rol %s: sekme tablosu «tam yetkili» dese de iki düğme ÇİZİLMEZ, Mikro\'ya istek atılmaz (durum özeti dâhil)', async (rol) => {
     await ciz(rol);
     for (const c of CEKIM) expect(screen.queryByTitle(c.ipucu), c.ipucu).toBeNull();
+    expect(screen.queryByTitle(ESKI_GIDEN_IPUCU)).toBeNull();
     expect(mikroIstekleri()).toEqual([]);
+    expect(ozetIstekleri()).toEqual([]);
+    expect(screen.queryByTestId('gib-rozeti')).toBeNull();   // özeti okuyamayan rolde GİB rozeti de çizilmez (durum uydurulmaz)
     // Kapsam: yalnız Mikro uçlarına giden düğmeler gizlenir — liste ve «Yeni Belge» (Mikro ucu değil) yerinde.
     expect(screen.getByText('CTP2026000000359')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Yeni Belge/ })).toBeTruthy();
   });
 
-  it('12 rolün HEPSİ × üç düğme: çizilir ⇔ ortak tablo o ucu geçirir (bileşende kopya rol listesi yok)', async () => {
+  it('12 rolün HEPSİ × iki düğme: çizilir ⇔ ortak tablo o ucu geçirir (bileşende kopya rol listesi yok); kalkan «Giden» ve «Yeniden Gönder» düğmeleri HİÇBİR rolde yok; durum özeti ⇔ özet ucunun kapısı', async () => {
     expect([...TUM_ROLLER].sort()).toEqual([...APP_ROLES].sort());   // enum ↔ rbac rol listesi: eksik / fazla rol yok
     for (const rol of TUM_ROLLER) {
+      authFetch.mockClear();
       const { unmount } = await ciz(rol);
       for (const c of CEKIM) expect(screen.queryByTitle(c.ipucu) !== null, `${c.uc} × ${rol}`).toBe(ucKapisindanGecer(rol, c.uc));
+      expect(screen.queryByTitle(ESKI_GIDEN_IPUCU), `giden çekme × ${rol}`).toBeNull();
+      // «Yeniden Gönder»: elle girilmiş «Bekliyor» satırı (EF-2026-0001) varken de çizilmez — eskiden tam bu satırda çiziliyordu.
+      expect(screen.queryByTitle(ESKI_YENIDEN_GONDER_IPUCU), `yeniden gönder × ${rol}`).toBeNull();
+      expect(ozetIstekleri().length, `özet × ${rol}`).toBe(ucKapisindanGecer(rol, OZET_UCU) ? 1 : 0);
+      expect(screen.queryByTestId('gib-rozeti') !== null, `GİB rozeti × ${rol}`).toBe(ucKapisindanGecer(rol, OZET_UCU));
       unmount();
     }
     for (const c of CEKIM) expect(TUM_ROLLER.filter(r => ucKapisindanGecer(r, c.uc)).sort(), c.uc).toEqual([...GECEN].sort());
+    expect(TUM_ROLLER.filter(r => ucKapisindanGecer(r, OZET_UCU)).sort()).toEqual([...GECEN].sort());
   });
 
   it('geçen rolde her düğme KENDİ ucuna gider (yol = kapı anahtarının yolu), tarih aralığı + düğmenin eki gövdede', async () => {
@@ -151,6 +178,7 @@ describe('e-Belge Merkezi — K6: üç «çek» düğmesi ortak tablodan (ölü 
     }
     const istekler = mikroIstekleri();
     expect(istekler.map(i => `${i.yontem} ${i.yol}`)).toEqual(CEKIM.map(c => c.uc));
+    expect(istekler.map(i => i.yol)).not.toContain('/api/mikro/ebelge/giden');   // kalkan uca (sunucuda 404) istek yok
     for (const [i, c] of CEKIM.entries()) {
       expect(istekler[i].govde).toEqual({ ilkTarih: expect.stringMatching(/^\d{4}-01-01$/), sonTarih: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), ...c.ek });
     }
@@ -239,34 +267,49 @@ describe('e-Belge Merkezi — LUCA: kontör kartı ortak tablodan (L1); «e-Fatu
   });
 });
 
-// Beş e-belge ucunun istemcideki çağıranları SAYILIDIR. Yeni bir dosya bu yollardan birini kod satırında geçirirse
-// (yeni düğme, yeni otomatik çekim) bu liste kırılır: o çağıran da kapıyı ortak tablodan sormak zorundadır.
+// Beş e-belge ucunun (iki çekme, iki indirme, durum özeti) istemcideki çağıranları SAYILIDIR. Yeni bir dosya bu yollardan birini
+// kod satırında geçirirse (yeni düğme, yeni otomatik çekim) bu liste kırılır: o çağıran da kapıyı ortak tablodan sormak zorundadır.
+// Altıncı yol (`giden`) desende BİLEREK durur: uç 08.12.2026'da kalktı, istemcide yeniden beliren çağrı burada görünür.
 describe('kaynak çiti — e-belge uçlarının istemci çağıranları ve rol kaynağı', () => {
-  const UC_YOLU = /\/api\/mikro\/ebelge\/(gelen|giden|eirsaliye|pdf|xml)\b/;
+  const UC_YOLU = /\/api\/mikro\/ebelge\/(gelen|giden|eirsaliye|pdf|xml|ozet)\b/;
   const DOSYA = {
     merkez: join(SRC_KOK, 'components', 'EBelgeMerkezi.tsx'),
     detay: join(SRC_KOK, 'components', 'MikroFaturaDetay.tsx'),
     servis: join(SRC_KOK, 'services', 'ebelgeIndir.ts'),
+    kanca: join(SRC_KOK, 'hooks', 'useEBelgeOzeti.ts'),
   };
   const kod = (yol: string): string[] => kodSatirlari(yol).map(s => s.kod.trim()).filter(Boolean);
   const adet = (satirlar: string[], parca: string): number => satirlar.filter(s => s.includes(parca)).length;
 
-  it('beş ucun yolunu kod satırında geçiren istemci dosyaları: ortak tablo + servis + iki bileşen (başka çağıran yok)', () => {
+  it('beş ucun yolunu kod satırında geçiren istemci dosyaları: ortak tablo + servis + özet kancası + iki bileşen (başka çağıran yok); kalkan `giden` ucu hiçbir yerde', () => {
     // Ham metin ön süzgeci: yorum ayıklama (pahalı) yalnız yolu geçiren birkaç dosyada koşar.
     const gecen = kaynakDosyalari(SRC_KOK)
       .filter(y => !gorece(y).startsWith('src/server/') && oku(y).includes('/api/mikro/ebelge/') && kodSatirlari(y).some(s => UC_YOLU.test(s.kod)))
       .map(gorece)
       .sort();
     expect(gecen).toEqual([
-      'src/components/EBelgeMerkezi.tsx', 'src/components/MikroFaturaDetay.tsx', 'src/lib/mikroUcKapilari.ts', 'src/services/ebelgeIndir.ts',
+      'src/components/EBelgeMerkezi.tsx', 'src/components/MikroFaturaDetay.tsx', 'src/hooks/useEBelgeOzeti.ts', 'src/lib/mikroUcKapilari.ts',
+      'src/services/ebelgeIndir.ts',
     ]);
-    // Üçü de yolu YALNIZ ortak tablo anahtarı biçiminde ('YÖNTEM /yol') yazar — çıplak yol dizesi (kapısız çağrı) yok.
+    // Dördü de yolu YALNIZ ortak tablo anahtarı biçiminde ('YÖNTEM /yol') yazar — çıplak yol dizesi (kapısız çağrı) yok.
     for (const yol of Object.values(DOSYA)) {
       const yollu = kod(yol).filter(s => UC_YOLU.test(s));
       expect(yollu.length, gorece(yol)).toBeGreaterThan(0);
-      expect(yollu.filter(s => !/'POST \/api\/mikro\/ebelge\/(gelen|giden|eirsaliye|pdf|xml)'/.test(s)), gorece(yol)).toEqual([]);
+      expect(yollu.filter(s => !/'(POST \/api\/mikro\/ebelge\/(gelen|eirsaliye|pdf|xml)|GET \/api\/mikro\/ebelge\/ozet)'/.test(s)), gorece(yol)).toEqual([]);
       expect(adet(kod(yol), "from '../lib/mikroUcKapilari'"), `${gorece(yol)}: ortak tablo içe aktarımı`).toBe(1);
     }
+    // Kalkan `giden` ucu: ortak tabloda satırı yok, istemcide (kod satırında) adı geçmiyor.
+    expect(Object.keys(MIKRO_UC_KAPILARI).filter(k => /\/ebelge\//.test(k)).sort()).toEqual([
+      'GET /api/mikro/ebelge/ozet', 'POST /api/mikro/ebelge/eirsaliye', 'POST /api/mikro/ebelge/gelen', 'POST /api/mikro/ebelge/pdf', 'POST /api/mikro/ebelge/xml',
+    ]);
+    for (const yol of kaynakDosyalari(SRC_KOK).filter(y => !gorece(y).startsWith('src/server/') && oku(y).includes('/api/mikro/ebelge/giden'))) {
+      expect(kod(yol).filter(s => /\/api\/mikro\/ebelge\/giden\b/.test(s)), gorece(yol)).toEqual([]);
+    }
+    // Özet yolunu yazan TEK istemci dosyası kancadır; onu çağıranlar SAYILI: Pano kartı + Merkez (üçüncü satır kancanın kendi tanımı).
+    expect(kaynakDosyalari(SRC_KOK)
+      .filter(y => !gorece(y).startsWith('src/server/') && oku(y).includes('useEBelgeOzeti(') && kodSatirlari(y).some(s => /\buseEBelgeOzeti\(/.test(s.kod)))
+      .map(gorece).sort())
+      .toEqual(['src/components/EBelgeMerkezi.tsx', 'src/components/pano/EBelgeDurumKarti.tsx', 'src/hooks/useEBelgeOzeti.ts']);
   });
 
   it('indirme servisini çağıran iki bileşen de düğmesini indirme ucunun kapısına bağlar', () => {
@@ -290,19 +333,24 @@ describe('kaynak çiti — e-belge uçlarının istemci çağıranları ve rol k
     expect(adet(servis, 'authFetch(')).toBe(1);
   });
 
-  it('üç dosyada rol ADI ve sekme tablosu sorusu YOK — koşul yalnız ortak tablodan (İ4)', () => {
+  it('dört dosyada rol ADI ve sekme tablosu sorusu YOK — koşul yalnız ortak tablodan (İ4)', () => {
     const ROL_ADI = /['"`](Admin|Manager|Sales|Logistics|Accounting|HR|Purchasing|Legal|Corporate|Quality|B2B|Dealer)['"`]|\bUserRole\.|\bhasFullAccess\b|\b(STAFF|ADMIN|EXTERNAL)_ROLES\b/;
     for (const yol of Object.values(DOSYA)) expect(kod(yol).filter(s => ROL_ADI.test(s)), gorece(yol)).toEqual([]);
     // H1 / H6: yöne bağlı indirme kapısı yazılmadı.
     for (const yol of Object.values(DOSYA)) expect(kod(yol).filter(s => /EBELGE_INDIRME_KAPISI|eBelgeIndirebilir/.test(s)), gorece(yol)).toEqual([]);
-    // Merkez'de üç çekme düğmesi: her biri koşul + tıklama olarak AYNI sabiti kullanır (koşulsuz düğme kalmadı).
+    // Merkez'de iki çekme düğmesi: her biri koşul + tıklama olarak AYNI sabiti kullanır (koşulsuz düğme kalmadı).
     const merkez = kod(DOSYA.merkez);
-    for (const ad of ['gelen', 'giden', 'eirsaliye']) {
+    for (const ad of ['gelen', 'eirsaliye']) {
       expect(adet(merkez, `{cekebilir(CEKIM_UCU.${ad}) && (`), ad).toBe(1);
       expect(merkez.filter(s => s.includes('onClick={() => cek(') && s.includes(`CEKIM_UCU.${ad},`)), ad).toHaveLength(1);
     }
-    expect(adet(merkez, 'onClick={() => cek(')).toBe(3);
-    expect(adet(merkez, '{pdfIndirebilir && mikroKaynakli && (belge.uuid || belge.belgeNo) && (')).toBe(1);
+    expect(adet(merkez, 'onClick={() => cek(')).toBe(2);
+    expect(adet(merkez, 'CEKIM_UCU.giden')).toBe(0);
+    // PDF: koşulun veri kısmı tek değişkende (`pdfVar`); türetilmiş giden satırda fatura kimliği, ötekilerde UUID ya da belge no.
+    expect(adet(merkez, '{pdfIndirebilir && mikroKaynakli && pdfVar && (')).toBe(1);
+    expect(adet(merkez, 'const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!(belge.uuid || belge.belgeNo);')).toBe(1);
     expect(adet(merkez, '{xmlIndirebilir && mikroKaynakli && belge.uuid && (')).toBe(1);
+    // «Yeniden gönder» ve elle GİB anahtarı kod satırı olarak kalmadı (EG10): yerel alanı «Gönderildi» yapan yol yok.
+    expect(merkez.filter(s => /handleResend|canResend|toggleGib|updateDoc|setDoc/.test(s))).toEqual([]);
   });
 });

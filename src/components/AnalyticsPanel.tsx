@@ -10,6 +10,10 @@ import { TrendingUp, TrendingDown, ShoppingCart, Users, Package, DollarSign } fr
 import { zamanMs } from '../utils/zaman';
 import { siparisTarih, siparisTutari } from '../utils/siparis';
 import { toplaBilinen, ekranTutari, tamTutar } from '../utils/para';
+import { urunSatislari, kalemTutari, kdvDahilKalemVar, type SatisSatiri } from '../utils/pano/stokSevkiyat';
+import { aktifAdayMi, adayDonusumOrani, stokDurumu } from '../utils/pano/finansKpi';
+import { kapsamNotu } from '../utils/rapor/kapsamNotu';
+import { rc } from '../i18n/rapor';
 
 interface Order {
   status?: string;
@@ -21,7 +25,8 @@ interface Order {
   assignedTo?: string | null;   // kanonik tipte null da olabiliyor
   customerId?: string;
   customerName?: string;
-  items?: { productId?: string; name?: string; qty?: number; price?: number }[];
+  // 08.12.2026: eski `items` / `qty` kanonik tipte YOK (src/types.ts `lineItems` / `quantity`); ürün grafiği hiç çizilmiyordu.
+  lineItems?: readonly SatisSatiri[] | null;
 }
 
 interface Lead {
@@ -34,6 +39,10 @@ interface Lead {
 interface InventoryItem {
   name?: string;
   stockLevel?: number;
+  // `stokDurumu`nun okuduğu zincirler (08.12.2026): seviye `stockLevel → stock`, eşik `lowStockThreshold → minStock`.
+  stock?: unknown;
+  lowStockThreshold?: unknown;
+  minStock?: unknown;
   prices?: Record<string, number>;
 }
 
@@ -102,11 +111,16 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
       ? ((buAyTam - gecenAyTam) / gecenAyTam) * 100
       : null;
 
-    const activeLeads = leads.filter(l => l.status !== 'Lost' && l.status !== 'Closed');
-    const convertedLeads = leads.filter(l => l.status === 'Won' || l.status === 'Closed');
-    const conversionRate = leads.length > 0 ? (convertedLeads.length / leads.length) * 100 : 0;
+    // 08.12.2026: eski satırlar var olmayan 'Won' / 'Lost' durumlarına bakıyordu ('Closed Won' dönüşmüş sayılmıyor,
+    // 'Closed Won' / 'Closed Lost' aktif sayılıyordu). Tek kaynak `pano/finansKpi` (Genel sekmesi «Lead Dönüşüm %» ile
+    // aynı pay / payda); payda 0 ise oran null, «0% dönüşüm» basılmaz.
+    const activeLeads = leads.filter(a => aktifAdayMi(a));
+    const conversionRate = adayDonusumOrani(leads).oran;
 
-    const lowStockCount = inventory.filter(i => (i.stockLevel ?? 0) < 5).length;
+    // 08.12.2026: eski satır sabit 5 eşiğiyle sayıyor (ürünün kendi eşiğini yok sayıyor), seviyesi okunamayan kartı sıfır
+    // stok sayıp kritik gösteriyordu. Tek tanım `stokDurumu` (Genel Bakış «Düşük Stok» ile aynı sayı); okunamayanlar kartın notunda.
+    const stok = stokDurumu(inventory);
+    const lowStockCount = stok.esikAltinda.length;
 
     return {
       // `totalRevenue` JSX'te basilmiyor (HEAD'de de basilmiyordu) — sozlesmeyi bozmamak icin
@@ -120,6 +134,8 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
       conversionRate,
       totalOrders: activeOrders.length,
       lowStockCount,
+      stokSeviyesiBilinmeyen: stok.seviyesiBilinmeyen,
+      stokEsigiBilinmeyen: stok.esigiBilinmeyen,
     };
   }, [orders, leads, inventory]);
 
@@ -176,19 +192,19 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
   }, [leads, t]);
 
   /* ── Top 5 products by revenue ── */
-  const topProducts = useMemo(() => {
-    const map: Record<string, number> = {};
-    orders.filter(o => o.status !== 'Cancelled').forEach(o => {
-      (o.items || []).forEach(item => {
-        const name = item.name || item.productId || (t ? 'Bilinmiyor' : 'Unknown');
-        map[name] = (map[name] || 0) + (Number(item.price) || 0) * (Number(item.qty) || 1);
-      });
-    });
-    return Object.entries(map)
-      .sort((a, b) => b[1] - a[1])
+  // 08.12.2026: eski gövde olmayan `o.items` / `item.qty` alanlarını okuyordu, kart hiç çizilmiyordu. «Ürün Performansı»
+  // ile AYNI kaynak (`urunSatislari` + `kalemTutari`): Mikro türevi kalem `price` taşımaz, tutarı `netTutar` / `total`da.
+  // Liste ciroya göre azalan gelir; cirosu hiç bilinmeyen ürün ₺0 çubuğu olarak çizilmez.
+  const iptalsiz = useMemo(() => orders.filter(o => o.status !== 'Cancelled'), [orders]);
+  const topProducts = useMemo(() =>
+    urunSatislari(iptalsiz, { baslikYedegi: true, tutarSec: kalemTutari })
+      .map(u => ({ ad: u.ad ?? (t ? 'Bilinmiyor' : 'Unknown'), revenue: ekranTutari(u.ciro) }))
+      .filter(u => Number.isFinite(u.revenue))
       .slice(0, 5)
-      .map(([name, revenue]) => ({ name: name.length > 18 ? name.slice(0, 16) + '…' : name, revenue }));
-  }, [orders, t]);
+      .map(({ ad, revenue }) => ({ name: ad.length > 18 ? ad.slice(0, 16) + '…' : ad, revenue })),
+  [iptalsiz, t]);
+  // Dipnot kapısı «Ürün Performansı» ile aynı: eski Mikro kalemi yalnız KDV dâhil `total` taşır, native kalem KDV hariçtir.
+  const kdvDahilKalem = useMemo(() => kdvDahilKalemVar(iptalsiz), [iptalsiz]);
 
   // Bilinmeyen tutar '—' (eskiden `NaN.toFixed(0)` → "₺NaN"); bilinen degerlerde bicim AYNEN ayni.
   const fmt = (n: number) => !Number.isFinite(n)
@@ -248,10 +264,20 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
           icon={Users}
           label={t ? 'Aktif Lead' : 'Active Leads'}
           value={String(kpis.activeLeads)}
-          sub={`${kpis.conversionRate.toFixed(0)}% ${t ? 'dönüşüm' : 'conv.'}`}
-          up={kpis.conversionRate > 20}
+          // Oran hesaplanamıyorsa rozet HİÇ basılmaz (ciro büyümesi kartıyla aynı kalıp; «0% dönüşüm» sahte kesinlikti).
+          sub={kpis.conversionRate === null ? undefined : `${kpis.conversionRate}% ${t ? 'dönüşüm' : 'conv.'}`}
+          up={kpis.conversionRate !== null && kpis.conversionRate > 20}
         />
-        <KPICard icon={Package} label={t ? 'Kritik Stok' : 'Low Stock'} value={String(kpis.lowStockCount)} up={kpis.lowStockCount === 0} sub={kpis.lowStockCount === 0 ? (t ? 'Sorun yok' : 'All clear') : (t ? 'Ürün' : 'items')} />
+        <KPICard
+          icon={Package} label={t ? 'Kritik Stok' : 'Low Stock'} value={String(kpis.lowStockCount)} up={kpis.lowStockCount === 0}
+          // 08.12.2026: seviyesi ya da eşiği okunamayan kart sayıya girmediği için onlar varken «Sorun yok» denmez (rozet basılmaz).
+          sub={kpis.lowStockCount > 0 ? (t ? 'Ürün' : 'items') : kpis.stokSeviyesiBilinmeyen + kpis.stokEsigiBilinmeyen === 0 ? (t ? 'Sorun yok' : 'All clear') : undefined}
+          // Genel Bakış «Düşük Stok» kartıyla aynı not (GenelOzet `dusukStokNotu`).
+          not={kapsamNotu(
+            { miktarsiz: kpis.stokSeviyesiBilinmeyen, esiksiz: kpis.stokEsigiBilinmeyen },
+            { birim: 'urun', dil: currentLanguage, sonuc: t ? 'sayıya dâhil değil' : 'not included in the count' },
+          ) ?? undefined}
+        />
       </div>
 
       {!hasData && (
@@ -359,6 +385,9 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              {kdvDahilKalem && (
+                <p className="text-[10px] text-gray-400 mt-1">{rc(currentLanguage).mikro_faturasindan_tureyen_kalemlerde_satir_tuta}</p>
+              )}
             </div>
           )}
         </>

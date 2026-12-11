@@ -10,6 +10,7 @@
 import { sayiBicimleyici } from '../utils/recharts';
 import { kisaTutar, paraYaz } from '../utils/currency';
 import { bilinenSayi } from '../utils/para';
+import { katla } from '../utils/arama';
 import { useState } from 'react';
 import {
   TrendingUp, RefreshCw, AlertCircle, Package,
@@ -54,6 +55,39 @@ interface ForecastData {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+// Stok bağlamı (08.12.2026). Stok alanı `stockLevel`dır (Mikro aktarımı yalnız onu yazar); eski `quantity` yalnız sayımda
+// yazılan bayat alandır, okunmaz. Bilinmeyen stok 0 değildir: `null` taşınır, modele «?» gider, o ürüne uyarı basılmaz.
+type StokKarti = { name?: string; sku?: string; stockLevel?: number | null };
+interface UrunStogu { name: string; stok: number | null }
+
+/**
+ * Talep listesindeki her ürünün sistemdeki stoğu. Talep ada göre toplandığı için aynı adlı kartların stoğu da toplanır;
+ * kart yoksa ya da kartlardan birinin stoğu bilinmiyorsa `null`. Adı çözülemeyen harekette anahtar stok kodudur (sku ile de aranır).
+ */
+export function urunStoklari(urunAdlari: string[], envanter: StokKarti[]): UrunStogu[] {
+  return urunAdlari.map(name => {
+    const kartlar = envanter.filter(i => i.name === name || i.sku === name);
+    const bilinir = kartlar.length > 0 && kartlar.every(i => bilinenSayi(i.stockLevel));
+    return { name, stok: bilinir ? kartlar.reduce((t, i) => t + Number(i.stockLevel), 0) : null };
+  });
+}
+
+/** Sunucu istemine giden stok satırı: yalnız talep listesindeki ürünler, bilinmeyen stok «?». */
+export function stokBaglami(stoklar: UrunStogu[]): string {
+  return stoklar.map(s => `${s.name} (${s.stok ?? '?'} units)`).join('; ');
+}
+
+/**
+ * Modelin döndürdüğü uyarılardan yalnız stoğu BİLİNEN ürününkiler kalır; `currentStock` modelin yazdığı sayı değil sistemdeki
+ * stoktur (yanıt şemasında alan zorunlu olduğu için model stoğu bilmediği üründe de sayı döndürür).
+ */
+export function uyarilariStoklaEsle(uyarilar: ReorderAlert[] | undefined, stoklar: UrunStogu[]): ReorderAlert[] {
+  return (uyarilar ?? []).flatMap(u => {
+    const s = stoklar.find(x => katla(x.name) === katla(u.product));
+    return s && s.stok !== null ? [{ ...u, product: s.name, currentStock: s.stok }] : [];
+  });
+}
 
 function trendBadge(trend: 'up' | 'down' | 'stable') {
   const cfg = {
@@ -107,7 +141,7 @@ export default function DemandForecastPanel({ currentLanguage = 'tr' }: DemandFo
         lineItems?: { title?: string; name?: string; sku?: string; quantity: number; price: number }[];
         syncedAt?: { toDate?: () => Date };
       };
-      type RawInv = { id: string; name: string; sku?: string; quantity?: number };
+      type RawInv = { id: string; name: string; sku?: string; stockLevel?: number | null };
 
       const orders   = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() } as RawOrder));
       const inventory = invSnap.docs.map(d => ({ id: d.id, ...d.data() } as RawInv));
@@ -198,9 +232,9 @@ export default function DemandForecastPanel({ currentLanguage = 'tr' }: DemandFo
           return bilinmeyen > 0 ? `${m}: ${tutar} (${bilinmeyen} ${tr ? 'kaydın tutarı bilinmiyor, dahil değil' : 'record(s) with unknown amount, excluded'})` : `${m}: ${tutar}`;
         });
 
-      const inventoryCtx = inventory.slice(0, 20)
-        .map(i => `${i.name} (${i.quantity ?? '?'} units)`)
-        .join('; ');
+      // 08.12.2026: bağlam envanterin ilk 20 kartının `quantity`sinden değil, talep listesindeki ürünlerin `stockLevel`ından.
+      const stoklar = urunStoklari(topProducts.map(p => p.name), inventory);
+      const inventoryCtx = stokBaglami(stoklar);
 
       // ── 3. Call server-side Gemini proxy ─────────────────────────────────
       const today = bugunAnahtari().slice(0, 7);
@@ -225,7 +259,7 @@ export default function DemandForecastPanel({ currentLanguage = 'tr' }: DemandFo
       }
 
       const data = await serverRes.json() as ForecastData;
-      setForecast(data);
+      setForecast({ ...data, reorderAlerts: uyarilariStoklaEsle(data.reorderAlerts, stoklar) });
 
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

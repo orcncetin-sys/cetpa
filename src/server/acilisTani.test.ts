@@ -1,6 +1,6 @@
 /** acilisTani.test.ts — açılış yükü / gece senkronu ölçümünün saf çekirdeği (2026-10-08): DEĞER dönmez, yalnız sayı ve bayrak. */
 import { describe, it, expect } from 'vitest';
-import { hataSinifi, senkronSatiri, geceOzeti, koleksiyonOlculeri, TANIMSIZ_AD } from './acilisTani';
+import { hataSinifi, senkronSatiri, geceOzeti, koleksiyonOlculeri, TANIMSIZ_AD, SAATLIK_ISLEM_ADI } from './acilisTani';
 
 describe('hataSinifi — hata METNİ dışarı verilmez, yalnız kaba sınıfı', () => {
   it('hata yoksa null (boş metin, null, sayı)', () => {
@@ -95,6 +95,12 @@ describe('geceOzeti — zamanlanmış koşuların İSTANBUL gününe göre özet
       { gun: '2026-10-07', basarili: 1, hatali: 1, ilk: '03:20', son: '03:31' },
       { gun: '2026-10-06', basarili: 1, hatali: 0, ilk: '00:30', son: '00:30' },
     ]);
+  });
+  it('saatlik kart senkronu satırları gece sayımına ve ilk / son saate GİRMEZ (08.12.2026)', () => {
+    const saatlik = (z: string) => senkronSatiri({ operation: SAATLIK_ISLEM_ADI, entityType: 'inventory-leads', entityId: 'stok: 0 yeni/0 güncel', success: true, userId: 'system', duration: 1 }, z);
+    const g = geceOzeti([s('2026-10-07T00:20:05.000Z', true), saatlik('2026-10-06T21:00:00.000Z'), saatlik('2026-10-07T09:00:00.000Z')]);
+    expect(g).toEqual([{ gun: '2026-10-07', basarili: 1, hatali: 0, ilk: '03:20', son: '03:20' }]);
+    expect(geceOzeti([saatlik('2026-10-07T09:00:00.000Z')])).toEqual([]);
   });
   it('zamanlanmış kayıt yoksa BOŞ liste (o günler "koşmadı" — sıfır başarılı diye satır uydurulmaz); bozuk zaman atlanır', () => {
     expect(geceOzeti([s('2026-10-07T09:00:00.000Z', true, false)])).toEqual([]);

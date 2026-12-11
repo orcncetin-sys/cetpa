@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { confirmDelete } from '../lib/confirm';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -70,6 +70,30 @@ export default function SettingsPage({
   const adresDuzenler = userRole === 'Admin' || isOwnerAdmin;
   const [savingGeminiKey, setSavingGeminiKey] = useState(false);
   const [testingGeminiKey, setTestingGeminiKey] = useState(false);
+  // Gemini rozeti sunucunun durum ucundan beslenir (08.12.2026): anahtar tarayıcıya yüklenmez, kutu her açılışta boştur; rozet
+  // kutuya bakınca anahtar kayıtlıyken de «Eksik» yazıyordu. Uç `requireAdmin` (Yönetici + Müdür) kapılı; yanıt yoksa rozet çizilmez.
+  // Aynı nedenle «Kaydet» boş kutuda KAPALI: boş kayıt kayıtlı anahtarı boş dizeyle eziyor, «kaydedildi ✓» diyordu.
+  const aiDurumSorar = userRole === 'Admin' || userRole === 'Manager' || isOwnerAdmin;
+  const [aiDurum, setAiDurum] = useState<{ configured: boolean; source: string } | null>(null);
+  const aiDurumuYukle = useCallback(async () => {
+    if (!aiDurumSorar) return;
+    try {
+      const r = await authFetch('/api/ai/status');
+      const j = r.ok ? await r.json() as { configured?: unknown; source?: unknown } : null;
+      setAiDurum(j ? { configured: j.configured === true, source: String(j.source ?? '') } : null);
+    } catch { setAiDurum(null); }
+  }, [aiDurumSorar]);
+  useEffect(() => { void aiDurumuYukle(); }, [aiDurumuYukle]);
+  // Anahtar kaynağı etiketi: rozet ve «Test Et» bildirimi ortak kullanır.
+  const aiKaynakEtiketi = (kaynak: unknown): string => {
+    const srcLabel: Record<string, string> = {
+      env: currentLanguage === 'tr' ? 'sunucu ortam değişkeni (GEMINI_API_KEY)' : 'server env (GEMINI_API_KEY)',
+      vertex: 'Vertex AI',
+      firestore: currentLanguage === 'tr' ? 'bu ekranda kaydedilen anahtar' : 'key saved on this screen',
+      none: currentLanguage === 'tr' ? 'yok' : 'none',
+    };
+    return srcLabel[kaynak as string] ?? String(kaynak ?? '');
+  };
   const [p641Entity, setP641Entity] = useState<'all' | 'orders' | 'inventory' | 'leads' | 'muhasebe'>('all');
   const [webhookDraft, setWebhookDraft] = useState({ url: '', events: [] as string[] });
   const [webhookTestLoading, setWebhookTestLoading] = useState<string | null>(null);
@@ -383,15 +407,17 @@ export default function SettingsPage({
             <h4 className="font-bold text-sm text-gray-900">Gemini AI</h4>
             <p className="text-[11px] text-gray-400">{currentLanguage === 'tr' ? 'AI Asistan, lead skorlama ve analiz için Google Gemini API anahtarı.' : 'Google Gemini API key for AI Assistant, lead scoring and analysis.'}</p>
           </div>
-          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${geminiApiKeySetting ? 'bg-purple-100 text-purple-600' : 'bg-gray-100 text-gray-500'}`}>
-            {geminiApiKeySetting ? (oc(currentLanguage).yapilandirildi) : (currentLanguage === 'tr' ? 'Eksik' : 'Missing')}
-          </span>
+          {aiDurum && (
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${aiDurum.configured ? 'bg-purple-100 text-purple-600' : 'bg-gray-100 text-gray-500'}`}>
+              {aiDurum.configured ? `${oc(currentLanguage).yapilandirildi} · ${aiKaynakEtiketi(aiDurum.source)}` : (currentLanguage === 'tr' ? 'Eksik' : 'Missing')}
+            </span>
+          )}
         </div>
         <div className="space-y-0.5">
           <label className="text-[10px] font-bold text-gray-400 uppercase">{oc(currentLanguage).api_anahtari}</label>
           <input
             type="password"
-            placeholder="AIza..."
+            placeholder={aiDurum?.source === 'firestore' ? (currentLanguage === 'tr' ? 'Kayıtlı anahtar var; değiştirmek için yenisini girin' : 'A key is saved; enter a new one to replace it') : 'AIza...'}
             value={geminiApiKeySetting}
             onChange={e => setGeminiApiKeySetting(e.target.value)}
             className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-400/10 transition-all"
@@ -404,6 +430,8 @@ export default function SettingsPage({
               try {
                 await setDoc(doc(db, 'settings', 'aiConfig'), { geminiApiKey: geminiApiKeySetting.trim() }, { merge: true });
                 toast(currentLanguage === 'tr' ? 'Gemini API anahtarı kaydedildi ✓' : 'Gemini API key saved ✓', 'success');
+                setGeminiApiKeySetting('');   // anahtar tarayıcıda tutulmaz; boş kutu «Kaydet»i kapatır
+                void aiDurumuYukle();
               } catch (e) {
                 // Sessiz kalma: kaydetme başarısızsa (403 yetki/MFA, 500 vb.) kullanıcıya GÖSTER.
                 // (dbClient önce yerel iyimser günceller → hata yutulursa "kaydolmuş gibi"
@@ -415,7 +443,7 @@ export default function SettingsPage({
                 setSavingGeminiKey(false);
               }
             }}
-            disabled={savingGeminiKey}
+            disabled={savingGeminiKey || !geminiApiKeySetting.trim()}
             className="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-4 py-2 rounded-full transition-colors disabled:opacity-50"
           >
             {savingGeminiKey ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
@@ -429,13 +457,7 @@ export default function SettingsPage({
                 // Kaydedilen anahtar env/Vertex tarafından GÖLGELENİYORSA burada ortaya çıkar.
                 const r = await authFetch('/api/ai/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
                 const j = await r.json().catch(() => ({}));
-                const srcLabel: Record<string, string> = {
-                  env: currentLanguage === 'tr' ? 'sunucu ortam değişkeni (GEMINI_API_KEY)' : 'server env (GEMINI_API_KEY)',
-                  vertex: 'Vertex AI',
-                  firestore: currentLanguage === 'tr' ? 'bu ekranda kaydedilen anahtar' : 'key saved on this screen',
-                  none: currentLanguage === 'tr' ? 'yok' : 'none',
-                };
-                const src = srcLabel[j.source as string] ?? String(j.source ?? '');
+                const src = aiKaynakEtiketi(j.source);
                 const mdl = j.model ? `, model: ${j.model}` : '';
                 if (j.ok) {
                   toast((currentLanguage === 'tr' ? `AI çalışıyor ✓ (kaynak: ${src}${mdl})` : `AI works ✓ (source: ${src}${mdl})`), 'success');

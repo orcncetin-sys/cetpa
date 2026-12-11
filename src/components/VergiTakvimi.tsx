@@ -7,6 +7,7 @@ import { paraYaz } from '../utils/currency';
 import { gunFarki, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { oc } from '../i18n/ortak';
 import { ayKdvOnerisi, type VTOrder } from '../utils/muhasebe/vergiTakvimiKdv';
+import { useToast } from './Toast';
 
 interface VergiDeadline {
   id: string;
@@ -28,7 +29,7 @@ const RECURRING_TEMPLATES = [
   { vergiTuru: 'Ba-Bs Formu', gunOfMonth: 31, monthly: true },
 ];
 
-function generateDeadlines(year: number): Omit<VergiDeadline, 'id' | 'createdAt'>[] {
+export function generateDeadlines(year: number): Omit<VergiDeadline, 'id' | 'createdAt'>[] {
   const result: Omit<VergiDeadline, 'id' | 'createdAt'>[] = [];
   for (let month = 1; month <= 12; month++) {
     RECURRING_TEMPLATES.forEach(t => {
@@ -49,8 +50,19 @@ function generateDeadlines(year: number): Omit<VergiDeadline, 'id' | 'createdAt'
   return result.sort((a, b) => a.sonTarih.localeCompare(b.sonTarih));
 }
 
+/**
+ * «Takvimi Oluştur»un yazacağı satırlar: `yil` + sonraki yıl için koleksiyonda OLMAYANLAR (08.12.2026). Üretim eskiden yalnız
+ * koleksiyon boşken yazıyordu: canlıda 65 satır varken düğme ölüydü, sonraki yıl üretilemiyordu. Anahtar tür + son tarih; `donem`
+ * olmaz (dört Geçici Vergi satırı aynı dönemi taşır). Var olan satıra dokunulmaz, tekrar basış mükerrer üretmez.
+ */
+export function eksikVergiSatirlari(mevcut: readonly { vergiTuru?: unknown; sonTarih?: unknown }[], yil: number): Omit<VergiDeadline, 'id' | 'createdAt'>[] {
+  const var_ = new Set(mevcut.map(v => `${v.vergiTuru}|${v.sonTarih}`));
+  return [...generateDeadlines(yil), ...generateDeadlines(yil + 1)].filter(d => !var_.has(`${d.vergiTuru}|${d.sonTarih}`));
+}
+
 export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders = [] }: { currentLanguage: string; isAuthenticated: boolean; orders?: VTOrder[] }) {
   const tr = currentLanguage === 'tr';
+  const toast = useToast();
   const [deadlines, setDeadlines] = useState<VergiDeadline[]>([]);
   const [filter, setFilter] = useState<'all' | 'upcoming' | 'late' | 'done'>('upcoming');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -99,15 +111,22 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
 
   const generateCalendar = async () => {
     setIsGenerating(true);
+    // 08.12.2026: sonuç her durumda söylenir (eskiden kayıt varken sessizce hiçbir şey yapmıyor, yazma hatasını da yutuyordu).
+    let eklenen = 0;
     try {
-      const year = new Date().getFullYear();
-      const toGenerate = generateDeadlines(year);
       const existing = await getDocs(collection(db, 'vergiTakvimi'));
-      if (existing.size === 0) {
-        for (const d of toGenerate) {
-          await addDoc(collection(db, 'vergiTakvimi'), { ...d, createdAt: serverTimestamp() });
-        }
+      const eksik = eksikVergiSatirlari(existing.docs.map(s => s.data()), new Date().getFullYear());
+      for (const d of eksik) {
+        await addDoc(collection(db, 'vergiTakvimi'), { ...d, createdAt: serverTimestamp() });
+        eklenen++;
       }
+      if (eklenen > 0) toast(tr ? `${eklenen} kayıt eklendi` : `${eklenen} records added`, 'success');
+      else toast(tr ? 'Takvim güncel' : 'Calendar is up to date', 'info');
+    } catch {
+      // Yarıda kesilen üretimde yazılan satırlar kalır; ikinci basış yalnız eksikleri tamamlar.
+      toast(eklenen > 0
+        ? (tr ? `${eklenen} kayıt eklendi, kalanı eklenemedi. Yeniden deneyin.` : `${eklenen} records added, the rest failed. Try again.`)
+        : (tr ? 'Takvim oluşturulamadı' : 'Calendar could not be generated'), 'error');
     } finally { setIsGenerating(false); }
   };
 

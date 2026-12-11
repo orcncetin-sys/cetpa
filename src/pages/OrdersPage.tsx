@@ -84,6 +84,8 @@ import UlkeSecici from '../components/ortak/UlkeSecici';
 import IlSecici from '../components/ortak/IlSecici';
 import SevkDeposuSecici from '../components/SevkDeposuSecici';
 import { formSayisi, girilenAlanYamasi } from '../utils/muhasebe/irsaliyeCalisan';
+import { BOS_ARAC_TASLAGI, aracTaslagi, aracDuzenlemeYamasi, mikroKaynakliArac, type AracTaslagi } from '../utils/aracDuzenleme';
+import { sunucuHataMetni } from '../utils/sunucuHatasi';
 import { oc } from '../i18n/ortak';
 import { op } from '../i18n/orders';
 import { osc } from '../i18n/onlineSiparis';
@@ -505,9 +507,11 @@ export default function OrdersPage({
   // p593Vehicles kaldırıldı; ekleme/güncelleme/silme Firestore'a yazar.
   const p593Vehicles = vehicles;
   const [p593ShowForm, setP593ShowForm] = useState(false);
+  // Düzenlenen aracın kimliği; null = form yeni kayıt kipinde (08.12.2026: kayıtlı araç düzenlenemiyordu).
+  const [p593EditId, setP593EditId] = useState<string | null>(null);
   // Depo/araç QR etiket modalı
   const [locationQrModal, setLocationQrModal] = useState<{ type: 'warehouse' | 'vehicle'; id: string; name: string; subtitle?: string } | null>(null);
-  const [p593Draft, setP593Draft] = useState({plate:'',driver:'',driverPhone:'',model:'',status:'Müsait' as 'Müsait'|'Yolda'|'Bakımda'|'Arızalı',lastService:'',nextService:'',km:'',fuel:'Dizel' as 'Benzin'|'Dizel'|'LPG'|'Elektrik'});
+  const [p593Draft, setP593Draft] = useState<AracTaslagi>(BOS_ARAC_TASLAGI);
   const [p609Tickets, setP609Tickets] = useState<Array<{id:string;customer:string;subject:string;priority:'Düşük'|'Orta'|'Yüksek'|'Kritik';status:'Açık'|'İşlemde'|'Çözüldü'|'Kapatıldı';createdAt:string;resolvedAt?:string;slaHours:number;satisfaction?:1|2|3|4|5}>>([]);
   const [p609ShowForm, setP609ShowForm] = useState(false);
   const [p609Draft, setP609Draft] = useState({customer:'',subject:'',priority:'Orta' as 'Düşük'|'Orta'|'Yüksek'|'Kritik',slaHours:'24'});
@@ -3519,10 +3523,17 @@ export default function OrdersPage({
                 const haftaya593 = bugunAnahtari(new Date(Date.now()+7*86400000));
                 const maintenanceDue = p593Vehicles.filter(v=>v.nextService&&v.nextService<=haftaya593);
                 const stats = {müsait:p593Vehicles.filter(v=>v.status==='Müsait').length, yolda:p593Vehicles.filter(v=>v.status==='Yolda').length, bakimda:p593Vehicles.filter(v=>v.status==='Bakımda'||v.status==='Arızalı').length};
+                const duzenlenen593 = p593EditId ? p593Vehicles.find(v=>v.id===p593EditId) : undefined;
+                // Mikro kaynaklı araçta plaka kilitli: içe aktarma plakayı her koşuda yeniden yazar (08.12.2026).
+                const plakaKilitli593 = mikroKaynakliArac(duzenlenen593);
                 return (
                   <motion.div initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} className="space-y-4">
                     <ModuleHeader title={op(tr593).arac_filosu_takibi} subtitle={op(tr593).araclarin_durum_surucu_ve_bakim_bilgilerini_taki} icon={Truck}
-                      actionButton={hasFullAccess('lojistik')&&(<button onClick={()=>setP593ShowForm(v=>!v)} className="apple-button-primary flex items-center gap-2 text-sm"><Plus className="w-4 h-4"/>{op(tr593).arac_ekle}</button>)} />
+                      actionButton={hasFullAccess('lojistik')&&(<button onClick={()=>{
+                        // Düzenleme açıkken «Araç Ekle»: form yeni kayıt kipine geçer, düzenlemeden kalan taslak yeni kayda taşınmaz (08.12.2026).
+                        if(p593EditId){ setP593EditId(null); setP593Draft(BOS_ARAC_TASLAGI); setP593ShowForm(true); }
+                        else setP593ShowForm(v=>!v);
+                      }} className="apple-button-primary flex items-center gap-2 text-sm"><Plus className="w-4 h-4"/>{op(tr593).arac_ekle}</button>)} />
                     <div className="grid grid-cols-3 gap-4">
                       {[{label:op(tr593).musait,val:stats.müsait,color:'text-green-700',bg:'bg-green-50'},{label:op(tr593).yolda,val:stats.yolda,color:'text-blue-700',bg:'bg-blue-50'},{label:op(tr593).bakim_ariza,val:stats.bakimda,color:'text-amber-700',bg:'bg-amber-50'}].map(k=>(
                         <div key={k.label} className={`apple-card p-4 ${k.bg}`}><p className="text-xs text-gray-500">{k.label}</p><p className={`text-2xl font-bold ${k.color}`}>{k.val}</p></div>
@@ -3532,11 +3543,13 @@ export default function OrdersPage({
                     {p593ShowForm && (
                       <div className="apple-card p-5 space-y-3">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                          <input className="apple-input px-3 py-2 text-sm" placeholder={op(tr593).plaka} value={p593Draft.plate} onChange={e=>setP593Draft(d=>({...d,plate:e.target.value.toUpperCase()}))} />
+                          <input className="apple-input px-3 py-2 text-sm" placeholder={op(tr593).plaka} value={p593Draft.plate} disabled={plakaKilitli593} title={plakaKilitli593?(tr593?'Plaka Mikro depo adından gelir; Mikro\'da değiştirilir.':'The plate comes from the Mikro warehouse name; change it in Mikro.'):undefined} onChange={e=>setP593Draft(d=>({...d,plate:e.target.value.toUpperCase()}))} />
                           <input className="apple-input px-3 py-2 text-sm" placeholder={oc(tr593).surucu} value={p593Draft.driver} onChange={e=>setP593Draft(d=>({...d,driver:e.target.value}))} />
                           <input className="apple-input px-3 py-2 text-sm" type="tel" placeholder={op(tr593).surucu_telefonu} value={p593Draft.driverPhone} onChange={e=>setP593Draft(d=>({...d,driverPhone:e.target.value}))} />
                           <input className="apple-input px-3 py-2 text-sm" placeholder={op(tr593).marka_model} value={p593Draft.model} onChange={e=>setP593Draft(d=>({...d,model:e.target.value}))} />
                           <select className="apple-input px-3 py-2 text-sm" value={p593Draft.fuel} onChange={e=>setP593Draft(d=>({...d,fuel:e.target.value as typeof d.fuel}))}>
+                            {/* Yakıtı hiç girilmemiş araç düzenlenirken: seçilmeden kaydedilirse yakıt yazılmaz (08.12.2026). */}
+                            {p593Draft.fuel===''&&<option value="">—</option>}
                             {(['Benzin','Dizel','LPG','Elektrik'] as const).map(f=><option key={f}>{f}</option>)}
                           </select>
                           <input type="number" className="apple-input px-3 py-2 text-sm" placeholder="KM" value={p593Draft.km} onChange={e=>setP593Draft(d=>({...d,km:e.target.value}))} />
@@ -3548,15 +3561,24 @@ export default function OrdersPage({
                             // Plaka boşken eskiden SESSİZCE return ediliyordu: düğme hiçbir
                             // şey yapmıyor, mesaj da çıkmıyordu → "araç ekle çalışmıyor".
                             if(!p593Draft.plate.trim()){ toast(op(tr593).plaka_zorunlu,'error'); return; }
+                            // Düzenlenen araç bu arada silindiyse YAZMA: sunucu PATCH'i olmayan belgeyi yeniden açar (plakasız hayalet kayıt) (08.12.2026).
+                            if(p593EditId&&!duzenlenen593){ toast(op(tr593).arac_kaydedilemedi,'error'); return; }
                             try {
-                              // `km` kayıt kapısı DEĞİL, opsiyonel GİRİLEN alandır: 0 km meşrudur
-                              // (sıfır kilometre araç) ama BOŞ alan 0 km değil BİLİNMİYOR demektir —
-                              // bakım planlaması (`maintenanceDue`) o sahte sıfıra bakıyordu.
-                              // `driverPhone` formda toplanıyor ve CanliSevkiyatPanel'deki "Ara"
-                              // düğmesi onu okuyor, ama payload'a hiç konmamıştı (sessiz veri kaybı).
-                              await addDoc(collection(db,'vehicles'),{plate:p593Draft.plate.trim(),driver:p593Draft.driver||'',driverPhone:p593Draft.driverPhone||'',model:p593Draft.model||'',status:p593Draft.status,lastService:p593Draft.lastService||'',nextService:p593Draft.nextService||'',...girilenAlanYamasi('km', formSayisi(p593Draft.km), undefined),fuel:p593Draft.fuel,createdAt:serverTimestamp()});
-                              setP593Draft({plate:'',driver:'',driverPhone:'',model:'',status:'Müsait',lastService:'',nextService:'',km:'',fuel:'Dizel'});
+                              if(duzenlenen593){
+                                // Düzenleme AYNI kimliğe yazar (QR etiketi ve konum kaydı kimliğe bağlı). Plaka / durum
+                                // içe aktarmayla çakıştığı için yamaya girmez — kural utils/aracDuzenleme.ts'te (08.12.2026).
+                                await updateDoc(doc(db,'vehicles',duzenlenen593.id),aracDuzenlemeYamasi(p593Draft,duzenlenen593));
+                              } else {
+                                // `km` kayıt kapısı DEĞİL, opsiyonel GİRİLEN alandır: 0 km meşrudur
+                                // (sıfır kilometre araç) ama BOŞ alan 0 km değil BİLİNMİYOR demektir —
+                                // bakım planlaması (`maintenanceDue`) o sahte sıfıra bakıyordu.
+                                // `driverPhone` formda toplanıyor ve CanliSevkiyatPanel'deki "Ara"
+                                // düğmesi onu okuyor, ama payload'a hiç konmamıştı (sessiz veri kaybı).
+                                await addDoc(collection(db,'vehicles'),{plate:p593Draft.plate.trim(),driver:p593Draft.driver||'',driverPhone:p593Draft.driverPhone||'',model:p593Draft.model||'',status:p593Draft.status,lastService:p593Draft.lastService||'',nextService:p593Draft.nextService||'',...girilenAlanYamasi('km', formSayisi(p593Draft.km), undefined),fuel:p593Draft.fuel,createdAt:serverTimestamp()});
+                              }
+                              setP593Draft(BOS_ARAC_TASLAGI);
                               setP593ShowForm(false);
+                              setP593EditId(null);
                             } catch(e){
                               // Sunucunun gerçek mesajını göster (örn. yetki reddi) — genel
                               // metin, RBAC 403'ünü "bilinmeyen hata" gibi gösteriyordu.
@@ -3565,7 +3587,7 @@ export default function OrdersPage({
                               toast(msg,'error');
                             }
                           }} className="apple-button-primary text-sm px-4 py-1.5">{oc(tr593).kaydet}</button>
-                          <button onClick={()=>setP593ShowForm(false)} className="apple-button-secondary text-sm px-4 py-1.5">{oc(tr593).iptal}</button>
+                          <button onClick={()=>{ setP593ShowForm(false); if(p593EditId){ setP593EditId(null); setP593Draft(BOS_ARAC_TASLAGI); } }} className="apple-button-secondary text-sm px-4 py-1.5">{oc(tr593).iptal}</button>
                         </div>
                       </div>
                     )}
@@ -3582,7 +3604,7 @@ export default function OrdersPage({
                                   <p className="font-bold text-gray-900 text-sm font-mono">{v.plate}</p>
                                   <p className="text-xs text-gray-500">{v.model} {v.fuel?`• ${v.fuel}`:''}</p>
                                 </div>
-                                <select value={v.status} onChange={async e=>{ try{ await updateDoc(doc(db,'vehicles',v.id),{status:e.target.value}); }catch(err){ console.error('[vehicle status]',err); } }} className={`text-[10px] font-bold px-2 py-0.5 rounded-full border-0 cursor-pointer ${statusColors593[v.status]}`}>
+                                <select value={v.status} onChange={async e=>{ try{ await updateDoc(doc(db,'vehicles',v.id),{status:e.target.value}); }catch(err){ console.error('[vehicle status]',err); toast(sunucuHataMetni(err)??oc(tr593).durum_guncellenemedi_yetki,'error'); /* 08.12.2026: seçici yetki kapısız; ret sessizdi */ } }} className={`text-[10px] font-bold px-2 py-0.5 rounded-full border-0 cursor-pointer ${statusColors593[v.status]}`}>
                                   {(['Müsait','Yolda','Bakımda','Arızalı'] as const).map(s=><option key={s}>{s}</option>)}
                                 </select>
                               </div>
@@ -3596,7 +3618,12 @@ export default function OrdersPage({
                                   <QrCode className="w-3.5 h-3.5" />{oc(tr593).qr_etiketi}
                                 </button>
                                 {hasFullAccess('lojistik')&&(
-                                  <button onClick={async()=>{ if(!await confirmDelete(v.plate,currentLanguage))return; try{ await deleteDoc(doc(db,'vehicles',v.id)); }catch(err){ console.error('[vehicle delete]',err); } }} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors">
+                                  <button type="button" onClick={()=>{ setP593Draft(aracTaslagi(v)); setP593EditId(v.id); setP593ShowForm(true); }} title={oc(tr593).duzenle} aria-label={oc(tr593).duzenle} className="p-1.5 rounded-lg text-gray-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {hasFullAccess('lojistik')&&(
+                                  <button onClick={async()=>{ if(!await confirmDelete(v.plate,currentLanguage))return; try{ await deleteDoc(doc(db,'vehicles',v.id)); }catch(err){ console.error('[vehicle delete]',err); toast(sunucuHataMetni(err)??oc(tr593).silinemedi_yetki,'error'); /* 08.12.2026: silme hatası sessizdi */ } }} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors">
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 )}

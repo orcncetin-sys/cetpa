@@ -104,6 +104,8 @@ const DEGISKENLI: ReadonlyArray<{ dosya: string; ilk: string; tur: 'yazan' | 'ok
   // 2026-11-05 («Mikro bağlantı B» BH19.4): cron'un sayfalayıcısı ortak gövdeye taşındı; cari-kod-tani kuru koşusu da onu çağırır.
   { dosya: 'src/server/mikro/listeSayfalari.ts', ilk: 'method', tur: 'okuyan', neden: 'mikroListeTumu (eski cronPullAll) · StokListesiV2 / CariListesiV2' },
   { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'opts.method', tur: 'okuyan', neden: 'makeMikroListImport — liste importu' },
+  { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'p.yontem', tur: 'okuyan', neden: "e-belge liste çekimi (`eBelgeListeCek`): yöntem tipi 'GelenFaturalarV2' | 'EIrsaliyeListesiV2', ikisi de liste OKUR (08.12.2026)" },
+  { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'd.yontem', tur: 'okuyan', neden: "ebelge-tani zarf içi denemeleri: aynı iki liste yöntemi, Size 5, salt okuma (08.12.2026)" },
 ];
 
 const dizeSabiti = (a: string): string | null => {

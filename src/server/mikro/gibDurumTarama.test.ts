@@ -71,8 +71,123 @@ describe('gibDurumTara', () => {
     const bulunamadi = { ok: true, status: 200, data: { result: [{ IsError: true, ErrorMessage: 'İlgili e-belge bulunamadı!', Data: null }] } };
     const d2 = kur([f(1), f(2), f(3), f(4), f(5)], async () => bulunamadi);
     const s2 = await d2.calistir();
-    expect(d2.sorgu).toHaveBeenCalledTimes(5);                                 // Mikro yanıt veriyor → kesici atmaz
-    expect(s2).toMatchObject({ hata: 5, kalan: 0, kesildi: false });
+    // Mikro yanıt veriyor → kesici atmaz. Her belge ÖBÜR tiple de bir kez sorulur (08.12.2026): 5 belge × 2 tip.
+    expect(d2.sorgu).toHaveBeenCalledTimes(10);
+    expect(s2).toMatchObject({ hata: 5, kalan: 0, kesildi: false, oburTip: 0 });
+    expect(s2.ilkHata).toContain('İlgili e-belge bulunamadı!');
+  });
+
+  // Ölçüm 08.12.2026 (canlı ebelge-durum-tani): evrak 474 Mikro'da işlem türü 2 (e-Arşiv işareti) taşıyor; GİB tip 1'de «İlgili
+  // e-belge bulunamadı», tip 0'da (e-Fatura) durum döndürüyor. Eskiden tarama yalnız işaretten çıkan tiple soruyor, bu belge her gece
+  // «hata» sayılıyor ve durumu hiç yazılmıyordu.
+  describe('öbür tip: Mikro «hata» derse belge öbür türle bir kez sorulur', () => {
+    const bulunamadi = { ok: true, status: 200, data: { result: [{ IsError: true, ErrorMessage: 'İlgili e-belge bulunamadı!', Data: null }] } };
+
+    it('e-Arşiv işaretli belge e-Fatura olarak bulunur: durum yazılır, YANIT VEREN tip kaydedilir, hata sayılmaz', async () => {
+      const d = kur([f(474, { cha_ebelge_Islemturu: '2' })], async (_e, tip) => (tip === 1 ? bulunamadi : yanit('1300', 'Başarıyla tamamlandı')));
+      const s = await d.calistir();
+      expect(d.sorgu.mock.calls.map(c => c[1])).toEqual([1, 0]);                // önce işaretin tipi, sonra öbürü
+      expect(s).toMatchObject({ aday: 1, soruldu: 1, hata: 0, oburTip: 1, ilkHata: null, kodlar: { '1300': 1 } });
+      expect(d.yazilan).toEqual([{ id: 'G474', alanlar: { gibRed: false, gibDurum: expect.objectContaining({ belgeKodu: '1300', eBelgeTipi: 0, ettn: E(474).toLowerCase() }) } }]);
+    });
+
+    it('ters yön: e-Fatura işaretli belge e-Arşiv olarak bulunur', async () => {
+      const d = kur([f(12)], async (_e, tip) => (tip === 0 ? bulunamadi : yanit('1006', 'e-Arşiv faturası imzalandı')));
+      const s = await d.calistir();
+      expect(d.sorgu.mock.calls.map(c => c[1])).toEqual([0, 1]);
+      expect(s).toMatchObject({ soruldu: 1, hata: 0, oburTip: 1 });
+      expect(d.yazilan[0].alanlar).toMatchObject({ gibDurum: { eBelgeTipi: 1, belgeKodu: '1006' } });
+    });
+
+    it('iki tipte de bulunamazsa TEK hata sayılır (ilk yanıtın metni), hiçbir şey yazılmaz', async () => {
+      const d = kur([f(7)], async () => bulunamadi);
+      const s = await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(2);
+      expect(s).toMatchObject({ soruldu: 0, hata: 1, oburTip: 0, ilkHata: '7: İlgili e-belge bulunamadı!' });
+      expect(d.yazilan).toEqual([]);
+    });
+
+    it('ilk tip yanıt verdiyse öbür tip SORULMAZ; zarfsız yanıtta ve HTTP hatasında da sorulmaz (tip sorunu değil)', async () => {
+      const d = kur([f(1)], async () => yanit('1002'));
+      await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(1);
+      const d2 = kur([f(2)], async () => ({ ok: false, status: 500, data: null }));
+      const s2 = await d2.calistir();
+      expect(d2.sorgu).toHaveBeenCalledTimes(1);
+      expect(s2).toMatchObject({ hata: 1, ilkHata: '2: HTTP 500' });
+      for (const data of [null, { result: [] }]) {                               // HTTP 200 ama zarf yok: tip sorunu değil (EK10)
+        const d3 = kur([f(3)], async () => ({ ok: true, status: 200, data }));
+        const s3 = await d3.calistir();
+        expect(d3.sorgu).toHaveBeenCalledTimes(1);
+        expect(s3).toMatchObject({ hata: 1, oburTip: 0, ilkHata: '3: HTTP 200' });
+      }
+    });
+
+    it('öbür tip hatasız ama BelgeDurumKodu\'suz yanıt verirse KABUL EDİLMEZ: oburTip sayılmaz, ilk yanıtın hatası kalır (EK10)', async () => {
+      const d = kur([f(8)], async (_e, tip) => (tip === 0 ? bulunamadi : { ok: true, status: 200, data: { result: [{ IsError: false, Data: {} }] } }));
+      const s = await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(2);
+      expect(s).toMatchObject({ soruldu: 0, hata: 1, oburTip: 0, ilkHata: '8: İlgili e-belge bulunamadı!' });
+      expect(d.yazilan).toEqual([]);
+    });
+
+    it('öbür tip sorgusu fırlatırsa (zaman aşımı) belge hata sayılır, durum yazılmaz; ilk çağrı fırlatırsa öbür tip sorulmaz', async () => {
+      const firlat = () => { throw Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' }); };
+      const d = kur([f(3)], async (_e, tip) => (tip === 0 ? bulunamadi : firlat()));
+      const s = await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(2);
+      expect(s).toMatchObject({ soruldu: 0, hata: 1, oburTip: 0 });
+      expect(d.yazilan).toEqual([]);
+      const d2 = kur([f(4)], async () => firlat());
+      await d2.calistir();
+      expect(d2.sorgu).toHaveBeenCalledTimes(1);
+    });
+
+    // EK9 (inceleme 1, bulgu 9): sayaç çağrı düzeyindeyken bu desende her belgede 0 → 1 → 0 gidiyor, kesici HİÇ atmıyor ve tarama bütün
+    // bütçesini 15 sn'lik zaman aşımlarında harcıyordu (not da «süre dolduğu için sorulamadı» diye yanlış teşhis koyuyordu).
+    it('DEVRE KESİCİ belge düzeyinde: ilk tip hızlı «bulunamadı», öbür tip HEP zaman aşımı → 3. belgede tarama durur (öbür tip denemesi sayacı sıfırlamaz)', async () => {
+      const firlat = () => { throw Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' }); };
+      const d = kur([f(1), f(2), f(3), f(4), f(5), f(6)], async (_e, tip) => (tip === 0 ? bulunamadi : firlat()));
+      const s = await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(6);                                 // 3 belge × (ilk tip + öbür tip)
+      expect(d.sorgu.mock.calls.map(c => c[1])).toEqual([0, 1, 0, 1, 0, 1]);
+      expect(s).toMatchObject({ soruldu: 0, hata: 3, kalan: 3, kesildi: true, oburTip: 0 });
+      expect(taramaNotu(s)).toContain('Mikro art arda yanıt vermedi, tarama durduruldu — 3 belge sorulamadı');
+      expect(taramaNotu(s)).not.toContain('süre dolduğu için');
+      expect(d.yazilan).toEqual([]);
+    });
+
+    it('DEVRE KESİCİ belge düzeyinde: FIRLATMADAN biten belge (iki tipte de «bulunamadı» ya da durum döndü) sayacı sıfırlar → art arda olmayan fırlatmalar taramayı durdurmaz', async () => {
+      const firlat = () => { throw Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' }); };
+      // Sıra en yeni önce: 6, 5 fırlatır · 4 iki tipte de «bulunamadı» (sıfırlar) · 3, 2 fırlatır · 1 durum döner.
+      const d = kur([f(1), f(2), f(3), f(4), f(5), f(6)], async ettn => (ettn === E(4) ? bulunamadi : ettn === E(1) ? yanit('1002') : firlat()));
+      const s = await d.calistir();
+      expect(d.sorgu.mock.calls.map(c => [c[0], c[1]])).toEqual([[E(6), 0], [E(5), 0], [E(4), 0], [E(4), 1], [E(3), 0], [E(2), 0], [E(1), 0]]);
+      expect(s).toMatchObject({ soruldu: 1, hata: 5, kalan: 0, kesildi: false });
+      expect(d.yazilan.map(y => y.id)).toEqual(['G1']);
+    });
+
+    it('kalan süre bir çağrıya yetmiyorsa öbür tip sorulmaz (bütçe aşılmaz); belge hata sayılır, sonraki koşuda yeniden aday', async () => {
+      const d = kur([f(5)], async () => bulunamadi, 5200, 400);                 // ilk çağrıdan sonra kalan 4.800 ms < 5.000
+      const s = await d.calistir();
+      expect(d.sorgu).toHaveBeenCalledTimes(1);
+      expect(s).toMatchObject({ soruldu: 0, hata: 1, oburTip: 0 });
+    });
+
+    it('sonraki koşu: yanıt veren tip kayıtlıysa doğrudan O tiple sorulur (işaretin tipi bir daha denenmez)', async () => {
+      const kayitli = f(474, { cha_ebelge_Islemturu: '2', cha_tarihi: '2026-09-30T00:00:00', gibDurum: { belgeKodu: '1300', eBelgeTipi: 0, ettn: E(474).toLowerCase() } });
+      const d = kur([kayitli], async () => yanit('1300'));
+      const s = await d.calistir();
+      expect(d.sorgu.mock.calls.map(c => c[1])).toEqual([0]);
+      expect(s).toMatchObject({ soruldu: 1, oburTip: 0 });
+    });
+
+    it('belge YENİ ETTN ile yeniden gönderildiyse kayıtlı tip geçersizdir: yine işaretin tipiyle başlanır', async () => {
+      const yeniden = f(474, { cha_ebelge_Islemturu: '2', cha_uuid: E(900), gibDurum: { belgeKodu: '1300', eBelgeTipi: 0, ettn: E(474).toLowerCase() } });
+      const d = kur([yeniden], async () => yanit('1006'));
+      await d.calistir();
+      expect(d.sorgu.mock.calls.map(c => [c[0], c[1]])).toEqual([[E(900), 1]]);
+    });
   });
 
   it('aynı ETTN\'yi taşıyan iki doküman (aynı numaralı iki başlık) TEK kez sorulur, sonuç ikisine de yazılır', async () => {
@@ -102,10 +217,14 @@ describe('gibDurumTara', () => {
 describe('taramaNotu', () => {
   it('özet: sorulan, reddedilen (yeni evraklar), kalan, hata, kod dağılımı', () => {
     const not = taramaNotu({ aday: 9, soruldu: 5, red: 2, yeniRed: 1, redKalkti: 0, kalan: 3, kesildi: false, hata: 1, ilkHata: '12: HTTP 500', kodlar: { '2002': 2, '1002': 3 },
-      atlanan: { 'tur-bilinmiyor': 4, 'satis-degil': 300 }, yeniRedEvraklar: ['389'] });
+      atlanan: { 'tur-bilinmiyor': 4, 'satis-degil': 300 }, yeniRedEvraklar: ['389'], oburTip: 0 });
     expect(not).toBe('5 belge soruldu · 2 reddedilmiş (1 yeni: 389) · 3 belge süre dolduğu için sorulamadı — yeniden çalıştırın · ⚠ 1 sorgu başarısız (ilki: 12: HTTP 500) · 4 türü bilinmeyen satış faturası sorulmadı · kodlar: 1002×3, 2002×2');
   });
   it('hiç aday yoksa da anlamlı', () => {
-    expect(taramaNotu({ aday: 0, soruldu: 0, red: 0, yeniRed: 0, redKalkti: 0, kalan: 0, kesildi: false, hata: 0, ilkHata: null, kodlar: {}, atlanan: { kesin: 12 }, yeniRedEvraklar: [] })).toBe('0 belge soruldu');
+    expect(taramaNotu({ aday: 0, soruldu: 0, red: 0, yeniRed: 0, redKalkti: 0, kalan: 0, kesildi: false, hata: 0, ilkHata: null, kodlar: {}, atlanan: { kesin: 12 }, yeniRedEvraklar: [], oburTip: 0 })).toBe('0 belge soruldu');
+  });
+  it('öbür türle bulunan belge sayısı notta yazılır', () => {
+    expect(taramaNotu({ aday: 3, soruldu: 3, red: 0, yeniRed: 0, redKalkti: 0, kalan: 0, kesildi: false, hata: 0, ilkHata: null, kodlar: { '1002': 3 }, atlanan: {}, yeniRedEvraklar: [], oburTip: 2 }))
+      .toBe("3 belge soruldu · 2 belge Mikro'daki türüyle değil öbür türle (e-Fatura / e-Arşiv) bulundu · kodlar: 1002×3");
   });
 });

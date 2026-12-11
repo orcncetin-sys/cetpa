@@ -96,6 +96,16 @@ describe('mikroFaturaSatirlari — filtre kuralları (AccountingModule 1729-1776
     expect(idler(mikroFaturaSatirlari(MIKRO, secim({ ebelgeTuru: 'e-arsiv' })))).toEqual(['m2']);
     expect(mikroFaturaSatirlari(MIKRO, secim({ ebelgeTuru: 'ihracat' }))).toEqual([]);
   });
+  it('EK7 — tür GEÇERLİ türden okunur: GİB\'in yanıt verdiği tip (`gibBelgeTipi`) Mikro işaretinin ÖNÜNE geçer (süzgeç e-Belge Merkezi ile aynı)', () => {
+    // Evrak 474 deseni: Mikro e-Arşiv (1) işaretlemiş, GİB e-Fatura (0) demiş; ikinci belge Mikro'da bilinmiyor, GİB e-Arşiv diyor.
+    const girdi = [
+      { ...MIKRO[0], id: 'g1', ebelgeTuru: 1, gibBelgeTipi: 0 },
+      { ...MIKRO[0], id: 'g2', ebelgeTuru: -1, gibBelgeTipi: 1 },
+      { ...MIKRO[0], id: 'g3', ebelgeTuru: 1 },
+    ];
+    expect(idler(mikroFaturaSatirlari(girdi, secim({ ebelgeTuru: 'e-arsiv' })))).toEqual(['g2', 'g3']);
+    expect(idler(mikroFaturaSatirlari(girdi, secim({ ebelgeTuru: 'e-fatura' })))).toEqual(['g1']);
+  });
   it('müşteri adı: cari haritasında varsa ad, yoksa cari kod, o da yoksa "—"', () => {
     const rows = mikroFaturaSatirlari(MIKRO, secim());
     const ad = (id: string) => rows.find(r => r.id === id)?.musteri;

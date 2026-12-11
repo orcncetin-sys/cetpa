@@ -20,6 +20,10 @@ import { db } from '../firebase';
 import { collection, onSnapshot } from '../lib/dbClient';
 import { zamanMs } from '../utils/zaman';
 
+/** Saatlik kart senkronunun syncLog işlem adı. Sunucudaki sabitle AYNI olmalı (src/server/acilisTani.ts SAATLIK_ISLEM_ADI); sunucu
+ *  modülü istemciye içe aktarılmaz. Eşitliği SonSenkronRozeti.test.tsx sınar. */
+export const SAATLIK_ISLEM_ADI = 'saatlik-kart-senkronu';
+
 interface Props {
   currentLanguage: string;
   /** Tıklanınca ERP Hub'a git (opsiyonel). */
@@ -48,6 +52,9 @@ export default function SonSenkronRozeti({ currentLanguage, onNavigate }: Props)
         const x = d.data() as Record<string, unknown>;
         const ms = zamanMs(x.timestamp);
         if (ms === null) continue;
+        // Saatlik kart senkronu 08.12.2026'dan beri her saat bir satır yazar. Rozet onu sayarsa hep «taze» görünür ve gece
+        // işlerinin (bakiye, stok miktarı, faturalar) günlerce düşmesini gizler; rozetin var oluş nedeni tam o bayatlığı göstermek.
+        if (x.operation === SAATLIK_ISLEM_ADI) continue;
         if (!best || ms > best.ms) {
           best = { ms, islem: String(x.operation ?? '—'), basarili: x.success !== false };
         }

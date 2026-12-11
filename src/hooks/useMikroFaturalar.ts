@@ -6,6 +6,7 @@ import { ebelgeTuruCoz } from '../utils/muhasebe/ebelgeTuru';
 import { gibReddedildi } from '../lib/gibDurum';
 import { mikroFaturaAnahtari } from '../lib/mfKaynagi';
 import { faturasizMikroFaturaMi } from '../lib/faturasizSeri';
+import { guidAnahtari } from '../lib/ettn';
 
 /** Mikro faturası — istemci tarafı normalize edilmiş şekil.
  *  KAYNAK: `mikroFaturalar` koleksiyonu (server: /api/mikro/import/fatura-listesi).
@@ -47,6 +48,16 @@ export interface MikroFatura {
   ebelgeTuru: number;
   /** cha_subeno — şube bazlı P&L eşleşmesi için. **NaN = BİLİNMİYOR** (0 = merkez, meşru değer). */
   subeNo: number;
+  /** GİB / alıcı durum taramasının belgeye yazdığı BELGE kodu (`gibDurum.belgeKodu`; ör. 1300, 2001) ve açıklaması. `undefined` =
+   *  tarama bu faturaya durum yazmadı (ya da yazılan durum başka bir ETTN'ye ait). Kodun varlığı «GİB bu belgeyi tanıyor» demektir;
+   *  UUID + e-belge türü tek başına gönderim kanıtı DEĞİLDİR (e-Belge Merkezi giden listesi bunu okur). */
+  gibBelgeKodu?: string;
+  gibBelgeAciklama?: string;
+  /** GİB'in bu belge için YANIT VERDİĞİ tip (0 e-Fatura, 1 e-Arşiv; `gibDurum.eBelgeTipi`). Yalnız `gibBelgeKodu` varken dolar.
+   *  Mikro'nun işlem türünden çıkan `ebelgeTuru` ile ÇELİŞEBİLİR (ölçüm 08.12.2026: evrak 474). `ebelgeTuru` alanı DEĞİŞMEDİ; ekranlar
+   *  türü ikisinden TEK yardımcıyla okur (`utils/muhasebe/ebelgeTuru.gecerliEbelgeTuru`: önce bu alan, yoksa `ebelgeTuru`): Muhasebe →
+   *  Faturalar süzgeci / tür çipi ve e-Belge Merkezi giden listesi aynı belgeye aynı türü der (EK7). */
+  gibBelgeTipi?: 0 | 1;
 }
 
 /** fatura-listesi importunun yazdığı matrah kaynağı ('baslik' | 'satir'; null = ikisi de okunamadı). */
@@ -69,6 +80,21 @@ export const belgeNoOku = (x: Record<string, unknown>): string | undefined => St
  *  "₺0 biliniyor" olarak 8+ tüketiciye yayılıyordu (Ba/Bs ₺5.000 eşiği, KDV Analizi,
  *  Şube P&L, FinancePanel ciro). Artık bilinmeyen NaN'dır: `toplaBilinen` toplama
  *  katmaz ve SAYAR, `paraYaz` '—' basar. Meşru ₺0 faturası 0 kalır. */
+/** `gibDurum` nesnesinden belge kodu / açıklaması. Kod boşsa ya da durum BAŞKA bir ETTN için yazılmışsa (belge yeniden numaralanmış)
+ *  hiçbir alan dönmez: eski belgenin durumu yeni belgeye yapıştırılmaz. */
+function gibBelgeDurumu(x: Record<string, unknown>): { gibBelgeKodu?: string; gibBelgeAciklama?: string; gibBelgeTipi?: 0 | 1 } {
+  const g = x.gibDurum;
+  if (!g || typeof g !== 'object') return {};
+  const o = g as Record<string, unknown>;
+  const kod = typeof o.belgeKodu === 'string' ? o.belgeKodu.trim() : '';
+  if (!kod) return {};
+  const durumEttn = typeof o.ettn === 'string' ? guidAnahtari(o.ettn) : '';
+  if (durumEttn && durumEttn !== guidAnahtari(x.cha_uuid ?? x.cha_ettn ?? x.uuid)) return {};
+  const aciklama = typeof o.belgeAciklama === 'string' ? o.belgeAciklama.trim() : '';
+  const tip = o.eBelgeTipi === 0 || o.eBelgeTipi === 1 ? o.eBelgeTipi : undefined;
+  return { gibBelgeKodu: kod, ...(aciklama ? { gibBelgeAciklama: aciklama } : {}), ...(tip !== undefined ? { gibBelgeTipi: tip } : {}) };
+}
+
 export function mapMikroFatura(id: string, x: Record<string, unknown>): MikroFatura {
   const seri = String(x.cha_evrakno_seri ?? '').trim();
   const sira = x.cha_evrakno_sira;
@@ -121,6 +147,7 @@ export function mapMikroFatura(id: string, x: Record<string, unknown>): MikroFat
     // şubeye eklenmez (SubeModule'ün "yanlış şubeye yazmaktansa görünür boşluk" kararı).
     // Mikro'nun MEŞRU 0'ı (merkez) aynen 0 kalır.
     subeNo:   paraOku(x.cha_subeno),
+    ...gibBelgeDurumu(x),
   };
 }
 

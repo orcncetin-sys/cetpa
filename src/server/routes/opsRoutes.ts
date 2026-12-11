@@ -25,7 +25,7 @@ import { opsJetonuGecerli } from '../opsJeton.js';
 import { auditSirSayimi, ayarOzeti } from '../sirTani.js';
 import { kullaniciSayimi } from '../kullaniciSayimi.js';
 import { kartFiyatDurumu, stokFiyatOzeti } from '../stokFiyatTani.js';
-import { geceOzeti, koleksiyonOlculeri, senkronSatiri } from '../acilisTani.js';
+import { geceOzeti, koleksiyonOlculeri, senkronSatiri, SAATLIK_ISLEM_ADI } from '../acilisTani.js';
 import { broadcastDocChange } from '../pgShim.js';
 import { smtpYapilandirmasi } from '../smtpPosta.js';
 import { magazaBildirimSayimi, MAGAZA_BILDIRIM_SAYIM_PENCERESI_GUN } from '../kanal/magazaBildirimSayim.js';
@@ -271,7 +271,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
         `SELECT data, updated_at FROM docs WHERE coll = 'syncLog' AND updated_at > now() - interval '5 days' ORDER BY updated_at DESC LIMIT ${SENKRON_LISTE_SINIRI + 1}`);
       // Gün özeti listenin sınırından BAĞIMSIZ: yalnız zamanlanmış (sistem) satırları, İstanbul gün BAŞINA hizalı 7 günlük pencere.
       const sistem = await pool.query(
-        "SELECT data, updated_at FROM docs WHERE coll = 'syncLog' AND data->>'userId' = 'system' "
+        "SELECT data, updated_at FROM docs WHERE coll = 'syncLog' AND data->>'userId' = 'system' AND data->>'operation' IS DISTINCT FROM '" + SAATLIK_ISLEM_ADI + "' "
         + "AND updated_at >= (date_trunc('day', now() AT TIME ZONE 'Europe/Istanbul') - interval '6 days') AT TIME ZONE 'Europe/Istanbul' "
         + `ORDER BY updated_at DESC LIMIT ${SENKRON_OZET_SINIRI + 1}`);
       // Ayna tabloları: adlar katalogdan (tahmin yok); `guncelleme` kolonu olmayan tablo (eşleşme tablosu) yalnız sayılır.

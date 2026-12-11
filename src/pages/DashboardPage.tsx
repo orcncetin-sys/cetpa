@@ -138,7 +138,6 @@ interface Props {
   dateRange: { startDate: string; endDate: string };
   setDateRange: React.Dispatch<React.SetStateAction<{ startDate: string; endDate: string }>>;
   dashClock: Date;
-  gibConnected: boolean;
   dashVergiDeadlines: VergiDeadline[];
   recentlyViewed: RecentItem[];
   setRecentlyViewed: React.Dispatch<React.SetStateAction<RecentItem[]>>;
@@ -172,7 +171,7 @@ export default function DashboardPage(props: Props) {
     currentLanguage, currentT, dashT, activeTab, darkMode, kpiCurrency, setKpiCurrency,
     orders, leads, inventory, shipments, filteredOrders, filteredLeads, exchangeRates,
     user, toast, fmtKpi, setActiveTab, canAccess,
-    summaryData, monthlyTarget, dateRange, setDateRange, dashClock, gibConnected, dashVergiDeadlines,
+    summaryData, monthlyTarget, dateRange, setDateRange, dashClock, dashVergiDeadlines,
     recentlyViewed, setRecentlyViewed, quickNote, handleQuickNoteChange,
     shipmentsExpanded, setShipmentsExpanded,
     isEditingTarget, setIsEditingTarget, targetDraft, setTargetDraft, saveMonthlyTarget,
@@ -347,11 +346,20 @@ export default function DashboardPage(props: Props) {
 
               {/* KPI Cards */}
               {(() => {
+                // Sipariş ve ciro kartı AYNI kapıyı okur (08.12.2026): sunucu özetinin 30 günlük rozeti yalnız varsayılan aralıkta
+                // kartın rakamıyla aynı dönemi anlatır. Ciro kartı kapalıydı, sipariş rozeti aralık değişse de kalıyordu.
+                const bugun = new Date();
+                const otuzGunOnce = new Date(); otuzGunOnce.setDate(bugun.getDate() - 30);
+                // gunAnahtari (utils/zaman) YEREL YYYY-MM-DD üretir — toISOString UTC
+                // döndüğü için TR'de 00:00-03:00 arası bir gün kayardı. App.tsx'teki
+                // varsayılan aralık da date-fns format ile yerel gün yazıyor.
+                const araligVarsayilan = dateRange.startDate === gunAnahtari(otuzGunOnce)
+                  && dateRange.endDate === gunAnahtari(bugun);
                 return (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
                   // Değer ve artış rozeti AYNI küme (iptal hariç — /api/reports/summary de öyle, 2026-09-25).
-                  { label: dashT.total_orders, value: iptalsizSiparisler.length, ready: ordersCountReady, icon: Package, color: 'text-blue-500', bg: 'bg-blue-50', sub: `${filteredOrders.filter(o => o.status === 'Pending').length} ${dashT.pending}`, tab: 'orders', delta: summaryData?.orders?.delta, prev: summaryData?.orders?.prevCount },
+                  { label: dashT.total_orders, value: iptalsizSiparisler.length, ready: ordersCountReady, icon: Package, color: 'text-blue-500', bg: 'bg-blue-50', sub: `${filteredOrders.filter(o => o.status === 'Pending').length} ${dashT.pending}`, tab: 'orders', delta: araligVarsayilan ? summaryData?.orders?.delta : null, prev: summaryData?.orders?.prevCount },
                   { label: dashT.active_leads, value: filteredLeads.filter(l => !['Closed Won','Closed Lost'].includes(l.status)).length, ready: leadsCountReady, icon: Users, color: 'text-brand', bg: 'bg-brand/10', sub: `${filteredLeads.length} ${dashT.total}`, tab: 'crm', delta: null },
                   // Düşük stok sayısı TEK KAPIDAN (`dusukStok`): ham `i.stockLevel <= i.lowStockThreshold`
                   // karşılaştırması alanlardan biri bilinmiyorken `undefined <= 5` → false veriyordu,
@@ -394,13 +402,7 @@ export default function DashboardPage(props: Props) {
                   // etiket değişmiyordu (2026-09-03 SS'li bildirim). Etiket artık
                   // gerçek aralığı söyler, 30-günlük delta yalnız varsayılan
                   // aralıkta gösterilir — başka aralıkta yanıltıcı olur.
-                  const bugun = new Date();
-                  const otuzGunOnce = new Date(); otuzGunOnce.setDate(bugun.getDate() - 30);
-                  // gunAnahtari (utils/zaman) YEREL YYYY-MM-DD üretir — toISOString UTC
-                  // döndüğü için TR'de 00:00-03:00 arası bir gün kayardı. App.tsx'teki
-                  // varsayılan aralık da date-fns format ile yerel gün yazıyor.
-                  const araligVarsayilan = dateRange.startDate === gunAnahtari(otuzGunOnce)
-                    && dateRange.endDate === gunAnahtari(bugun);
+                  // (`araligVarsayilan` dış kapanımda: sipariş kartı da aynı kapıyı okur.)
                   // Boş/eksik tarih (kullanıcı date input'u temizleyebilir) '' döner →
                   // eskiden 'undefined.undefined.' basıyordu (2026-09-03 code-review).
                   const trTarih = (iso: string): string => {
@@ -1364,7 +1366,7 @@ export default function DashboardPage(props: Props) {
                 return (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {/* E-Belge status — sekmeye erişemeyen rolde çizilmez (H2: Satış / Lojistik); koşul bileşende, `canAccess` zorunlu */}
-                    <EBelgeDurumKarti canAccess={canAccess} setActiveTab={setActiveTab} gibConnected={gibConnected} currentLanguage={currentLanguage} />
+                    <EBelgeDurumKarti canAccess={canAccess} setActiveTab={setActiveTab} currentLanguage={currentLanguage} />
 
                     {/* Kasa balance */}
                     <button onClick={() => setActiveTab('muhasebe')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">

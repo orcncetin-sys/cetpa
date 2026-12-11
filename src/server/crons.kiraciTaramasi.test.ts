@@ -23,7 +23,7 @@ import type { SqlCalistirici } from './bakimKilidi.js';
 const yakalanan = vi.hoisted(() => ({ isler: new Map<string, () => Promise<unknown>>() }));
 // Saatlik işin Mikro çağrısı ve arka plan işi kapısı (AH1 ters yön) ölçülür.
 const sahte = vi.hoisted(() => ({
-  mikroPost: vi.fn(async () => ({ ok: false, data: '' })),
+  mikroPost: vi.fn(async () => ({ ok: true, data: {} })),
   arkaPlanIsiKosan: vi.fn((): string | null => null),
 }));
 
@@ -33,13 +33,16 @@ vi.mock('./zamanla.js', () => ({
 }));
 vi.mock('./mikroClient.js', () => ({
   getMikroCreds: async () => ({ firmaKodu: 'SINAMA' }),
-  mikroPost: sahte.mikroPost,                                    // liste gelmez → sayfalama hemen biter
+  // Liste BOŞ gelir → sayfalama hemen ve TAM biter. Eski sahte `ok:false` dönüyordu; saatlik iş 08.12.2026'dan beri yarım / hatalı
+  // listeyi adım hatası sayar (crons.saatlikGunluk.test.ts), kiracı ölçüsüne (`tenantSnap`) hiç varmazdı.
+  mikroPost: sahte.mikroPost,
   mikroData: () => ({}),
   mikroBugun: () => '2026-10-11',
   mikroStokMiktari: async () => null,
   mikroSatisFiyatlari: async () => new Map(),
   mikroVergiOranlari: async () => new Map(),
   vergiOraniCoz: () => null,
+  listeZamanAsimiMs: () => 120_000,
   MIKRO_JUMP_SURUM: 17,
 }));
 vi.mock('./mikroMirror.js', () => ({ mirrorMikroStoklar: async () => undefined, mirrorMikroCariler: async () => undefined }));
@@ -53,6 +56,8 @@ const PERSONEL: Belge = { id: 'personel-uid', veri: { role: 'Sales', companyId: 
 const YABANCI: Belge = { id: 'yabanci-uid', veri: { name: 'Yabancı', email: 'yabanci@example.test' } };       // rol / kiracı alanı yok
 const COP: Belge = { id: 'cop-uid', veri: { role: 1, companyId: 'UYDURMA' } };                                 // rol alanında geçersiz değer
 
+// `tenantSnap` her çağrıda bununla düşer. Saatlik işte stok ve cari adımları AYRI try içindedir (08.12.2026): stok adımı burada
+// düşünce cari adımı YİNE koşar ve aynı kiracıyla `leads`'i okur → ölçü iki çağrıdır (`inventory:<kiracı>`, `leads:<kiracı>`).
 const DUR = new Error('sınama: kiracı çözüldü, iş burada durdurulur');
 /** İşleri verilen `users` içeriğiyle kurar; `tenantSnap`'in çağrıldığı kiracıları ve `users` okuma sayısını döner. */
 function kur(belgeler: Belge[], pool: SqlCalistirici | null = null): { kiracilar: string[]; okuma: () => number } {
@@ -74,6 +79,7 @@ function kur(belgeler: Belge[], pool: SqlCalistirici | null = null): { kiracilar
     tenantSnap: async (coll, cid) => { kiracilar.push(`${coll}:${cid}`); throw DUR; },
     serverTenantId: async () => '',
     pgServerTimestamp: () => ({ __op: 'serverTimestamp' }),
+    writeSyncLog: async () => undefined,
   });
   return { kiracilar, okuma: () => okuma };
 }
@@ -109,7 +115,7 @@ describe('Mikro zamanlanmış işleri: hedef kiracı `users` taramasından (orta
   it.each([SAATLIK])('%s — sahip + personel + rolsüz yabancı + geçersiz rollü belge → SAHİBİN kiracısıyla sürer', async ifade => {
     const d = kur([YABANCI, SAHIP, COP, PERSONEL]);
     await kostur(ifade);
-    expect(d.kiracilar).toEqual(['inventory:sahip-uid']);
+    expect(d.kiracilar).toEqual(['inventory:sahip-uid', 'leads:sahip-uid']);
     expect(d.okuma()).toBe(1);
   });
 
@@ -131,7 +137,7 @@ describe('Mikro zamanlanmış işleri: hedef kiracı `users` taramasından (orta
     vi.stubEnv('MIKRO_CRON_COMPANY_ID', 'ortam-kiracisi');
     const d = kur([SAHIP, { id: 'ikinci-sahip', veri: { role: 'Admin' } }, YABANCI]);
     await kostur(ifade);
-    expect(d.kiracilar).toEqual(['inventory:ortam-kiracisi']);
+    expect(d.kiracilar).toEqual(['inventory:ortam-kiracisi', 'leads:ortam-kiracisi']);
     expect(d.okuma()).toBe(0);
   });
 });
@@ -149,7 +155,7 @@ describe('saatlik senkron: koşan arka plan işi varken o saat ATLANIR', () => {
     const d2 = kur([SAHIP]);
     await kostur(SAATLIK);
     expect(sahte.mikroPost).toHaveBeenCalled();
-    expect(d2.kiracilar).toEqual(['inventory:sahip-uid']);
+    expect(d2.kiracilar).toEqual(['inventory:sahip-uid', 'leads:sahip-uid']);
   });
 
   // İnceleme MBA1 #2 (2026-11-05): baştaki kapı ile yazıcı kaydı arasında gece stok işi başlarsa, kayıttan SONRAKİ ikinci bakış
@@ -181,7 +187,7 @@ describe('saatlik senkron: koşan arka plan işi varken o saat ATLANIR', () => {
       expect([d.kiracilar, d.okuma()]).toEqual([[], 0]);
     } else {
       expect(sahte.mikroPost).toHaveBeenCalled();
-      expect(d.kiracilar).toEqual(['inventory:sahip-uid']);
+      expect(d.kiracilar).toEqual(['inventory:sahip-uid', 'leads:sahip-uid']);
     }
     const kayit = sorgular.findIndex(q => /^INSERT/.test(q.sql) && q.params[1] === 'yazici:mikro-cron');
     const bakis = sorgular.findIndex(q => /id LIKE/.test(q.sql));

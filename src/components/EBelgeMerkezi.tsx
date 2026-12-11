@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { confirmDelete } from '../lib/confirm';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -12,11 +12,17 @@ import CustomerCombobox from './CustomerCombobox';
 import type { Lead } from '../types';
 import { eBelgeIndir } from '../services/ebelgeIndir';
 import { paraYaz } from '../utils/currency';
-import { zamanDate, bugunAnahtari } from '../utils/zaman';
+import { bugunAnahtari } from '../utils/zaman';
 import {
-  collection, addDoc, updateDoc, deleteDoc, doc, setDoc,
+  collection, addDoc, deleteDoc, doc,
   onSnapshot, query, serverTimestamp
 } from '../lib/dbClient';
+import { useEBelgeOzeti } from '../hooks/useEBelgeOzeti';
+import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
+import { basarisizCekimler, gibSorguDurumu, kisaZaman } from '../utils/ebelge/ebelgeOzeti';
+import { gidenEBelgeler } from '../utils/ebelge/gidenBelgeler';
+import { guidAnahtari } from '../lib/ettn';
+import { eslesir } from '../utils/arama';
 import { useDataStore } from '../store/dataStore';
 import { useAppStore } from '../store/appStore';
 import { getMikroStatus } from '../services/mikroService';
@@ -50,6 +56,10 @@ interface EBelge {
   gibDurumu?: string;
   /** Mikro'da belge türü kolonu bulunamadığında true — tür tahmini güvenilmez. */
   turBelirsiz?: boolean;
+  /** Türetilmiş giden satırda Mikro fatura kimliği (PDF `Fatura_Guid`). */
+  faturaGuid?: string;
+  /** true: satır `eBelgeler` belgesi DEĞİL, Mikro fatura aynasından türetildi (utils/ebelge/gidenBelgeler) — silinemez. */
+  turetilmis?: boolean;
 }
 
 interface EBelgeMerkeziProps {
@@ -75,7 +85,6 @@ const cn = (...classes: unknown[]) => classes.filter(Boolean).join(' ');
 // tablodan sorulur — sekme tablosu ayrışırsa düğme sessizce ölmesin (tıklanır, 403 döner).
 const CEKIM_UCU = {
   gelen: 'POST /api/mikro/ebelge/gelen',
-  giden: 'POST /api/mikro/ebelge/giden',
   eirsaliye: 'POST /api/mikro/ebelge/eirsaliye',
 } as const satisfies Record<string, MikroKapiliUc>;
 /** Ortak tablo anahtarının yol parçası (`'POST /api/…'` → `'/api/…'`). */
@@ -242,8 +251,8 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
   const cek = async (etiket: string, uc: MikroKapiliUc, body: Record<string, unknown>) => {
     setCekiliyor(etiket);
     try {
-      // authFetch ŞART — /api/mikro/ebelge/{gelen,giden,eirsaliye} requireAuth
-      // arkasında. Düz fetch olduğu için bu ekranın ÜÇ ÇEKME DÜĞMESİ de
+      // authFetch ŞART — /api/mikro/ebelge/{gelen,eirsaliye} requireAuth
+      // arkasında. Düz fetch olduğu için bu ekranın çekme düğmeleri (o gün üç taneydi)
       // canlıda hiç çalışmamıştı (401). Yakalanamamasının sebebi: yol burada
       // değişken, o yüzden "fetch('/api/..." taramasına takılmıyordu. (Yol artık
       // ortak tablo anahtarından çıkar — `ucYolu(uc)`; düğmenin koşulu da aynı anahtar.)
@@ -263,6 +272,7 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
       showToast(`${etiket} çekilemedi — sunucuya ulaşılamadı.`, 'error');
     } finally {
       setCekiliyor(null);
+      ozetYenile();   // çekim durum bloğunu yazdı (başarılı da başarısız da): başlıktaki uyarı satırı güncel kalsın
     }
   };
 
@@ -271,10 +281,10 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
    *  İndirme mantığı ortak serviste (MikroFaturaDetay de aynısını kullanır); servis rol kapısını isteği atmadan önce
    *  KENDİSİ de sorar. PDF isteği yön TAŞIMAZ (H1: kapı yöne bağlı değil). */
   const indirPdf = async (belge: EBelge) => {
-    const hata = await eBelgeIndir({
-      tur: 'pdf', uuid: belge.uuid, faturaGuid: belge.id,
-      dosyaAdi: belge.belgeNo || belge.id,
-    }, true);
+    // Türetilmiş GİDEN satır: PDF `Fatura_Guid` ile istenir, uuid GEÇİRİLMEZ (sunucu uuid'yi GELEN belge yöntemine çevirir).
+    const hata = await eBelgeIndir(belge.turetilmis
+      ? { tur: 'pdf', faturaGuid: belge.faturaGuid, dosyaAdi: belge.belgeNo || belge.id }
+      : { tur: 'pdf', uuid: belge.uuid, faturaGuid: belge.id, dosyaAdi: belge.belgeNo || belge.id }, true);
     if (hata) showToast(hata, 'error');
   };
 
@@ -288,32 +298,12 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
     if (hata) showToast(hata, 'error');
   };
 
-  // GIB connection — live from Firestore settings/gib
-  const [gibConnected, setGibConnected] = useState(false);
-  const [gibLastCheck, setGibLastCheck] = useState<Date | null>(null);
-
-  useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'settings', 'gib'), snap => {
-      if (snap.exists()) {
-        // exists() shim'de tip daraltmasi yapmiyor -> data() yine undefined
-        // olabilir; alt satirlardaki yedekler zaten "yok" halini karsiliyor.
-        const d = snap.data();
-        setGibConnected(d?.connected ?? false);
-        setGibLastCheck(zamanDate(d?.lastCheck));
-      } else {
-        setGibConnected(false);
-        setGibLastCheck(null);
-      }
-    });
-    return unsub;
-  }, []);
-
-  const toggleGib = async () => {
-    await setDoc(doc(db, 'settings', 'gib'), {
-      connected: !gibConnected,
-      lastCheck: serverTimestamp(),
-    }, { merge: true });
-  };
+  // GİB durumu (şartname «e-belge gece» EG10, 08.12.2026): eskiden `settings/gib.connected` alanıydı ve bu rozete TIKLANARAK elle
+  // değiştiriliyordu (gerçek bağlantıyla ilgisi yoktu; `settings` Muhasebe'ye kapalı olduğu için o rol hiç okuyamıyordu). Artık
+  // sunucunun yazdığı son GİB durum sorgusu sonucudur; rozet tıklanamaz. Kural tek yerde: utils/ebelge/ebelgeOzeti.gibSorguDurumu.
+  const [ozetDurumu, ozetYenile] = useEBelgeOzeti();
+  const gib = ozetDurumu.tur === 'geldi' ? gibSorguDurumu(ozetDurumu.ozet.durumSorgu, Date.now()) : null;
+  const cekimUyarilari = ozetDurumu.tur === 'geldi' ? basarisizCekimler(ozetDurumu.ozet) : [];
 
   // Mikro connection rozeti — eskiden settings/mikro.enabled (manuel bir
   // yapılandırma anahtarı) okuyordu, GERÇEK bağlantı durumunu yansıtmıyordu:
@@ -390,17 +380,6 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
     }
   };
 
-  const handleResend = async (belge: EBelge) => {
-    // GIB bağlı değilken "Gönderildi" yapma (sahte başarı engeli).
-    if (!gibConnected) { showToast('GIB bağlantısı yok — önce bağlanın.', 'error'); return; }
-    try {
-      await updateDoc(doc(db, 'eBelgeler', belge.id), { durum: 'Gönderildi' });
-      showToast(`${belge.belgeNo} yeniden gönderildi.`);
-    } catch {
-      showToast('İşlem başarısız.', 'error');
-    }
-  };
-
   const handleDelete = async (id: string) => {
     // Gönderilmiş e-Belge yasal olarak silinemez (iptal edilmeli) — koruma.
     const belge = belgeler.find(b => b.id === id);
@@ -416,22 +395,42 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
     }
   };
 
-  const filtered = belgeler.filter(b => {
+  // GİDEN e-Fatura / e-Arşiv: Mikro fatura aynasından TÜRETİLİR (EG11; kopya yazılmaz, kural utils/ebelge/gidenBelgeler). Liste,
+  // özet kartları ve «N kayıt» AYNI birleşik listeden; belge numarası üretimi ve silme yalnız `eBelgeler` belgelerini (`belgeler`) okur.
+  const mikroFaturalar = useMikroFaturalar(isAuthenticated);
+  // Cari adları KİRACI GENELİ `leads` dinleyicisinden (EK4; kalıp TahsilatModule): App'in `leads` niteliği Yönetici / Müdür dışındaki
+  // rollerde `assignedTo == kullanıcı` süzgeçlidir; sekmenin asıl kullanıcısı Muhasebe'de boş gelir ve «Alıcı» sütunu ad yerine cari
+  // kodu basardı. Yeni yetki açmaz (`leads` okuma kuralı Muhasebe'yi içerir). `leads` niteliği yalnız yeni belge formundaki seçici için.
+  const [cariLeads, setCariLeads] = useState<Array<Record<string, unknown>>>([]);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsub = onSnapshot(
+      collection(db, 'leads'),
+      (snap: { docs: Array<{ data: () => Record<string, unknown> }> }) => setCariLeads(snap.docs.map(d => d.data())),
+      () => setCariLeads([]),
+    );
+    return () => unsub();
+  }, [isAuthenticated]);
+  const cariAdMap = useCariAdMap(cariLeads);
+  const giden = useMemo(
+    () => gidenEBelgeler(mikroFaturalar, cariAdMap, new Set(belgeler.map(b => guidAnahtari(b.uuid)).filter(Boolean))),
+    [mikroFaturalar, cariAdMap, belgeler],
+  );
+  const tumBelgeler: EBelge[] = useMemo(() => [...belgeler, ...giden.belgeler], [belgeler, giden]);
+
+  const filtered = tumBelgeler.filter(b => {
     const matchesTab = b.tur === activeTab;
     const matchesYon = yonFiltre === 'hepsi' || b.yon === yonFiltre;
-    const matchesSearch =
-      !search ||
-      b.belgeNo.toLowerCase().includes(search.toLowerCase()) ||
-      b.alici.toLowerCase().includes(search.toLowerCase()) ||
-      b.vergiNo.includes(search);
+    // Türkçe-duyarlı ortak yardımcı (EK6): `toLowerCase()` «KİLİT»teki İ'yi «i + birleşik nokta» (U+0307) yapar, büyük harfli Mikro / CRM adında «kilit» bulunmazdı.
+    const matchesSearch = eslesir(search, b.belgeNo, b.alici, b.vergiNo);
     return matchesTab && matchesYon && matchesSearch;
   });
 
   // KPI counts — all docs (not just active tab)
-  const toplam = belgeler.length;
-  const gonderilen = belgeler.filter(b => b.durum === 'Gönderildi').length;
-  const hata = belgeler.filter(b => b.durum === 'Hata').length;
-  const bekleyen = belgeler.filter(b => b.durum === 'Bekliyor').length;
+  const toplam = tumBelgeler.length;
+  const gonderilen = tumBelgeler.filter(b => b.durum === 'Gönderildi').length;
+  const hata = tumBelgeler.filter(b => b.durum === 'Hata').length;
+  const bekleyen = tumBelgeler.filter(b => b.durum === 'Bekliyor').length;
 
   const fmt = (n: number) => paraYaz(n);
 
@@ -562,18 +561,31 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
         </div>
         {/* GIB status + add button */}
         <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            onClick={isAuthenticated ? toggleGib : undefined}
-            title={isAuthenticated ? (gibConnected ? 'Bağlantıyı kes' : 'GIB bağlantısını etkinleştir') : undefined}
-            className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-full transition-colors ${gibConnected ? 'bg-green-50 border-green-200 hover:bg-green-100' : 'bg-gray-50 border-gray-200 hover:bg-gray-100'} ${isAuthenticated ? 'cursor-pointer' : 'cursor-default'}`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${gibConnected ? 'bg-green-500 animate-pulse' : 'bg-red-400'}`} />
-            <Wifi size={12} className={gibConnected ? 'text-green-600' : 'text-gray-400'} />
-            <span className={`text-xs font-medium ${gibConnected ? 'text-green-700' : 'text-gray-500'}`}>
-              {gibConnected ? 'GIB Bağlı' : 'GIB Bağlı Değil'}
-            </span>
-            {gibLastCheck && <span className="text-[10px] text-gray-400 hidden sm:inline">{gibLastCheck.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>}
-          </button>
+          {/* GİB durum rozeti — TIKLANAMAZ; sunucunun son GİB durum sorgusu sonucunu gösterir (EG10). Yetkisiz rolde çizilmez;
+              yükleniyor / alınamadı «—» («bağlı değil» DENMEZ). */}
+          {ozetDurumu.tur !== 'yetkiYok' && (() => {
+            const ton = gib === null || gib.tur === 'yok' ? 'gri' : gib.tur === 'bagli' ? 'yesil' : gib.tur === 'bayat' ? 'kehribar' : 'kirmizi';
+            const metin = gib === null ? 'GİB durumu —'
+              : gib.tur === 'yok' ? 'GİB: henüz sorgulanmadı'
+              : gib.tur === 'bagli' ? 'GİB bağlı'
+              : gib.tur === 'bayat' ? `GİB: son sorgu ${gib.gun} gün önce`
+              : 'GİB: son sorgu başarısız';
+            const sinif = {
+              yesil: { kutu: 'bg-green-50 border-green-200', nokta: 'bg-green-500 animate-pulse', ikon: 'text-green-600', yazi: 'text-green-700' },
+              kehribar: { kutu: 'bg-amber-50 border-amber-200', nokta: 'bg-amber-500', ikon: 'text-amber-600', yazi: 'text-amber-700' },
+              kirmizi: { kutu: 'bg-red-50 border-red-200', nokta: 'bg-red-400', ikon: 'text-red-600', yazi: 'text-red-700' },
+              gri: { kutu: 'bg-gray-50 border-gray-200', nokta: 'bg-gray-300', ikon: 'text-gray-400', yazi: 'text-gray-500' },
+            }[ton];
+            const not = ozetDurumu.tur === 'geldi' ? ozetDurumu.ozet.durumSorgu?.not : undefined;
+            return (
+              <span data-testid="gib-rozeti" title={not || undefined} className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-full ${sinif.kutu}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${sinif.nokta}`} />
+                <Wifi size={12} className={sinif.ikon} />
+                <span className={`text-xs font-medium ${sinif.yazi}`}>{metin}</span>
+                {gib !== null && gib.tur !== 'yok' && <span className="text-[10px] text-gray-400 hidden sm:inline">{kisaZaman(gib.zaman)}</span>}
+              </span>
+            );
+          })()}
           {/* Mikro durum rozeti — salt-okunur BİLGİ amaçlı, düğmeleri KİLİTLEMEZ.
               settings/mikro.enabled sunucunun /api/mikro/ebelge/* uçlarında
               hiç kontrol edilmiyor (getMikroCreds() env değişkenlerine veya
@@ -593,9 +605,9 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
               {mikroEnabled ? 'Mikro Bağlı' : 'Mikro Bağlı Değil'}
             </span>
           </span>
-          {/* Mikro'dan çekme — gelen ve giden ayrı uçlar (V17'de giden için
-              liste metodu yok, SQL'den gelir; bkz. mikroRoutes.ts /api/mikro/ebelge/*).
-              K6: üç uç `eBelgeler`'e YAZAR → her düğme kendi ucunun kapısından geçen rolde çizilir. */}
+          {/* Mikro'dan çekme — gelen e-fatura ve e-irsaliye (aynı işlevler her gece 03:20'de de koşar). GİDEN düğmesi YOK
+              (08.12.2026): giden e-Fatura / e-Arşiv fatura aynasından türetilir, çekilecek ayrı liste yok (bkz. gidenBelgeler).
+              K6: iki uç `eBelgeler`'e YAZAR → her düğme kendi ucunun kapısından geçen rolde çizilir. */}
           {cekebilir(CEKIM_UCU.gelen) && (
             <button
               onClick={() => cek('Gelen e-Fatura', CEKIM_UCU.gelen, {})}
@@ -605,17 +617,6 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
             >
               <Inbox size={15} />
               {cekiliyor === 'Gelen e-Fatura' ? 'Çekiliyor…' : 'Gelen'}
-            </button>
-          )}
-          {cekebilir(CEKIM_UCU.giden) && (
-            <button
-              onClick={() => cek('Giden e-Belge', CEKIM_UCU.giden, {})}
-              disabled={!!cekiliyor}
-              title="Mikro'dan giden e-fatura ve e-arşiv belgelerini çek"
-              className="apple-button-secondary flex items-center gap-1.5 px-3 py-2 text-sm disabled:opacity-50"
-            >
-              <Upload size={15} />
-              {cekiliyor === 'Giden e-Belge' ? 'Çekiliyor…' : 'Giden'}
             </button>
           )}
           {cekebilir(CEKIM_UCU.eirsaliye) && (
@@ -634,6 +635,29 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
             Yeni Belge
           </button>
         </div>
+      </div>
+
+      {/* Kaynak bilgisi + son çekim uyarıları (EG10 / EG11) */}
+      <div className="space-y-1 px-1" data-testid="ebelge-bilgi">
+        <p className="text-xs text-gray-500">
+          Giden e-Fatura ve e-Arşiv Mikro fatura aynasından gelir, her gece güncellenir. İptal edilen ve alıcının reddettiği faturalar İptal &amp; İade listesindedir.
+        </p>
+        {(giden.turuOkunamayan > 0 || giden.uuidsiz > 0) && (
+          <p className="text-xs text-gray-500">
+            {[giden.turuOkunamayan > 0 ? `${giden.turuOkunamayan} giden faturanın e-belge türü okunamadı` : null,
+              giden.uuidsiz > 0 ? `${giden.uuidsiz} giden faturada GİB numarası (UUID) yok` : null].filter(Boolean).join(' · ')}
+            : bu faturalar listede yok.
+          </p>
+        )}
+        {cekimUyarilari.map(u => (
+          <p key={u.ad} className="text-xs text-red-600 flex items-start gap-1">
+            <AlertTriangle size={12} className="mt-0.5 flex-shrink-0" />
+            <span>
+              {{ gelen: 'Gelen kutusu', eIrsaliyeGiden: 'e-İrsaliye (giden)', eIrsaliyeGelen: 'e-İrsaliye (gelen)' }[u.ad]} son çekimi başarısız
+              {Number.isFinite(Date.parse(u.zaman)) ? ` (${kisaZaman(new Date(u.zaman))})` : ''}{u.not ? `: ${u.not}` : ''}
+            </span>
+          </p>
+        ))}
       </div>
 
       {/* Table card */}
@@ -695,9 +719,10 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
                     icon: null,
                   };
                   const mikroKaynakli = belge.kaynak === 'mikro';
-                  // Mikro kaynaklı belge bizim tarafımızdan "yeniden gönderilemez" —
-                  // GİB'e giden gerçek belgedir, yerel durum değiştirmek yanıltıcı olur.
-                  const canResend = !mikroKaynakli && (belge.durum === 'Hata' || belge.durum === 'Bekliyor');
+                  // «Yeniden gönder» düğmesi KALDIRILDI (EG10, 08.12.2026): uygulamada GİB'e gönderim yok; düğme yalnız yerel
+                  // `durum` alanını 'Gönderildi' yapıp «yeniden gönderildi» diyordu (sahte başarı).
+                  // PDF: türetilmiş giden satırda `Fatura_Guid` şart; ötekilerde UUID ya da belge no.
+                  const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!(belge.uuid || belge.belgeNo);
                   return (
                     <tr key={belge.id} className="hover:bg-gray-50/60 transition-colors">
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-gray-800">{belge.belgeNo}</td>
@@ -729,10 +754,12 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
                           {dur.icon}
                           {dur.label}
                         </span>
+                        {/* Türetilmiş giden satırda GİB'in kendi metni (kod ve açıklama): durumun dayanağı. */}
+                        {belge.turetilmis && belge.gibDurumu && <div className="text-[10px] text-gray-400 mt-0.5">{belge.gibDurumu}</div>}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-2">
-                          {pdfIndirebilir && mikroKaynakli && (belge.uuid || belge.belgeNo) && (
+                          {pdfIndirebilir && mikroKaynakli && pdfVar && (
                             <button
                               onClick={() => void indirPdf(belge)}
                               className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"
@@ -750,16 +777,8 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
                               <FileCode size={14} />
                             </button>
                           )}
-                          {canResend && (
-                            <button
-                              onClick={() => handleResend(belge)}
-                              className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600 transition-colors"
-                              title="Yeniden Gönder"
-                            >
-                              <RefreshCw size={14} />
-                            </button>
-                          )}
-                          {deleting === belge.id ? (
+                          {/* Türetilmiş satır `eBelgeler` belgesi değildir: silinemez. */}
+                          {belge.turetilmis ? null : deleting === belge.id ? (
                             <div className="flex items-center gap-1">
                               <button
                                 onClick={() => handleDelete(belge.id)}

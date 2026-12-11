@@ -22,9 +22,11 @@
 import { resendGonderici } from './eposta.js';
 import type { AdminDbLike, AdminDocRef, DocDaralt } from './adminDbTypes.js';
 import { zamanla, IS_SAAT_DILIMI } from './zamanla.js';
+import { zamanMs } from '../utils/zaman.js';
 import { getMikroCreds, mikroStokMiktari,
-         mikroSatisFiyatlari, mikroVergiOranlari, vergiOraniCoz } from './mikroClient.js';
+         mikroSatisFiyatlari, mikroVergiOranlari, vergiOraniCoz, listeZamanAsimiMs } from './mikroClient.js';
 import { mirrorMikroStoklar, mirrorMikroCariler } from './mikroMirror.js';
+import { SAATLIK_ISLEM_ADI } from './acilisTani.js';
 // Cari eşlemesi TEK KAYNAK (saf + testli). 2026-09-19 delta bulgusu: bu dosya
 // eşlemenin KENDİ kopyasını taşıyordu (`email: (c.cari_EMail as string) || ''`,
 // `Number(c.cari_hareket_tipi ?? 0)`) ve rotalarda kapatılan "bilinmeyen alan
@@ -57,6 +59,30 @@ export interface CronDeps {
   /** Oturumsuz baglamda hedef kiraci. */
   serverTenantId: () => Promise<string>;
   pgServerTimestamp: () => any;
+  /** server.ts `writeSyncLog` (08.12.2026): saatlik kart senkronu her koşunun sonucunu Senkron günlüğüne yazar. Aktör sistemken
+   *  denetim satırı `secenek.denetimKiracisi`'ne düşer (gece bloğunun `geceGunlugu` deseni, routes/mikroRoutes.ts). */
+  writeSyncLog: (operation: string, entityType: string, entityId: string, success: boolean, mikroRef: string | null,
+    error: string | null, duration: number | null, actor?: { uid: string; email: string }, ayrinti?: Record<string, unknown>,
+    secenek?: { denetimKiracisi?: string; denetimsiz?: boolean }) => Promise<unknown>;
+}
+
+// ── Saatlik kart senkronunun kalıcı izi (08.12.2026) ─────────────────────────
+// İş syncLog'a HİÇ yazmıyordu: 04.12.2026 15:02'den beri veri yazmadığı yalnız bekçinin ayna tazeliği kontrolünde görünüyor, nedeni
+// yalnız sunucu konsolunda duruyordu. Her koşu TEK sistem satırı bırakır. Adlar TANIMLAYICI biçiminde: acilis-tani (acilisTani.ts
+// `adAlani`) boşluklu ya da Türkçe harfli adı «(tanımsız)» diye gizler.
+const SAATLIK_ISLEM = SAATLIK_ISLEM_ADI;                // acilisTani.ts: gece sayımının dışında tutulan ad
+const SAATLIK_HEDEF = 'inventory-leads';
+/** Koşunun bir adımı (stok / cari): başarıda özet, düşüşte hata iletisi. */
+type SaatlikAdim = { ad: string; ozet: string } | { ad: string; hata: string };
+type SaatlikSatir = { ozet: string; basarili: boolean; hata: string | null };
+/** Adım sonuçlarından günlük satırı: bir adım bile düştüyse satır BAŞARISIZ; öteki adımın sonucu özette kalır. */
+function saatlikSatir(adimlar: readonly SaatlikAdim[]): SaatlikSatir {
+  const hatalar = adimlar.flatMap(a => ('hata' in a ? [`${a.ad}: ${a.hata}`] : []));
+  return {
+    ozet: adimlar.map(a => `${a.ad}: ${'hata' in a ? 'hata' : a.ozet}`).join(', '),
+    basarili: hatalar.length === 0,
+    hata: hatalar.length ? hatalar.join(' · ') : null,
+  };
 }
 
 let D: CronDeps;
@@ -111,11 +137,18 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
   };
 
   // Sayfalama ortak gövdede (mikro/listeSayfalari; şartname «Mikro bağlantı B» BH19.4: cari-kod-tani kuru koşusu AYNI okumayı yapar).
+  // 08.12.2026: (a) sayfa zaman aşımı `listeZamanAsimiMs()` (elle içe aktarmanın ayarı): genel 30 sn sınırı tek sayfada dolunca
+  // bütün koşu düşüyordu; (b) `tamam` bayrağı artık ATILMAZ: Mikro hata dönünce boş / yarım listeyle «tamamlandı» deniyordu.
   const cronPullAll = async (
     method: string, listKey: string, body: Record<string, unknown>,
-  ): Promise<Record<string, unknown>[]> => (await mikroListeTumu(method, listKey, body)).satirlar;
+  ): Promise<Record<string, unknown>[]> => {
+    const liste = await mikroListeTumu(method, listKey, body, { zamanAsimiMs: listeZamanAsimiMs() });
+    if (!liste.tamam) throw new Error(`${method}: liste tamamlanmadı (${liste.satirlar.length} satır okundu)`);
+    return liste.satirlar;
+  };
 
   zamanla('0 * * * *', async () => {
+    const t0 = Date.now();
     // ARKA PLAN İŞİ KAPISI (şartname «Mikro bağlantı A» AH1, 2026-11-05): koşan arka plan işi (gece stok miktarı adımı ya da gün
     // içinde elle başlatılan import) varken bu saat ATLANIR, sonraki saat yeniden dener. pgShim `set(merge)` / `update` kilitsiz
     // SELECT + bütün belge yazımıdır: aynı `inventory` / `leads` belgesine eşzamanlı iki yazıcıdan biri alan kaybeder. Ters yön
@@ -141,15 +174,36 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
       console.warn('[cron] gece cari bakiye adımı koşuyor · Mikro senkronu bu saat atlandı');
       return;
     }
-    const cronCreds = await getMikroCreds();
-    const db = deps().getAdminDb();
-    if (!cronCreds || !db) return;
-    console.log('Mikro cron: stok + cari tam senkron başlatıldı');
+    // KALICI İZ (08.12.2026): bu noktadan sonra koşu syncLog'a TEK sistem satırı yazar (başarı / hata). Yukarıdaki beklenen kapı
+    // atlamaları (arka plan işi, bakım kilidi, gece bakiye) konsolda kalır: sonraki saat yeniden dener, kalıcı takılmayı bekçinin
+    // ayna tazeliği kontrolü yakalar. Günlük yazılamazsa koşu düşmez, yalnız uyarı basılır (gece bloğu `geceGunlugu` deseni).
+    let companyId = '';
+    const gunluk = async (satir: SaatlikSatir): Promise<void> => {
+      try {
+        await deps().writeSyncLog(SAATLIK_ISLEM, SAATLIK_HEDEF, satir.ozet, satir.basarili, null, satir.hata, Date.now() - t0,
+          { uid: 'system', email: '' }, undefined,
+          // Başarılı koşu denetim kaydına YAZILMAZ (günde 24 satır gürültü olurdu); başarısız koşu yazılır.
+          { ...(companyId ? { denetimKiracisi: companyId } : {}), ...(satir.basarili ? { denetimsiz: true } : {}) });
+      } catch (e) { console.warn('[cron] saatlik senkron günlüğü yazılamadı:', e instanceof Error ? e.message : String(e)); }
+    };
+    const iletisi = (err: unknown): string => (err instanceof Error ? err.message : String(err));
     try {
-      const companyId = await cronCompanyId();
-      if (!companyId) { console.warn('Mikro cron: hedef tenant belirsiz, senkron atlandı.'); return; }
+      const cronCreds = await getMikroCreds();
+      const db = deps().getAdminDb();
+      if (!db) return;                                 // syncLog da aynı veritabanında: yazılacak yer yok
+      if (!cronCreds) { await gunluk({ ozet: 'atlandı', basarili: false, hata: 'Mikro kimlik bilgisi yok' }); return; }
+      console.log('Mikro cron: stok + cari tam senkron başlatıldı');
+      companyId = await cronCompanyId();
+      if (!companyId) {
+        console.warn('Mikro cron: hedef tenant belirsiz, senkron atlandı.');
+        await gunluk({ ozet: 'atlandı', basarili: false, hata: 'hedef kiracı belirsiz' });
+        return;
+      }
+      // ADIMLAR AYRI try İÇİNDE (08.12.2026): stok çekimi düşünce (zaman aşımı) cari adımı da hiç koşmuyordu. Girinti bilerek aynı.
+      const adimlar: SaatlikAdim[] = [];
 
       // ── Stok kartları: tam sayfalama + upsert ──────────────────────────────
+      try {
       const stoklar = await cronPullAll('StokListesiV2', 'StokListesi', {
         StokKod: '', TarihTipi: 2,
         IlkTarih: '2000-01-01', SonTarih: `${new Date().getFullYear() + 1}-12-31`,
@@ -269,8 +323,14 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
       if (vergiBos && stokSayac.satir >= 5) console.warn('[cron] Mikro vergi tablosu (VergiListesiV2) okunamadı — bu turda KDV oranı yazılmadı; stok şeması değil vergi listesi çağrısını kontrol edin');
       const stokArizasi = okumaArizalari(stokSayac, STOK_KRITIK).filter(a => !(vergiBos && a === 'KDV oranı'));
       if (stokArizasi.length) console.warn(`[cron] stok okuma arızası: ${stokArizasi.join(', ')} hiçbir satırda okunamadı — Mikro kolon adı/şema kontrol edin`);
+      adimlar.push({ ad: 'stok', ozet: `${stokYeni} yeni/${stokGuncel} güncel` });
+      } catch (err) {
+        console.error('Mikro cron sync hatası: stok adımı', err);
+        adimlar.push({ ad: 'stok', hata: iletisi(err) });
+      }
 
       // ── Cariler: tam sayfalama + upsert (tedarikçi tipi dahil) ─────────────
+      try {
       const cariler = await cronPullAll('CariListesiV2', 'CariListesi', { ...CARI_LISTESI_GOVDESI });
       void mirrorMikroCariler(cariler);
       const leadSnap = await deps().tenantSnap('leads', companyId);
@@ -288,6 +348,9 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
         if (nameKey && !leadByName.has(nameKey)) leadByName.set(nameKey, d.ref);
       }
       let cariYeni = 0, cariGuncel = 0;
+      // Adımın KENDİ yığını (08.12.2026): stok adımı yarıda düştüyse bekleyen stok yazımları cari adımıyla birlikte işlenmesin.
+      let batch = db.batch(); let ops = 0;
+      const flush = async () => { if (ops > 0) { await batch.commit(); batch = db.batch(); ops = 0; } };
       // Eşlemeler özete girer: bir alan TÜM satırlarda okunamıyorsa bu veri değil
       // kolon adı/şema sorunudur — elle import'ta olduğu gibi burada da yüksek sesle söylenir.
       const cariEslemeleri: CariEsleme[] = [];
@@ -329,9 +392,19 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
       if (cariOzet.okumaArizasi.length) {
         console.warn(`[cron] cari okuma arızası: ${cariOzet.okumaArizasi.join(', ')} hiçbir satırda okunamadı — kolon adı/şema kontrol edin.`);
       }
-      console.log(`Mikro cron tamamlandı — stok: ${stokYeni} yeni/${stokGuncel} güncel, cari: ${cariYeni} yeni/${cariGuncel} güncel${cariOzet.not ? ` (${cariOzet.not})` : ''}`);
+      adimlar.push({ ad: 'cari', ozet: `${cariYeni} yeni/${cariGuncel} güncel${cariOzet.not ? ` (${cariOzet.not})` : ''}` });
+      } catch (err) {
+        console.error('Mikro cron sync hatası: cari adımı', err);
+        adimlar.push({ ad: 'cari', hata: iletisi(err) });
+      }
+
+      const satir = saatlikSatir(adimlar);
+      if (satir.basarili) console.log(`Mikro cron tamamlandı — ${satir.ozet}`);
+      else console.error(`Mikro cron tamamlanmadı — ${satir.ozet} · ${satir.hata}`);
+      await gunluk(satir);
     } catch (err) {
       console.error('Mikro cron sync hatası:', err);
+      await gunluk({ ozet: 'koşu tamamlanmadı', basarili: false, hata: iletisi(err) });
     }
     });
     if ('kilit' in yaziciSonucu) console.warn(`[cron] bakım kilidi (${yaziciSonucu.kilit.aciklama}, ${yaziciSonucu.kilit.baslangic}) — Mikro senkronu bu saat atlandı`);
@@ -373,11 +446,12 @@ if (process.env.WEEKLY_REPORT_ENABLED === 'true') {
       const inventory = inventorySnap.docs.map(d => d.data() as Record<string, unknown>);
       const leads     = leadsSnap.docs.map(d => d.data() as Record<string, unknown>);
 
+      // 08.12.2026: yerel kopya yalnız metni ve `toDate()` nesnesini tanıyordu; ham okumada gelen damga nesnesi (`{ _seconds, … }`)
+      // 1970 sayılıyor, o sipariş / aday haftalık sayıya ve ciroya girmiyordu (`/api/reports/summary`'deki onarımın kardeşi). Ortak
+      // çözücü: utils/zaman.zamanMs. Okunamayan tarih yine «pencere dışı»dır (epoch 0).
       function dateOf(o: Record<string, unknown>): Date {
-        const raw = o.createdAt as { toDate?: () => Date } | string | null;
-        if (!raw) return new Date(0);
-        if (typeof raw === 'string') return new Date(raw);
-        return raw.toDate?.() ?? new Date(0);
+        const ms = zamanMs(o.createdAt);
+        return new Date(ms === null ? 0 : ms);
       }
 
       // İPTAL HARİÇ (K2; inceleme 2026-09-25): Mikro'da faturası iptal edilen MF siparişi 'Cancelled' olur — haftalık

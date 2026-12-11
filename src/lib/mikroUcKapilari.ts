@@ -44,10 +44,14 @@ export const MIKRO_UC_KAPILARI = {
   'POST /api/mikro/pull/personel': ['employees', 'write'],
   // K5 — `bom`'a yazar. Kilitlenen: Kalite.
   'POST /api/mikro/pull/uretim-receteleri': ['bom', 'write'],
-  // K6 — üç çekme ucu `eBelgeler`'e yazar. Kilitlenen: Satış, Lojistik.
+  // K6 — iki çekme ucu `eBelgeler`'e yazar. Kilitlenen: Satış, Lojistik. (Üçüncü uç `ebelge/giden` 08.12.2026'da KALKTI: yanlış
+  //      tabloyu okuyordu; giden belgeler fatura aynasından türetilir — şartname «e-belge gece» EG3 / EG11.)
   'POST /api/mikro/ebelge/gelen': ['eBelgeler', 'write'],
-  'POST /api/mikro/ebelge/giden': ['eBelgeler', 'write'],
   'POST /api/mikro/ebelge/eirsaliye': ['eBelgeler', 'write'],
+  // EG5 (08.12.2026) — e-belge durum özeti (GİB sorgusu / gelen kutusu / e-irsaliye son çekimleri); salt OKUR → okuma kapısı.
+  //      Pano E-Belge kartı ve e-Belge Merkezi rozeti (`hooks/useEBelgeOzeti`) isteği atmadan ÖNCE bu satırı sorar. Kilitlenen yok
+  //      (e-Belge sekmesini gören roller = `eBelgeler` okuma kümesi).
+  'GET /api/mikro/ebelge/ozet': ['eBelgeler', 'read'],
   // K7 / H1 / İ5 — PDF ve XML İKİ YÖNDE de tek sabit kapı: sunucu belgenin yönünü bilemez (PDF gövdesinde yön yok, XML'de
   //      istemci beyanı, `eBelgeler.yon` damgası güvenilmez). «Giden belge Satış'a açık» dalı YOKTUR.
   //      Kilitlenen: Satış, Lojistik, Satın Alma.

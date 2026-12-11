@@ -740,7 +740,7 @@ async function initDocsTable(): Promise<void> {
 initMikroMirror({ getPgPool: () => pgPool });
 // Cron'lar: eskiden bu noktada modul duzeyinde kayitliydi, oyle kaldi
 // (kayit sirasi ve zamanlama davranisi birebir korunsun diye).
-initCrons({ getAdminDb: adminDbZorunlu, tenantSnap, serverTenantId, pgServerTimestamp, getPgPool: () => pgPool });   // getPgPool: bakım kilidi (bakimKilidi.ts)
+initCrons({ getAdminDb: adminDbZorunlu, tenantSnap, serverTenantId, pgServerTimestamp, getPgPool: () => pgPool, writeSyncLog });   // getPgPool: bakım kilidi (bakimKilidi.ts); writeSyncLog: saatlik kart senkronunun günlük satırı (08.12.2026)
 
 initDocsTable().catch(e => console.warn('PostgreSQL init failed:', (e as Error).message));
 
@@ -1437,7 +1437,9 @@ async function writeSyncLog(
   // İç denetim satırının kiracısı (şartname «fatura gövde + gece MF» § 3, 2026-10-18). Sistem aktörünün (`uid:'system'`)
   // kullanıcı belgesi yok: `getUserCompanyId` uid'ye düşer, satır `companyId:'system'` olur ve kiracının Denetim Kaydı'nda
   // görünmez. Verilmezse BUGÜNKÜ davranış — bugün yalnız gece faturadan-sipariş adımı verir (uç ve öteki gece adımları değişmedi).
-  secenek?:   { denetimKiracisi?: string }
+  // `denetimsiz` (08.12.2026): syncLog satırı yazılır, iç denetim satırı YAZILMAZ. Saatlik kart senkronu başarılı her koşuda satır
+  // yazar; denetim kaydına günde 24 «başarılı» satır düşmesin (başarısız koşu denetime yine yazılır).
+  secenek?:   { denetimKiracisi?: string; denetimsiz?: boolean }
 ): Promise<void> {
   if (!adminDb) return;
   try {
@@ -1456,7 +1458,7 @@ async function writeSyncLog(
   } catch (e) {
     console.warn('syncLog write failed:', e);
   }
-  if (actor) {
+  if (actor && !secenek?.denetimsiz) {
     await writeAuditLog(actor, operation, success
       ? `${entityType}/${entityId}${mikroRef ? ` → ${mikroRef}` : ''} (${duration}ms)`
       : `HATA: ${error} — ${entityType}/${entityId}`, undefined, secenek?.denetimKiracisi);
@@ -2246,6 +2248,16 @@ async function startServer() {
       if (coll === 'settings' && id.includes('__')) { res.status(400).json({ error: 'Geçersiz ayar anahtarı.' }); return true; }
       return false;
     };
+    // YALNIZ SUNUCUNUN YAZDIĞI AYAR (şartname «e-belge gece» EG4 / EK3, 08.12.2026): `settings/gib` durum bloklarını gece çekimi ve
+    // GİB taraması yazar (`C.getAdminDb()` üzerinden; `/api/db`'den geçmez). İstemci yazabilseydi Yönetici / Müdür elle hazırlanmış
+    // istekle `durumSorgu: { basarili: true }` yazıp Pano kartına ve Merkez rozetine «GİB bağlı» dedirtirdi; silme de kapalı (belge
+    // silinince «son çekim başarısız» satırı da kaybolur). Okuma değişmez. `/increment` ve `/cas` ayarlarda zaten kapalı; POST
+    // rastgele kimlik üretir (`gib` olamaz).
+    const sunucuAyariYazimEngeli = (coll: string, id: string, res: Response): boolean => {
+      if (coll !== 'settings' || id !== 'gib') return false;
+      res.status(403).json({ error: 'Bu ayar yalnız sunucu tarafından yazılır.' });
+      return true;
+    };
     // settings değişiklik olayının KİRACI KAPSAMI açıkça verilir (`data.companyId`'den türetilmez — Luca firma kimliği de o adı
     // taşıyor; pgShim.broadcastDocChange): firma-bazlı ayar → çağıranın kiracısı; global ayar → kapsamsız (`null`).
     const ayarKapsami = (coll: string, perCompany: boolean, cid: string): { cid: string | null } | undefined =>
@@ -2412,6 +2424,7 @@ async function startServer() {
       // Append-only koleksiyonlarda mevcut kaydın üzerine yazma yok
       if (APPEND_ONLY_COLLECTIONS.has(coll)) { res.status(403).json({ error: 'Bu koleksiyon değiştirilemez (append-only).' }); return; }
       if (rejectNamespacedSettings(coll, id, res)) return;
+      if (sunucuAyariYazimEngeli(coll, id, res)) return;
       if (await denied(req, res, coll, 'write', id)) return;
       if (await guardRoleEscalation(req, res, coll, id, (req.body ?? {}) as Record<string, unknown>)) return;
       try {
@@ -2473,6 +2486,7 @@ async function startServer() {
       if (!validateCollectionWrite(coll, req.body, res)) return;
       if (APPEND_ONLY_COLLECTIONS.has(coll)) { res.status(403).json({ error: 'Bu koleksiyon değiştirilemez (append-only).' }); return; }
       if (rejectNamespacedSettings(coll, id, res)) return;
+      if (sunucuAyariYazimEngeli(coll, id, res)) return;
       if (await denied(req, res, coll, 'write', id)) return;
       if (await guardRoleEscalation(req, res, coll, id, (req.body ?? {}) as Record<string, unknown>)) return;
       try {
@@ -2515,6 +2529,7 @@ async function startServer() {
       if (!validColl(coll, res)) return;
       if (APPEND_ONLY_COLLECTIONS.has(coll)) { res.status(403).json({ error: 'Bu koleksiyon silinemez (append-only).' }); return; }
       if (rejectNamespacedSettings(coll, id, res)) return;
+      if (sunucuAyariYazimEngeli(coll, id, res)) return;
       if (await denied(req, res, coll, 'delete')) return;
       try {
         const { realId } = await settingsRealId(req, coll, id);

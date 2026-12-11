@@ -15,6 +15,10 @@ import { ebelgeTuruCoz, EBELGE_TURU } from '../utils/muhasebe/ebelgeTuru.js';
 
 export const GIB_RED_KODU = '2002';
 export const GIB_KABUL_KODU = '2001';
+/** Belgenin GİB'e / alıcıya ULAŞTIĞINI gösteren, ÖLÇÜLMÜŞ olumlu belge kodları (EK5, 08.12.2026): 1002 «Fatura zarflandı», 2001 «Fatura
+ *  kabul edildi», 1006 «e-Arşiv faturası imzalandı». e-Belge Merkezi giden satırı YALNIZ bu kodlarda «Gönderildi» der. Listede olmayan
+ *  kod başarı SAYILMAZ (yeni / olumsuz bir kod geldiğinde satır yeşile dönmesin); yeni olumlu kod ölçülünce buraya eklenir. */
+export const GIB_ULASTI_KODLARI: ReadonlySet<string> = new Set(['1002', GIB_KABUL_KODU, '1006']);
 
 export interface GibDurum {
   belgeKodu: string; belgeAciklama: string;
@@ -80,14 +84,19 @@ export function taramaKarari(doc: Readonly<Record<string, unknown>>, bugun: Date
   }
   const ettn = faturaEttn(doc);
   if (!ettnGecerli(ettn)) return { atla: 'ettn-yok' };
-  const eBelgeTipi: 0 | 1 = tur === EBELGE_TURU.eArsiv ? 1 : 0;
   const onceki = nesneMi(doc.gibDurum) ? doc.gibDurum : null;
   const oncekiKod = onceki ? metin(onceki.belgeKodu) : '';
+  // Tip: önce GİB'in bu ETTN için YANIT VERDİĞİ tip (taramanın yazdığı `gibDurum.eBelgeTipi`), yoksa Mikro'nun işlem türü.
+  // Ölçüm 08.12.2026: işlem türü 2 (e-Arşiv işareti) taşıyan evrak 474, GİB'de e-FATURA olarak kayıtlı (tip 0 yanıt verdi,
+  // tip 1 «bulunamadı»). İşaret tek başına güvenilir değil; tarama öbür tipi de dener ve yanıt veren tipi yazar.
+  const oncekiTip = onceki && oncekiKod && (onceki.eBelgeTipi === 0 || onceki.eBelgeTipi === 1) ? onceki.eBelgeTipi : null;
+  const mikroTipi: 0 | 1 = tur === EBELGE_TURU.eArsiv ? 1 : 0;
   // Durum, sorulduğu ETTN için geçerlidir (inceleme 2026-10-02): reddedilen evrak Mikro'da düzeltilip YENİ ETTN ile gönderilirse
   // (aynı cha_Guid, yeni cha_uuid) eski «2002 — kesin» kaydı yeni belgeyi kalıcı olarak hesap dışı bırakırdı → yeniden sorulur.
   // `ettn` alanı olmayan eski kayıt bugünkü davranışı korur (geriye dönük sorgu fırtınası yok).
   const oncekiEttn = onceki ? metin(onceki.ettn).toLowerCase() : '';
-  if (oncekiEttn && oncekiEttn !== ettn.toLowerCase()) return { aday: { ettn, eBelgeTipi } };
+  if (oncekiEttn && oncekiEttn !== ettn.toLowerCase()) return { aday: { ettn, eBelgeTipi: mikroTipi } };   // yeni belge: eski tip geçersiz
+  const eBelgeTipi: 0 | 1 = oncekiTip ?? mikroTipi;
   if (oncekiKod) {
     if (gibDurumKesin({ belgeKodu: oncekiKod })) return { atla: 'kesin' };
     const tarih = typeof doc.cha_tarihi === 'string' ? doc.cha_tarihi.slice(0, 10) : '';
