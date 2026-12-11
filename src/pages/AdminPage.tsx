@@ -21,6 +21,7 @@ import {
   BOS_CARI_SECIMI, MusteriCariSecimi, MusteriHesapHucresi, musteriRolAdi, useMusteriHesaplari, type CariSecimi,
 } from '../components/MusteriHesabiYonetimi';
 import { disRolDegeriMi, rolMu, yalnizYoneticiMi } from '../lib/rbac';
+import { ERISIM_MATRISI_BOLUMLERI, ERISIM_MATRISI_ROLLERI, erisimDegeri } from '../lib/sekmeYetkileri';
 import { authFetch } from '../services/authFetch';
 import { UserRole, type LucaConfig, type MikroConfig } from '../types';
 import type { Lead, Order, InventoryItem, InventoryMovement, Employee } from '../types';
@@ -36,7 +37,6 @@ import { mfKaynaksizNotu, mfKaynaksizSay } from '../utils/muhasebe/faturasizDisi
 function cn(...inputs: ClassValue[]) { return twMerge(clsx(inputs)); }
 
 type AdminTabId = 'overview' | 'users' | 'access' | 'auditlog' | 'system' | 'company' | 'evrak' | 'tenants';
-type AccessVal = '✅' | '👁' | '📊' | '❌';
 
 // Rol Simülatörü'nde İngilizce enum değeri (RBAC/Firestore'un kullandığı gerçek
 // değer) yerine Türkçe görünen ad — yalnız görünüm katmanı, setUserRole'e giden
@@ -47,21 +47,6 @@ const ROL_ADI_TR: Record<UserRole, string> = {
   [UserRole.Purchasing]: 'Satın Alma', [UserRole.B2B]: 'B2B', [UserRole.Dealer]: 'Bayi',
   [UserRole.Legal]: 'Hukuk', [UserRole.Corporate]: 'Kurumsal', [UserRole.Quality]: 'Kalite',
 };
-
-const ACCESS_VALUES = ['✅', '👁', '📊', '❌'] as const;
-const DEFAULT_ACCESS_MATRIX: { section: string; access: AccessVal[] }[] = [
-  { section: 'Dashboard',         access: ['✅','✅','📊','📊','📊','📊','📊'] },
-  { section: 'CRM & Satış',       access: ['✅','✅','👁','✅','❌','❌','👁'] },
-  { section: 'Envanter',          access: ['✅','✅','👁','👁','✅','❌','✅'] },
-  { section: 'Lojistik & Depo',   access: ['✅','✅','👁','👁','✅','❌','👁'] },
-  { section: 'Muhasebe & Finans', access: ['✅','👁','✅','❌','❌','❌','❌'] },
-  { section: 'Satın Alma',        access: ['✅','✅','👁','❌','✅','❌','✅'] },
-  { section: 'İnsan Kaynakları',  access: ['✅','✅','👁','❌','❌','✅','❌'] },
-  { section: 'Risk & Uyarılar',   access: ['✅','✅','✅','👁','👁','❌','👁'] },
-  { section: 'Raporlar',          access: ['✅','✅','✅','📊','📊','📊','📊'] },
-  { section: 'Entegrasyonlar',    access: ['✅','👁','❌','❌','❌','❌','❌'] },
-  { section: 'Admin',             access: ['✅','❌','❌','❌','❌','❌','❌'] },
-];
 
 interface Props {
   adminTab: AdminTabId;
@@ -87,8 +72,6 @@ interface Props {
   setCompanySettings: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
   notifPrefs: Record<string, boolean>;
   toggleNotifPref: (key: string) => void;
-  accessMatrix: { section: string; access: AccessVal[] }[];
-  setAccessMatrix: React.Dispatch<React.SetStateAction<{ section: string; access: AccessVal[] }[]>>;
   firestoreUsers: Record<string, unknown>[];
   mikroSettings: Partial<MikroConfig>;
   lucaSettings: Partial<LucaConfig>;
@@ -105,7 +88,7 @@ export default function AdminPage({
   orders, leads, inventory, exchangeRates, employees, inventoryMovements,
   userRole, user, isOwnerAdmin,
   auditLogs, companySettings, setCompanySettings,
-  notifPrefs, toggleNotifPref, accessMatrix, setAccessMatrix,
+  notifPrefs, toggleNotifPref,
   firestoreUsers, mikroSettings, lucaSettings, setUserRole, openConfirm,
   toast, logAuditAction, setActiveTab,
 }: Props) {
@@ -176,7 +159,6 @@ export default function AdminPage({
     kisaTutar(v, { fmt, ondalik: decimals, birim: kpiCurrency, rates: exchangeRates });
 
 
-  const defaultAccessMatrix = DEFAULT_ACCESS_MATRIX;
   const ref = storageRef;
 
   return (
@@ -670,41 +652,34 @@ export default function AdminPage({
               <thead>
                 <tr className="border-b border-gray-200">
                   <th className="text-left py-2 px-3 text-gray-600 font-bold min-w-[140px]">{currentLanguage==='tr'?'Bölüm':'Section'}</th>
-                  {['Admin','Manager','Muhasebe','Satış','Depo','IK','Satın Alma'].map(role => (
-                    <th key={role} className="py-2 px-2 text-center text-gray-500 font-semibold whitespace-nowrap">{role}</th>
+                  {ERISIM_MATRISI_ROLLERI.map(({ etiket }) => (
+                    <th key={etiket} className="py-2 px-2 text-center text-gray-500 font-semibold whitespace-nowrap">{etiket}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {accessMatrix.map((row, i) => (
-                  <tr key={i} className={`border-b border-gray-50 ${i%2===0?'bg-white':'bg-gray-50/50'}`}>
-                    <td className="py-2.5 px-3 font-semibold text-gray-700">{row.section}</td>
-                    {row.access.map((cell, j) => (
-                      <td key={j} className="py-2.5 px-2 text-center">
-                        <button
-                          className="text-base hover:scale-125 transition-transform cursor-pointer"
-                          title="Tıklayarak değiştir"
-                          onClick={() => {
-                            const next = ACCESS_VALUES[(ACCESS_VALUES.indexOf(cell) + 1) % ACCESS_VALUES.length];
-                            setAccessMatrix(prev => prev.map((r, ri) => ri === i ? { ...r, access: r.access.map((v, vi) => vi === j ? next : v) as AccessVal[] } : r));
-                          }}
-                        >{cell}</button>
-                      </td>
-                    ))}
+                {ERISIM_MATRISI_BOLUMLERI.map(({ bolum, sekme }, i) => (
+                  <tr key={bolum} className={`border-b border-gray-50 ${i%2===0?'bg-white':'bg-gray-50/50'}`}>
+                    <td className="py-2.5 px-3 font-semibold text-gray-700">{bolum}</td>
+                    {ERISIM_MATRISI_ROLLERI.map(({ etiket, rol }) => {
+                      const deger = erisimDegeri(sekme, rol);
+                      return (
+                        <td key={etiket} className="py-2.5 px-2 text-center text-base"
+                          title={deger === 'full' ? 'Tam erişim' : deger === 'readonly' ? 'Sadece okuma' : 'Erişim yok'}>
+                          {deger === 'full' ? '✅' : deger === 'readonly' ? '👁' : '❌'}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <div className="mt-4 flex flex-wrap gap-3 text-xs text-gray-500">
-            <span>✅ Tam erişim</span><span>👁 Sadece okuma</span><span>📊 Kendi departmanı</span><span>❌ Erişim yok</span>
-          </div>
-          <div className="mt-3 flex items-center justify-between">
-            <button onClick={() => setAccessMatrix(defaultAccessMatrix)} className="text-xs text-gray-400 hover:text-gray-600 underline">Varsayılana sıfırla</button>
-            <span className="text-xs text-green-600">✓ Değişiklikler otomatik kaydedilir (oturum boyunca)</span>
+            <span>✅ Tam erişim</span><span>👁 Sadece okuma</span><span>❌ Erişim yok</span>
           </div>
           <div className="mt-3 p-3 bg-amber-50 rounded-xl text-xs text-amber-700">
-            {currentLanguage==='tr'?'Rol tabanlı kısıtlamalar gelecek bir fazda aktif hale getirilecektir. Şu an tüm giriş yapmış kullanıcılar admin haklarına sahiptir.':'Role-based restrictions will be activated in a future phase. Currently all logged-in users have admin rights.'}
+            {currentLanguage==='tr'?'Yetkiler rol kurallarından gelir; bu ekrandan değişmez.':'Permissions come from the role rules; they cannot be changed from this screen.'}
           </div>
         </div>
       </div>

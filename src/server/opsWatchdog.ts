@@ -931,8 +931,24 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
           WHERE table_schema = 'public' AND table_name LIKE 'mikro\\_%'`,
       );
       const n = Number(rows[0]?.n ?? 0);
+      // Bos ayna sayisi BILGI (O4-C2, 08.12.2026): kontrolun SONUCU degismez (yalniz tablo varligi; init arizasini yakalar). Canlida 15
+      // aynanin 12'si bostu ve kimse gormuyordu. Sayilamazsa kontrol dusmez.
+      let bosBilgisi = '';
+      if (n > 0) {
+        try {
+          const adlar = (await havuz.query(
+            `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'mikro\\_%'`,
+          )).rows.map(r => String(r.table_name)).filter(a => /^mikro_[a-z0-9_]+$/.test(a));
+          let bos = 0;
+          for (const ad of adlar) {
+            const dolu = (await havuz.query(`SELECT EXISTS (SELECT 1 FROM "${ad}") AS dolu`)).rows[0]?.dolu;
+            if (dolu !== true) bos++;
+          }
+          bosBilgisi = ` — bilgi: ${bos}/${adlar.length} ayna boş`;
+        } catch { bosBilgisi = ' — bilgi: boş ayna sayılamadı'; }
+      }
       add('mikro_ayna_tablolari', n > 0,
-        n > 0 ? `${n} mikro_* tablosu mevcut`
+        n > 0 ? `${n} mikro_* tablosu mevcut${bosBilgisi}`
               : 'HIC mikro_* tablosu YOK - initMikroTables() bootta sessizce basarisiz olmus olabilir '
                 + '(service-err.log icinde "PostgreSQL init failed" ara)');
     }

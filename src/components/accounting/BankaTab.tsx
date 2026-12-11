@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, RefreshCw, ArrowRightLeft, AlertCircle, Landmark } from 'lucide-react';
+import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, AlertCircle, Landmark } from 'lucide-react';
 import { type BankAccount, type BankTransaction } from '../../types';
 import { SortHeader, formatTRY, type AccountingT } from './shared';
 import { paraYaz } from '../../utils/currency';
@@ -41,8 +41,6 @@ interface BankaTabProps {
   mikroEnabled: boolean;
   mikroConnected: boolean;
   bankTxLastPull: string | null;
-  bankTxAutoSync: boolean;
-  setBankTxAutoSync: React.Dispatch<React.SetStateAction<boolean>>;
   pullBankTransactions: () => void;
   bankTxPulling: boolean;
   bankTxSearch: string;
@@ -64,7 +62,7 @@ export default function BankaTab({
   t, currentLanguage, bankAccounts, tryBalance, usdBalance, eurBalance, bakiyeBilinmeyen, setDrillDown,
   handleBankFileImport, openAddBank, bankSearch, setBankSearch, bankImportStatus, setBankImportStatus,
   bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank,
-  mikroEnabled, mikroConnected, bankTxLastPull, bankTxAutoSync, setBankTxAutoSync, pullBankTransactions,
+  mikroEnabled, mikroConnected, bankTxLastPull, pullBankTransactions,
   bankTxPulling, bankTxSearch, setBankTxSearch, bankTxFilter, setBankTxFilter, bankTransactions,
   bankTxSort, setBankTxSort, showBankModal, setShowBankModal, editingBank, bankForm, setBankForm, saveBank,
 }: BankaTabProps) {
@@ -229,16 +227,6 @@ export default function BankaTab({
               </p>
             </div>
             <div className="flex items-center gap-2">
-              {/* Auto-sync toggle */}
-              <button
-                onClick={() => setBankTxAutoSync(v => !v)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${bankTxAutoSync ? 'bg-green-50 border-green-200 text-green-700' : 'apple-button-secondary py-1.5 px-3 text-xs'}`}
-                title={ac(currentLanguage).otomatik_senkronizasyon}
-              >
-                <RefreshCw size={12} className={bankTxAutoSync ? 'animate-spin' : ''} />
-                {ac(currentLanguage).oto_sync}
-                {bankTxAutoSync && <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />}
-              </button>
               <button
                 onClick={pullBankTransactions}
                 disabled={bankTxPulling || !mikroEnabled}

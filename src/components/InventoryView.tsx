@@ -50,7 +50,8 @@ import { type LabelItem } from './LabelSheetModal';
 
 import { type InventoryItem, type InventoryMovement, type Warehouse, type Consignment, type StockDiscrepancy } from '../types';
 import { oc } from '../i18n/ortak';
-import { satirNet } from '../lib/stokFiyat';
+import { eslesir } from '../utils/arama';
+import { normalizeHareket as normalizeHareketSaf, urunHaritasi } from '../lib/stokHareket';
 import { useAppStore } from '../store/appStore';
 import { entegrasyonUcKapisindanGecer } from '../lib/entegrasyonUcKapilari';
 
@@ -79,6 +80,9 @@ export interface InventoryViewProps {
   exchangeRates?: Record<string, number> | null;
   consignments?: Consignment[];
   stockDiscrepancies?: StockDiscrepancy[];
+  /** Genel aramadan (⌘K) ürün açma isteği: SKU arama kutusuna yazılır, kategori süzgeci «tümü» olur. `sayac` aynı ürüne art arda
+   *  iki tıklamayı da yeni istek yapar. */
+  aramaIstegi?: { sku: string; sayac: number } | null;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -98,12 +102,21 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   exchangeRates,
   consignments = [],
   stockDiscrepancies = [],
+  aramaIstegi,
 }) => {
   const [isAddingProduct, setIsAddingProduct] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<InventoryItem | null>(null);
   const [editingProduct, setEditingProduct] = useState<InventoryItem | null>(null);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+  // İstek DEĞİŞİNCE (ya da ekran istekle açılınca) arama kutusu doldurulur; kullanıcı sonra elle silebilir.
+  useEffect(() => {
+    if (!aramaIstegi) return;
+    setSearchTerm(aramaIstegi.sku);
+    setSelectedCategory('all');
+    setInvPage(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- yalnız istek değişince; `setSelectedCategory` kimliği her çizimde değişebilir
+  }, [aramaIstegi]);
 
   // ── Gerçek depo dağılımı ───────────────────────────────────────────────────
   // DEPO sütunu `item.location || 'Ana Depo'` yazıyordu. Mikro ürünlerinde
@@ -185,36 +198,12 @@ const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
-  // Mikro'dan çekilen stok hareketleri inventoryMovements'a HAM satır olarak
-  // düşüyor (sth_stok_kod / sth_miktar / sth_tip / sth_tarih) — panel ise
-  // Cetpa şeması bekliyor (productName / quantity / type / timestamp). Eşleşme
-  // olmadığı için tablo "ÇIKIŞ · Mikro · —" diye boş görünüyordu (2026-08-01).
-  // Ortak normalleştirici — hem global liste hem ÜRÜN DETAY getirimi kullanır.
-  // sth_tip semantiği server'da sabit: 0 = giriş (alış), 1 = çıkış (satış).
-  const normalizeHareket = useCallback((m: InventoryMovement): InventoryMovement => {
-    const raw = m as unknown as Record<string, unknown>;
-    const sku = raw.sth_stok_kod;
-    if (m.type || typeof sku !== 'string' || !sku) return m; // zaten normalize (Cetpa)
-    const prod = inventory.find(p => p.sku === sku);
-    // Tutar/birim fiyat NET'tir: satır + fatura altı iskontoları düşülmüş (lib/stokFiyat.satirNet — Fiyat Karşılaştırma
-    // ile AYNI hesap; eskiden burada brüt sth_tutar/miktar kullanılıyor, aynı evrak iki ekranda iki fiyat basıyordu —
-    // 2026-09-18). Hesaplanamayan satırda tutar/birimFiyat TANIMSIZ kalır (ekran '—'), ₺0 uydurulmaz.
-    const net = satirNet(raw);
-    const miktar = net.miktar ?? 0;   // miktar bilinmiyorsa hareket listesinde 0 adet görünür (tip number; fiyat üretilmez)
-    return {
-      ...m,
-      productId: prod?.id ?? sku,
-      productName: prod?.name ?? sku,
-      sku,
-      quantity: miktar,
-      type: Number(raw.sth_tip) === 0 ? 'in' : 'out',
-      timestamp: (raw.sth_tarih as string) ?? m.timestamp,
-      tutar: net.durum === 'tamam' ? net.net : undefined,
-      birimFiyat: net.durum === 'tamam' ? net.birimFiyat : undefined,
-      // Hangi cariye giriş/çıkış. Mikro sth_cari_kodu taşır; ad çözülemezse kod.
-      cariKod: (raw.sth_cari_kodu as string) ?? (raw.sth_cari_kod as string) ?? '',
-    } as InventoryMovement;
-  }, [inventory]);
+  // Mikro hareketini Cetpa biçimine çeviren normalleştirici `lib/stokHareket.ts`te (Stok sayfasındaki kartlar da kullanır).
+  const urunSkuHaritasi = React.useMemo(() => urunHaritasi(inventory), [inventory]);
+  const normalizeHareket = useCallback(
+    (m: InventoryMovement): InventoryMovement => normalizeHareketSaf(m, urunSkuHaritasi),
+    [urunSkuHaritasi],
+  );
 
   useEffect(() => {
     setMovements(inventoryMovements.map(normalizeHareket));
@@ -254,8 +243,7 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   const filteredInventory = inventory
     .filter(item => {
       const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
-      const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.sku.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesSearch = eslesir(searchTerm, item.name, item.sku);
       return matchesCategory && matchesSearch;
     })
     .sort((a: InventoryItem, b: InventoryItem) => {

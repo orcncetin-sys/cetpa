@@ -48,6 +48,7 @@ import {
   type Quotation,
   type InventoryItem,
   type InventoryMovement,
+  type Shipment,
 } from '../../types';
 
 // ── Module-level helpers ───────────────────────────────────────────────────────
@@ -151,11 +152,11 @@ export type ReportsProps = {orders: Order[], inventory: InventoryItem[], exchang
    * dosya değil: `leads`'e sahip olan `RaporlarPage` kurar ve `<ReportsDashboard>`'a geçirir.
    * Tip `MusteriCozumSecenegi.leadCariKodu` ile AYNI ad/şekil.
    */
-  leadCariKodu?: ReadonlyMap<string, string>, employees: Employee[], quotations?: Quotation[], inventoryMovements?: InventoryMovement[], recurringOrders?: Array<{ id: string; templateName: string; customerName: string; totalPrice: number; frequency: 'weekly' | 'monthly' | 'quarterly'; nextDue: string; active: boolean }>, externalTab?: 'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik', setExternalTab?: (t: 'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik') => void};
+  leadCariKodu?: ReadonlyMap<string, string>, employees: Employee[], /** Kargo firması sevkiyat kaydından okunur (`siparisKargoFirmasi`). */ shipments?: Shipment[], quotations?: Quotation[], inventoryMovements?: InventoryMovement[], recurringOrders?: Array<{ id: string; templateName: string; customerName: string; totalPrice: number; frequency: 'weekly' | 'monthly' | 'quarterly'; nextDue: string; active: boolean }>, externalTab?: 'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik', setExternalTab?: (t: 'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik') => void};
 
 // `leadCariKodu` yıkımında VARSAYILAN YOK: `= new Map()` yazılsaydı her render'da yeni nesne
 // üretilip aşağıdaki `useMemo` bağımlılığını boşa düşürürdü; `undefined` zaten "bağ yok"tur.
-export function useReportsData({ orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, quotations = [], inventoryMovements = [], recurringOrders = [], externalTab, setExternalTab }: ReportsProps) {
+export function useReportsData({ orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments = [], quotations = [], inventoryMovements = [], recurringOrders = [], externalTab, setExternalTab }: ReportsProps) {
   const [timeRange, setTimeRange] = useState('30');
   const [revenueCurrency, setRevenueCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
   const [_localReportsTab, _setLocalReportsTab] = useState<'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik'>('genel');
@@ -420,7 +421,7 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
   // ctx sözleşmesi (6/n): eski alanlar SİLİNMEZ/yeniden adlandırılmaz — yeni `Tutar` alanlarından
   // TÜRETİLİR, böylece henüz dokunulmamış sekme dosyaları derlenmeye ve çalışmaya devam eder.
   // 6a'da EKLENENLER: bordro, kadro, stokOzet, stokDurum, musteriKimliksiz.
-  return { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, kadro, bordro, ciroTutar, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, stokDurum, salesByDate, trendData, stokOzet, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, musteriKimliksiz, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF };
+  return { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, kadro, bordro, ciroTutar, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, stokDurum, salesByDate, trendData, stokOzet, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, musteriKimliksiz, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF };
 }
 
 /** Sekme bileşenlerinin aldığı bağlam — hook'un dönüşünden otomatik türer. */

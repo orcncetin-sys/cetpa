@@ -19,6 +19,8 @@ import { siparisIptalMi } from '../../utils/siparis.js';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
+import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
+import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
@@ -68,6 +70,26 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[reports/stok-maliyet-dokumu]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Stok maliyet dökümü üretilemedi.' });
+    }
+  });
+
+  /**
+   * GET /api/muhasebe/esikler — Muhasebe sekmesinin iki eşiği (sipariş onay limiti, tahsilat hatırlatma günleri; D1, 08.12.2026).
+   * NEDEN: eşikler `settings/muhasebeEsikleri` belgesinde, `settings` yalnız Yönetici / Müdür'e açık; Muhasebe sekmesinin tam yetkili
+   * rolü (Muhasebe) kayıtlı eşiği OKUYAMIYORDU. Bu uç salt okur ve çağıranın KİRACISININ belgesinden yalnız iki alanı döner.
+   * KAPI: kimlik + `mikroFaturalar` OKUMA (Yönetici, Müdür, Muhasebe = Muhasebe sekmesini açabilen roller). Yazma kuralı DEĞİŞMEDİ
+   * (`/api/db/settings/...`; Yönetici, Müdür). Belge yok / alan geçersiz → o alan varsayılan; `kayitli`: belgeden en az bir geçerli alan okundu.
+   * Kiracı kimliği `getUserCompanyId`; belge kimliği `<kiracı>__muhasebeEsikleri` (eski kiracısız global belgeye DÜŞÜLMEZ: başka firmanın eşiği sızmaz).
+   */
+  app.get('/api/muhasebe/esikler', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const snap = cid ? await C.getAdminDb().collection('settings').doc(`${cid}${AYAR_AYRACI}${ESIK_AYAR_ANAHTARI}`).get() : null;
+      res.json({ success: true, ...esikleriCoz(snap?.exists ? snap.data() : undefined) });
+    } catch (e) {
+      console.error('[muhasebe/esikler]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Muhasebe eşikleri okunamadı.' });
     }
   });
 

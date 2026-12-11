@@ -7,6 +7,7 @@ import { paraYaz } from '../utils/currency';
 import { gunFarki, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { oc } from '../i18n/ortak';
 import { ayKdvOnerisi, type VTOrder } from '../utils/muhasebe/vergiTakvimiKdv';
+import { beyanDonemi, RECURRING_TEMPLATES } from '../utils/muhasebe/beyanDonemi';
 import { useToast } from './Toast';
 
 interface VergiDeadline {
@@ -20,14 +21,6 @@ interface VergiDeadline {
   notlar?: string;
   createdAt?: unknown;
 }
-
-const RECURRING_TEMPLATES = [
-  { vergiTuru: 'KDV Beyannamesi', gunOfMonth: 26, monthly: true },
-  { vergiTuru: 'Muhtasar ve Prim Hizmet Beyannamesi', gunOfMonth: 26, monthly: true },
-  { vergiTuru: 'Damga Vergisi', gunOfMonth: 26, monthly: true },
-  { vergiTuru: 'SGK Bildirimi', gunOfMonth: 23, monthly: true },
-  { vergiTuru: 'Ba-Bs Formu', gunOfMonth: 31, monthly: true },
-];
 
 export function generateDeadlines(year: number): Omit<VergiDeadline, 'id' | 'createdAt'>[] {
   const result: Omit<VergiDeadline, 'id' | 'createdAt'>[] = [];
@@ -220,7 +213,7 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
                     <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${badge.cls}`}>{badge.label}</span>
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    {oc(tr).donem_2} {d.donem} &nbsp;•&nbsp;
+                    {oc(tr).donem_2} {beyanDonemi(d)} &nbsp;•&nbsp;
                     {tr ? 'Son Tarih:' : 'Deadline:'} {tarihYaz(d.sonTarih)} &nbsp;•&nbsp;
                     {d.sorumlu}
                   </p>
@@ -237,13 +230,13 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
                     </div>
                   ) : (
                     <button disabled={!isAuthenticated}
-                      onClick={() => { setEditTutarId(d.id); setTutarDraft(String(d.tahminiTutar ?? (d.vergiTuru.includes('KDV') ? Math.round(ayKdvOner(d.donem)) || '' : ''))); }}
+                      onClick={() => { setEditTutarId(d.id); setTutarDraft(String(d.tahminiTutar ?? (d.vergiTuru.includes('KDV') ? Math.round(ayKdvOner(beyanDonemi(d))) || '' : ''))); }}
                       className="text-xs text-right tabular-nums hover:bg-white rounded-lg px-2 py-1 transition-colors disabled:cursor-default"
                       title={tr ? 'Tutarı düzenle (mali müşavir / e-Beyanname)' : 'Edit amount'}>
                       {d.tahminiTutar
                         ? <span className="font-bold text-gray-900">{paraYaz(d.tahminiTutar, { ondalik: 0 })}</span>
-                        : (d.vergiTuru.includes('KDV') && ayKdvOner(d.donem) > 0)
-                          ? <span className="text-blue-500" title={tr ? 'Faturalardan türetilen satış KDV önerisi' : 'Suggested from invoices'}>≈{paraYaz(ayKdvOner(d.donem), { ondalik: 0 })} <span className="text-[9px] opacity-70">öner</span></span>
+                        : (d.vergiTuru.includes('KDV') && ayKdvOner(beyanDonemi(d)) > 0)
+                          ? <span className="text-blue-500" title={tr ? 'Faturalardan türetilen satış KDV önerisi' : 'Suggested from invoices'}>≈{paraYaz(ayKdvOner(beyanDonemi(d)), { ondalik: 0 })} <span className="text-[9px] opacity-70">öner</span></span>
                           : isAuthenticated ? <span className="text-gray-300">{tr ? '+ tutar' : '+ amount'}</span> : null}
                     </button>
                   )}

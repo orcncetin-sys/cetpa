@@ -190,7 +190,7 @@ describe('OrdersPage — sipariş listesi bloğu: «magaza»da sipariş gövdesi
     const kapidaki = k ? metin(k.sag) : '';
     expect(kapidaki).toContain('<KpiCurrencyToggle ');           // para birimi
     expect(kapidaki).toContain('value={orderSearch}');            // arama
-    expect(kapidaki).toContain('exportOrdersCSV(filtered, currentLanguage);');   // CSV
+    expect(kapidaki).toContain('exportOrdersCSV(filtered, currentLanguage, shipments);');   // CSV
 
     const yeniSiparis = jsxOge(ic[1]);
     expect(yeniSiparis && etiket(yeniSiparis)).toBe('button');

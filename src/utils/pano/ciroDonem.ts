@@ -591,3 +591,52 @@ function kumulatifOrnekle(tumu: readonly KumulatifNokta[], m: number | undefined
   if (m === 1) return tumu.slice(n - 1);
   return Array.from({ length: m }, (_, k) => tumu[Math.round((k * (n - 1)) / (m - 1))]);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ciro kartının değişim rozeti (O4-B2, 08.12.2026)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CiroDegisimi {
+  /** Bu dönem (kartın rakamı): `panoCirosu` çıktısının `tutar`ı. */
+  bu: Tutar;
+  /** Hemen önceki, aynı uzunlukta dönem — AYNI `panoCirosu`. */
+  onceki: Tutar;
+  /** `donemKarsilastir` kuralı: iki dönemden biri kısmi ya da önceki ≤ 0 ise null (yarım veriden yüzde üretilmez). */
+  yuzde: number | null;
+  yon: 'artis' | 'azalis' | null;
+}
+
+/**
+ * Pano ciro kartının ▲/▼ rozeti. Eskiden rozet sunucu özetinden (`/api/reports/summary`: yalnız `orders.totalPrice`) geliyordu,
+ * kartın rakamı ise `panoCirosu(siparişler, Mikro faturaları)`: iki rakam farklı kümeden çıkıyordu. Burada iki dönem de
+ * `panoCirosu` ile hesaplanır (çift sayım kapısı, yalnız 'giden' fatura, bilinmeyen tutar sayılır — tek kural).
+ *
+ * Dönemler kartın varsayılan aralığıdır: `bugün − gunSayisi … bugün` (gunSayisi + 1 takvim günü) ve onun hemen öncesindeki aynı
+ * uzunlukta dönem. Gün tanımı `gunAnahtari` (yerel gün); tarih native sipariş için `createdAt` (kartın süzgeciyle aynı), fatura için `tarih`.
+ *
+ * `siparisler` çağıranda İPTAL HARİÇ gelir (kartla aynı küme). Tarihi çözülemeyen sipariş / giden fatura bir döneme
+ * yerleştirilemez: veri yarımdır, null döner (rozet çizilmez).
+ */
+export function ciroDegisimi(
+  siparisler: readonly CiroSiparisi[],
+  faturalar: readonly CiroFaturasi[],
+  bugun: Date = new Date(),
+  gunSayisi = 30,
+): CiroDegisimi | null {
+  const gun = (fark: number): string => gunAnahtari(new Date(bugun.getFullYear(), bugun.getMonth(), bugun.getDate() + fark)) ?? '';
+  const buBas = gun(-gunSayisi), buBit = gun(0);
+  const oncekiBit = gun(-gunSayisi - 1), oncekiBas = gun(-2 * gunSayisi - 1);
+
+  const sipGun = siparisler.map(o => ({ o, g: gunAnahtari(o.createdAt) }));
+  const faturaGun = faturalar.filter(f => f.yon === 'giden').map(f => ({ f, g: gunAnahtari(f.tarih) }));
+  if (sipGun.some(x => x.g === null) || faturaGun.some(x => x.g === null)) return null;
+
+  const donem = (bas: string, bit: string) => panoCirosu(
+    sipGun.filter(x => x.g !== null && x.g >= bas && x.g <= bit).map(x => x.o),
+    faturaGun.filter(x => x.g !== null && x.g >= bas && x.g <= bit).map(x => x.f),
+  ).tutar;
+  const bu = donem(buBas, buBit);
+  const onceki = donem(oncekiBas, oncekiBit);
+  const { yuzde, yon } = donemKarsilastir(bu, onceki);
+  return { bu, onceki, yuzde, yon };
+}

@@ -600,6 +600,17 @@ describe('Y1 / K2 — model sunucuda; düşünme düzeyi korunur (sahte Gemini i
     expect(yapilandirma(b).thinkingConfig).toBeUndefined();
   });
 
+  it('talep tahmini istemi: stoğu «?» (bilinmeyen) ürüne yeniden sipariş uyarısı üretilmez (onarım turu 2, O2-5); yanıt şeması aynı', async () => {
+    expect((await istek('POST', '/api/ai/demand-forecast', ic('Manager'), { inventoryCtx: 'Şap Harcı (? units); Işık Boya (12 units)' })).s).toBe(200);
+    const a = son('generateContent');
+    const istem = String(a.contents);
+    expect(istem).toContain('Inventory: Şap Harcı (? units); Işık Boya (12 units)');
+    expect(istem).toContain('reorderAlerts only for products where stock < 30-day demand');   // eski kural korunur
+    expect(istem).toContain('never for a product whose stock is "?" (unknown)');
+    const sema = (yapilandirma(a).responseSchema as { required: string[]; properties: Record<string, unknown> });
+    expect(sema.required).toEqual(['summary', 'topProducts', 'cashFlow', 'recommendations', 'reorderAlerts']);
+  });
+
   it('talep tahmini ve satın alma ajanı da çözülen modeli kullanır (gövdedeki ad hiçbir uçta okunmaz)', async () => {
     expect((await istek('POST', '/api/ai/demand-forecast', ic('Manager'), { model: 'gemini-2.5-pro' })).s).toBe(200);
     expect(son('generateContent').model).toBe(COZULEN_MODEL);

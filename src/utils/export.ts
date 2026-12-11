@@ -8,9 +8,10 @@
 import Papa from 'papaparse';
 import { gorunenSiparisNo, odemeTakipli } from './siparis';
 import { gunAnahtari, bugunAnahtari } from './zaman';
-import type { Order, Lead, InventoryItem } from '../types';
+import type { Order, Lead, InventoryItem, Shipment } from '../types';
 import { oc } from '../i18n/ortak';
 import { teslimatAdresiMetni } from './siparisler/teslimatAdresi';
+import { siparisKargoFirmasi } from './siparisler/siparisKargoFirmasi';
 import { op } from '../i18n/orders';
 import { mfKaynaksizMi } from '../lib/mfKaynagi';
 
@@ -40,7 +41,7 @@ export function faturaTipiHucresi(o: Pick<Order, 'faturaTipi' | 'faturali' | 'so
   return o.faturaTipi ?? (o.faturali ? 'e-fatura' : '');
 }
 
-export function exportOrdersCSV(orders: Order[], lang: string = 'tr'): void {
+export function exportOrdersCSV(orders: Order[], lang: string = 'tr', sevkiyatlar: readonly Shipment[] = []): void {
   const tr = lang === 'tr';
   const rows = orders.map(o => ({
     [oc(tr).siparis_no]:        gorunenSiparisNo(o),
@@ -55,7 +56,7 @@ export function exportOrdersCSV(orders: Order[], lang: string = 'tr'): void {
     [oc(tr).fatura_tipi]:    faturaTipiHucresi(o, tr),
     [tr ? 'KDV %'              : 'VAT %']:           o.kdvOran ?? '',   // bilinmiyorsa BOŞ hücre, 0 değil (satır 94 dersi — yarım kalmıştı)
     [tr ? 'Kargo No'           : 'Tracking No']:     o.trackingNumber ?? '',
-    [tr ? 'Kargo Firması'      : 'Carrier']:         o.cargoCompany ?? '',
+    [tr ? 'Kargo Firması'      : 'Carrier']:         siparisKargoFirmasi(o, sevkiyatlar),
     [oc(tr).teslimat_adresi]:teslimatAdresiMetni(o),   // TAM adres: kalan + il + (yurt dışıysa) ülke
     [oc(tr).olusturulma]:
       gunAnahtari(o.createdAt) ?? '',   // yerel gün; bilinmiyorsa BOŞ hücre (bugün DEĞİL)

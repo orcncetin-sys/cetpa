@@ -17,7 +17,7 @@ import {
   exportMonthlySummaryCSV,
   type MonthlySummaryRow,
 } from '../utils/export';
-import type { Order, Lead, InventoryItem, Employee, Quotation, InventoryMovement } from '../types';
+import type { Order, Lead, InventoryItem, Employee, Quotation, InventoryMovement, Shipment } from '../types';
 import { oc } from '../i18n/ortak';
 import { ekranTutari, tamTutar, sayiSirala } from '../utils/para';
 import { siparisTutari } from '../utils/siparis';
@@ -86,6 +86,8 @@ interface Props {
   appQuotations: Quotation[];
   inventoryMovements: InventoryMovement[];
   recurringOrders: RecurringOrder[];
+  /** Kargo firması sevkiyat kaydından okunur (`siparisKargoFirmasi`): Lojistik raporu ve sipariş CSV'si. */
+  shipments?: Shipment[];
   appReportsTab: 'genel' | 'crm' | 'envanter' | 'lojistik' | 'ik' | 'urunler' | 'analitik';
   setAppReportsTab: (tab: 'genel' | 'crm' | 'envanter' | 'lojistik' | 'ik' | 'urunler' | 'analitik') => void;
   onNavigate: (tab: string) => void;
@@ -99,7 +101,7 @@ interface Props {
 export default function RaporlarPage({
   canAccess = () => true, hasFullAccess = () => false, currentLanguage, currentT,
   orders: ordersProp = [], leads = [], inventory = [], userRole, employees = [],
-  appQuotations = [], inventoryMovements = [], recurringOrders = [], exchangeRates,
+  appQuotations = [], inventoryMovements = [], recurringOrders = [], shipments = [], exchangeRates,
   appReportsTab, setAppReportsTab, onNavigate, onMusteriAc,
   p570Targets, setP570Targets, fmtKpi,
 }: Props) {
@@ -233,7 +235,7 @@ export default function RaporlarPage({
       {/* ── Export toolbar ── */}
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">{currentLanguage === 'tr' ? 'Dışa Aktar:' : 'Export:'}</span>
-        <button onClick={() => exportOrdersCSV(orders, currentLanguage)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
+        <button onClick={() => exportOrdersCSV(orders, currentLanguage, shipments)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
           <Download className="w-3.5 h-3.5" /> {oc(currentLanguage).siparisler}
         </button>
         <button onClick={() => exportLeadsCSV(leads, currentLanguage)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
@@ -451,7 +453,7 @@ export default function RaporlarPage({
         currentT={currentT} currentLanguage={currentLanguage} userRole={userRole}
         onNavigate={onNavigate} onMusteriAc={onMusteriAc} leadCariKodu={leadCariKodu}
         employees={employees} quotations={appQuotations}
-        inventoryMovements={inventoryMovements} recurringOrders={recurringOrders}
+        inventoryMovements={inventoryMovements} recurringOrders={recurringOrders} shipments={shipments}
         externalTab={appReportsTab} setExternalTab={setAppReportsTab}
       />
 

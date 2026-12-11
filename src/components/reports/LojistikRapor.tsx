@@ -28,9 +28,10 @@ import {
 import { db, auth } from '../../firebase';
 import { logFirestoreError as importedLogFirestoreError, OperationType } from '../../utils/firebase';
 import { siparisDurumEtiketi } from '../../utils/durumEtiketi';
-import { gorunenSiparisNo, siparisTarihMs } from '../../utils/siparis';
+import { gorunenSiparisNo, siparisTarihMs, siparisTutari, tutarToplami, bilinmeyenTutarNotu } from '../../utils/siparis';
 import { teslimatAdresiMetni, siparisSehri } from '../../utils/siparisler/teslimatAdresi';
 import { teslimSureleri } from '../../utils/rapor/lojistik';
+import { siparisKargoFirmasi } from '../../utils/siparisler/siparisKargoFirmasi';
 import { oranYuzde } from '../../utils/siparisler/lojistikKpi';
 import { yuzdeYaz } from '../../utils/rapor/bicim';
 import { rc } from '../../i18n/rapor';
@@ -78,7 +79,7 @@ function aylikTeslim(teslimEdilenler: readonly Order[]) {
 }
 
 export default function LojistikRapor(ctx: ReportsCtx) {
-  const { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, employees, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, salesByDate, trendData, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF } = ctx;
+  const { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, salesByDate, trendData, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF } = ctx;
   void itemCostTRY; void itemPriceTRY; // sekmeye göre kullanılıyor olabilir
   return (
     <>
@@ -166,12 +167,12 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           </div>
 
           {/* ── Phase 140: Cargo Company Performance Analysis ── */}
-          {orders.filter(o => o.cargoCompany).length > 0 && (() => {
+          {orders.some(o => siparisKargoFirmasi(o, shipments)) && (() => {
             type CargoStat = { name: string; shipments: number; delivered: number; deliveryRate: number; avgRevenue: number };
             const cargoMap: Record<string, CargoStat> = {};
             for (const o of orders) {
-              if (!o.cargoCompany) continue;
-              const co = o.cargoCompany;
+              const co = siparisKargoFirmasi(o, shipments);
+              if (!co) continue;
               if (!cargoMap[co]) cargoMap[co] = { name: co, shipments: 0, delivered: 0, deliveryRate: 0, avgRevenue: 0 };
               cargoMap[co].shipments++;
               cargoMap[co].avgRevenue += o.totalPrice || 0;
@@ -711,11 +712,13 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         const critical = aged.filter(o => o.age >= 7);
         const urgent = aged.filter(o => o.age >= 3 && o.age < 7);
         const normal = aged.filter(o => o.age < 3);
+        // Tutarı bilinmeyen sipariş toplamı NaN yapmasın: yalnız bilinen tutarlar toplanır, bilinmeyenin sayısı kartta söylenir.
         const buckets = [
-          { label: 'Critical (7+ days)', count: critical.length, revenue: critical.reduce((s,o)=>s+o.totalPrice,0), color: '#ef4444', bg: 'bg-red-50' },
-          { label: 'Urgent (3-6 days)', count: urgent.length, revenue: urgent.reduce((s,o)=>s+o.totalPrice,0), color: '#f59e0b', bg: 'bg-amber-50' },
-          { label: 'Normal (0-2 days)', count: normal.length, revenue: normal.reduce((s,o)=>s+o.totalPrice,0), color: '#10b981', bg: 'bg-green-50' },
+          { label: 'Critical (7+ days)', count: critical.length, ...tutarToplami(critical), color: '#ef4444', bg: 'bg-red-50' },
+          { label: 'Urgent (3-6 days)', count: urgent.length, ...tutarToplami(urgent), color: '#f59e0b', bg: 'bg-amber-50' },
+          { label: 'Normal (0-2 days)', count: normal.length, ...tutarToplami(normal), color: '#10b981', bg: 'bg-green-50' },
         ];
+        const bucketBilinmeyen = buckets.reduce((s, b) => s + b.bilinmeyen, 0);
         if (aged.length === 0) {
           return (
             <div className="apple-card p-6">
@@ -735,10 +738,11 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                     <span className="text-sm font-bold" style={{ color: b.color }}>{b.label}</span>
                     <span className="text-xs text-gray-500 ml-2">{b.count} orders</span>
                   </div>
-                  <div className="text-sm font-bold text-gray-700">{fmtAna(b.revenue,'full',0)}</div>
+                  <div className="text-sm font-bold text-gray-700">{fmtAna(b.toplam,'full',0)}</div>
                 </div>
               ))}
             </div>
+            {bucketBilinmeyen > 0 && <p className="text-[10px] text-amber-600 mt-2">{bilinmeyenTutarNotu(bucketBilinmeyen, currentLanguage)}</p>}
           </div>
         );
       })()}
@@ -746,18 +750,20 @@ export default function LojistikRapor(ctx: ReportsCtx) {
       {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
         const now = new Date();
         const cargoMap: Record<string, {orders: number; revenue: number}> = {};
-        orders.filter(o => o.cargoCompany).forEach(o => {
-          const cargo = o.cargoCompany!;
+        let cargoBilinmeyen = 0;   // tutarı bilinmeyen sipariş cironun yüzdesine girmez, sayısı kartta yazar
+        orders.filter(o => siparisKargoFirmasi(o, shipments)).forEach(o => {
+          const cargo = siparisKargoFirmasi(o, shipments);
           if (!cargoMap[cargo]) cargoMap[cargo] = { orders: 0, revenue: 0 };
           cargoMap[cargo].orders++;
-          cargoMap[cargo].revenue += o.totalPrice;
+          const tutar = siparisTutari(o);
+          if (Number.isFinite(tutar)) cargoMap[cargo].revenue += tutar; else cargoBilinmeyen++;
         });
         const last30 = orders.filter(o => {
           const d = zamanDate(o.createdAt);
           return !!d && (now.getTime() - d.getTime()) / 86400000 <= 30;
         });
-        const withCargo = last30.filter(o => o.cargoCompany).length;
-        const withoutCargo = last30.filter(o => !o.cargoCompany).length;
+        const withCargo = last30.filter(o => siparisKargoFirmasi(o, shipments)).length;
+        const withoutCargo = last30.filter(o => !siparisKargoFirmasi(o, shipments)).length;
         const cargoEntries = Object.entries(cargoMap).sort((a,b)=>b[1].revenue-a[1].revenue);
         if (cargoEntries.length === 0) return null;
         const totalRev = cargoEntries.reduce((s,[,d])=>s+d.revenue,0);
@@ -765,6 +771,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           <div className="apple-card p-6">
             <h3 className="font-bold text-gray-800 mb-1">{currentLanguage === 'tr' ? 'Kargo Firması Performansı' : 'Cargo Partner Performance'}</h3>
             <p className="text-xs text-gray-500 mb-3">Revenue and order distribution by shipping carrier</p>
+            {cargoBilinmeyen > 0 && <p className="text-[10px] text-amber-600 mb-2">{bilinmeyenTutarNotu(cargoBilinmeyen, currentLanguage)}</p>}
             <div className="space-y-2 mb-4">
               {cargoEntries.slice(0,6).map(([cargo,d],i) => (
                 <div key={i} className="flex items-center gap-3">
@@ -883,7 +890,8 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           const drv = o.assignedDriver as string;
           if (!driverMap[drv]) driverMap[drv] = { total: 0, delivered: 0, cancelled: 0, revenue: 0 };
           driverMap[drv].total++;
-          driverMap[drv].revenue += o.totalPrice;
+          const tutar = siparisTutari(o);
+          if (Number.isFinite(tutar)) driverMap[drv].revenue += tutar;   // bilinmeyen tutar toplamı NaN yapmaz (kartta gösterilmez)
           if (o.status === 'Delivered') driverMap[drv].delivered++;
           if (o.status === 'Cancelled') driverMap[drv].cancelled++;
         });
@@ -921,11 +929,12 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           const mOrders = orders.filter(o => {
             return ayAnahtari(o.createdAt) === m.key;
           });
-          const total = mOrders.reduce((s,o)=>s+o.totalPrice,0);
+          const { toplam: total, bilinmeyen } = tutarToplami(mOrders);
           const cancelled = mOrders.filter(o=>o.status==='Cancelled');
-          const cancelledRev = cancelled.reduce((s,o)=>s+o.totalPrice,0);
-          return { label: m.label, total, cancelledRev, cancelledCount: cancelled.length, rate: total>0?(cancelledRev/total*100):0 };
+          const cancelledRev = tutarToplami(cancelled).toplam;
+          return { label: m.label, total, cancelledRev, bilinmeyen, cancelledCount: cancelled.length, rate: total>0?(cancelledRev/total*100):0 };
         });
+        const aylikBilinmeyen = data.reduce((s, d) => s + d.bilinmeyen, 0);
         const hasData = data.some(d=>d.total>0);
         if (!hasData) return null;
         const maxTotal = Math.max(...data.map(d=>d.total),1);
@@ -946,6 +955,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
               ))}
             </div>
             <p className="text-xs text-gray-400 mt-2">Total lost revenue (6mo): {fmtAna(data.reduce((s,d)=>s+d.cancelledRev,0),'full',0)}</p>
+            {aylikBilinmeyen > 0 && <p className="text-[10px] text-amber-600 mt-1">{bilinmeyenTutarNotu(aylikBilinmeyen, currentLanguage)}</p>}
           </div>
         );
       })()}
@@ -954,7 +964,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         const now = new Date();
         const pending = orders.filter(o => o.status === 'Pending' || o.status === 'Processing');
         if (pending.length === 0) return null;
-        const totalHeld = pending.reduce((s, o) => s + o.totalPrice, 0);
+        const { toplam: totalHeld, bilinmeyen: heldBilinmeyen } = tutarToplami(pending);
         const byStatus = {
           Pending: pending.filter(o => o.status === 'Pending'),
           Processing: pending.filter(o => o.status === 'Processing'),
@@ -973,24 +983,24 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         return (
           <div className="apple-card p-6">
             <h3 className="font-bold text-gray-800 mb-1">{currentLanguage === 'tr' ? 'Beklemedeki Sipariş Tutarı' : 'On-Hold Order Value'}</h3>
-            <p className="text-xs text-gray-500 mb-4">{pending.length} orders holding {fmtAna(totalHeld,'full',0)} · oldest: {oldestDays}d</p>
+            <p className="text-xs text-gray-500 mb-4">{pending.length} orders holding {fmtAna(totalHeld,'full',0)} · oldest: {oldestDays}d{heldBilinmeyen > 0 && <> · <span className="text-amber-600">{bilinmeyenTutarNotu(heldBilinmeyen, currentLanguage)}</span></>}</p>
             <div className="grid grid-cols-2 gap-3 mb-4">
               <div className="bg-amber-50 rounded-xl p-3 text-center">
                 <div className="text-xl font-black text-amber-600">{byStatus.Pending.length}</div>
                 <div className="text-[10px] text-gray-500">Pending</div>
-                <div className="text-[9px] text-amber-400">{fmtAna(byStatus.Pending.reduce((s,o)=>s+o.totalPrice,0),'full',0)}</div>
+                <div className="text-[9px] text-amber-400">{fmtAna(tutarToplami(byStatus.Pending).toplam,'full',0)}</div>
               </div>
               <div className="bg-blue-50 rounded-xl p-3 text-center">
                 <div className="text-xl font-black text-blue-600">{byStatus.Processing.length}</div>
                 <div className="text-[10px] text-gray-500">Processing</div>
-                <div className="text-[9px] text-blue-400">{fmtAna(byStatus.Processing.reduce((s,o)=>s+o.totalPrice,0),'full',0)}</div>
+                <div className="text-[9px] text-blue-400">{fmtAna(tutarToplami(byStatus.Processing).toplam,'full',0)}</div>
               </div>
             </div>
             <div className="space-y-1">
               {aging.map((a, i) => (
                 <div key={i} className={`flex justify-between text-xs p-2 rounded-lg ${i >= 2 ? 'bg-red-50' : 'bg-gray-50'}`}>
                   <span className="text-gray-600 font-medium">{a.label}</span>
-                  <span className={`font-bold ${i >= 2 ? '' : 'text-gray-500'}`} style={i >= 2 ? {color: '#ef4444'} : undefined}>{a.orders.length} orders · {fmtAna(a.orders.reduce((s,o)=>s+o.totalPrice,0),'full',0)}</span>
+                  <span className={`font-bold ${i >= 2 ? '' : 'text-gray-500'}`} style={i >= 2 ? {color: '#ef4444'} : undefined}>{a.orders.length} orders · {fmtAna(tutarToplami(a.orders).toplam,'full',0)}</span>
                 </div>
               ))}
             </div>

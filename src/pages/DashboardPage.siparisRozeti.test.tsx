@@ -19,9 +19,15 @@ vi.mock('../firebase', () => ({
   db: {}, storage: {},
   auth: { currentUser: null, onAuthStateChanged: () => () => {} },
 }));
+// O4-B2: ciro rozeti istemcideki siparişlerden + Mikro faturalarından hesaplanır (sunucu özetinden DEĞİL).
+const mikro = vi.hoisted(() => ({ faturalar: [] as Array<Record<string, unknown>>, hazir: true }));
+vi.mock('../lib/dbClient', async (asil) => {
+  const a = await asil<typeof import('../lib/dbClient')>();
+  return { ...a, isCollectionReady: () => mikro.hazir };
+});
 vi.mock('../hooks/useMikroFaturalar', async (asil) => {
   const a = await asil<typeof import('../hooks/useMikroFaturalar')>();
-  return { ...a, useMikroFaturalar: () => [] };
+  return { ...a, useMikroFaturalar: () => mikro.faturalar };
 });
 vi.mock('../hooks/useMikroSiparisler', async (asil) => {
   const a = await asil<typeof import('../hooks/useMikroSiparisler')>();
@@ -50,21 +56,31 @@ const DASH_T = {
   lead_labels: { New: 'Yeni', Contacted: 'İletişimde', Qualified: 'Nitelikli', Proposal: 'Teklif', Negotiation: 'Müzakere', 'Closed Won': 'Kazanıldı' },
 };
 
-// Sunucu özeti: sipariş 17 (önceki 10, fark +7 → «▲ %70.0»); ciro 1.500 (önceki 1.000, fark +500 → «▲ %50.0»).
+// Sunucu özeti: sipariş 17 (önceki 10, fark +7 → «▲ %70.0»). Ciro rozeti artık sunucu özetinden gelmez: bu dosyada istemci verisi
+// bu dönem ₺1.500, önceki dönem ₺1.000 → «▲ %50.0»; özetin ciro alanı (ciro 9.999 / önceki 1) bilerek başka sayı verir.
 const OZET: NonNullable<Props['summaryData']> = {
   orders: { count: 17, prevCount: 10, delta: 7 },
-  revenue: { total: 1500, prev: 1000, delta: 500 },
+  revenue: { total: 9999, prev: 1, delta: 9998 },
   leads: { total: 0, new30: 0 },
   inventory: { total: 0, lowStock: 0 },
   delivered: 0,
 };
 
-function ac(dateRange: Props['dateRange']) {
+const BU_DONEM = new Date(2026, 10, 20, 12).toISOString();
+const ONCEKI_DONEM = new Date(2026, 9, 20, 12).toISOString();
+const VARSAYILAN_SIPARISLER = [
+  { id: 'a', totalPrice: 900, createdAt: BU_DONEM }, { id: 'b', totalPrice: 400, createdAt: ONCEKI_DONEM },
+] as unknown as Props['orders'];
+const VARSAYILAN_FATURALAR = [
+  { yon: 'giden', tutar: 600, tarih: BU_DONEM }, { yon: 'giden', tutar: 600, tarih: ONCEKI_DONEM },
+];
+
+function ac(dateRange: Props['dateRange'], orders: Props['orders'] = VARSAYILAN_SIPARISLER) {
   const bos = () => {};
   const p: Props = {
     currentLanguage: 'tr', currentT: {}, dashT: DASH_T, activeTab: 'dashboard', darkMode: false,
     kpiCurrency: 'TRY', setKpiCurrency: bos,
-    orders: [], leads: [], inventory: [], shipments: [], filteredOrders: [], filteredLeads: [],
+    orders, leads: [], inventory: [], shipments: [], filteredOrders: [], filteredLeads: [],
     exchangeRates: null, user: null, toast: bos, fmtKpi: v => String(v), setActiveTab: bos, canAccess: () => true,
     summaryData: OZET, monthlyTarget: 0, dateRange, setDateRange: bos, dashClock: SIMDI,
     dashVergiDeadlines: [], recentlyViewed: [], setRecentlyViewed: bos, quickNote: '', handleQuickNoteChange: bos,
@@ -83,7 +99,10 @@ function ac(dateRange: Props['dateRange']) {
   };
 }
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(SIMDI); });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(SIMDI);
+  mikro.faturalar = VARSAYILAN_FATURALAR; mikro.hazir = true;
+});
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('Pano — «Toplam Sipariş» değişim rozeti yalnız varsayılan (son 30 gün) aralıkta', () => {
@@ -97,5 +116,33 @@ describe('Pano — «Toplam Sipariş» değişim rozeti yalnız varsayılan (son
     const { siparisRozeti, ciroRozeti } = ac(YIL_BASI);
     expect(siparisRozeti).toBeNull();
     expect(ciroRozeti).toBeNull();
+  });
+});
+
+describe('Pano — ciro rozeti kartla aynı kümeden (O4-B2)', () => {
+  it('Mikro faturalı veri: rozet = panoCirosu(siparişler + giden faturalar) bu dönem / önceki dönem; sunucu özetindeki sayı kullanılmaz', () => {
+    const { ciroRozeti } = ac(VARSAYILAN);
+    expect(ciroRozeti).not.toBeNull();   // (900 + 600) / (400 + 600) → ▲ %50.0
+    expect(screen.queryByText(/%99/)).toBeNull();
+  });
+
+  it('önceki dönem eksik (tarihsiz sipariş) → rozet çizilmez', () => {
+    const orders = [...VARSAYILAN_SIPARISLER, { id: 'c', totalPrice: 50 }] as unknown as Props['orders'];
+    expect(ac(VARSAYILAN, orders).ciroRozeti).toBeNull();
+  });
+
+  it('Mikro faturaları henüz tam gelmediyse (koleksiyon hazır değil) → rozet çizilmez', () => {
+    mikro.hazir = false;
+    expect(ac(VARSAYILAN).ciroRozeti).toBeNull();
+  });
+
+  it('önceki dönem cirosu 0 → yüzde basılmaz', () => {
+    mikro.faturalar = [];
+    const orders = [{ id: 'a', totalPrice: 900, createdAt: BU_DONEM }] as unknown as Props['orders'];
+    const { ciroRozeti } = ac(VARSAYILAN, orders);
+    expect(ciroRozeti).toBeNull();
+    const ciroKarti = screen.getByText('Toplam Gelir').closest('.apple-card');
+    if (!(ciroKarti instanceof HTMLElement)) throw new Error('ciro kartı yok');
+    expect(within(ciroKarti).queryByText(/[▲▼]/)).toBeNull();   // özetteki ciro farkı (₺9.998) mutlak değişim olarak da basılmaz
   });
 });

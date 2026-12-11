@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Papa from 'papaparse';
 import { exportOrdersCSV, exportLeadsCSV, exportInventoryCSV, exportMonthlySummaryCSV, monthlySummaryRows } from './export';
-import type { Order, Lead, InventoryItem } from '../types';
+import type { Order, Lead, InventoryItem, Shipment } from '../types';
 import type { MonthlySummaryRow } from './export';
 
 let satirlar: Record<string, unknown>[] = [];
@@ -75,6 +75,18 @@ describe('exportOrdersCSV', () => {
       siparis({ id: 'o4', source: 'mikro-siparis' } as Partial<Order>),   // Siparişler → Mikro sekmesi eşlemesi
     ], 'tr');
     expect(satirlar.map(r => r['Ödeme Durumu'])).toEqual(['Bilinmiyor (Mikro)', 'Bekliyor', 'Ödendi', 'Bilinmiyor (Mikro)']);
+  });
+  // Onarım turu 3, O3-1 (08.12.2026): «Kargo Firması» sütunu sevkiyat kaydından da dolar (siparişteki `cargoCompany` yalnız Shopify'da yazılır).
+  it('«Kargo Firması»: Shopify siparişinde kendi değeri; yalnız sevkiyatta olan sipariş sevkiyatın firması; ikisi de boşsa BOŞ hücre', () => {
+    const sevkiyatlar: Shipment[] = [{ id: 's1', orderId: 'o2', cargoFirm: 'Aras Kargo', status: 'Pending', date: '2026-12-01', customerName: 'Akdeniz İnşaat', destination: 'Antalya', driver: '', trackingNo: '' }];
+    exportOrdersCSV([
+      siparis({ id: 'o1', cargoCompany: 'Yurtiçi Kargo' }),
+      siparis({ id: 'o2' }),
+      siparis({ id: 'o3' }),
+    ], 'tr', sevkiyatlar);
+    expect(satirlar.map(r => r['Kargo Firması'])).toEqual(['Yurtiçi Kargo', 'Aras Kargo', '']);
+    exportOrdersCSV([siparis({ id: 'o2' })], 'en', sevkiyatlar);
+    expect(satirlar[0]['Carrier']).toBe('Aras Kargo');
   });
   it('EN başlıklar ve karşılıklar', () => {
     exportOrdersCSV([siparis({ source: 'mikro-fatura' } as Partial<Order>)], 'en');

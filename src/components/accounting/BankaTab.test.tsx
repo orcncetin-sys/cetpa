@@ -6,6 +6,8 @@
  * yoksa not yok; hiç bilinen yoksa tutar «—» (0 değil).
  */
 import { describe, it, expect, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import BankaTab from './BankaTab';
 import { ac } from '../../i18n/accounting';
@@ -27,7 +29,7 @@ function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>
       bankSearch="" setBankSearch={bos} bankImportStatus={null} setBankImportStatus={bos}
       bankSortKey="bankName" bankSortDir="asc" toggleBankSort={bos} displayedAccounts={[HESAP]}
       openEditBank={bos} deleteBank={bos} mikroEnabled={false} mikroConnected={false}
-      bankTxLastPull={null} bankTxAutoSync={false} setBankTxAutoSync={bos} pullBankTransactions={bos}
+      bankTxLastPull={null} pullBankTransactions={bos}
       bankTxPulling={false} bankTxSearch="" setBankTxSearch={bos} bankTxFilter="all" setBankTxFilter={bos}
       bankTransactions={[]} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
       showBankModal={modal !== null} setShowBankModal={bos} editingBank={modal?.duzenlenen ?? null}
@@ -73,5 +75,23 @@ describe('BankaTab · hesap formu · Mikro hesabında bakiye kilitli (T-B1-5)', 
     expect(screen.queryByText(ac('tr').mikro_hesabi_bakiye_geceden)).toBeNull();
     ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0, { duzenlenen: null });
     expect(screen.queryAllByText(ac('tr').mikro_hesabi_bakiye_geceden)).toEqual([]);
+  });
+});
+
+// Onarım turu 3, O3-2 (08.12.2026): «Oto Sync» düğmesi tıklanınca yeşile dönüyor, simgesi dönüyordu; hiçbir şey eşitlemiyordu
+// (durumu okuyan etki yoktu). Düğme, durumu ve niteliği kalktı; «Şimdi Çek» yerinde.
+describe('BankaTab · «Oto Sync» düğmesi kalktı (O3-2)', () => {
+  it('Banka hareketleri başlığında «Oto Sync» / «Auto Sync» yok; «Şimdi Çek» yerinde', () => {
+    ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0);
+    expect(screen.queryByText('Oto Sync')).toBeNull();
+    expect(screen.queryByTitle('Otomatik Senkronizasyon')).toBeNull();
+    expect(screen.getByRole('button', { name: ac('tr').simdi_cek })).toBeInTheDocument();
+  });
+  it('kaynak çiti: `bankTxAutoSync` ve `oto_sync` kaynakta (test dosyaları hariç) geçmiyor', () => {
+    const kok = join(process.cwd(), 'src');
+    const gez = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap(e =>
+      e.isDirectory() ? gez(join(d, e.name)) : /\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(d, e.name)] : []);
+    const bulunan = gez(kok).filter(f => /bankTxAutoSync|setBankTxAutoSync|oto_sync|otomatik_senkronizasyon/.test(readFileSync(f, 'utf8')));
+    expect(bulunan).toEqual([]);
   });
 });

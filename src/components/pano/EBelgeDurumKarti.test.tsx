@@ -27,18 +27,19 @@ vi.mock('../../services/authFetch', () => ({ authFetch: (...a: unknown[]) => aut
 
 const APP = kodSatirlari(join(SRC_KOK, 'App.tsx')).map(s => s.kod.trim());
 const PANO = kodSatirlari(join(SRC_KOK, 'pages', 'DashboardPage.tsx')).map(s => s.kod.trim());
+const TABLO = kodSatirlari(join(SRC_KOK, 'lib', 'sekmeYetkileri.ts')).map(s => s.kod.trim());   // TAB_PERMISSIONS (O4-B4'te App.tsx'ten taşındı)
 const KART = kodSatirlari(join(SRC_KOK, 'components', 'pano', 'EBelgeDurumKarti.tsx')).map(s => s.kod.trim());
 const DEPO = kodSatirlari(join(SRC_KOK, 'store', 'dataStore.ts')).map(s => s.kod.trim());
 const adet = (satirlar: string[], parca: string): number => satirlar.filter(k => k.includes(parca)).length;
 
-/** App.tsx TAB_PERMISSIONS'tan bir sekmenin tam + salt okunur rolleri. Satır bulunamazsa fırlatır. */
+/** TAB_PERMISSIONS'tan (lib/sekmeYetkileri.ts) bir sekmenin tam + salt okunur rolleri. Satır bulunamazsa fırlatır. */
 function sekmeRolleri(sekme: string): { full: string[]; readonly: string[] } {
-  const bas = APP.indexOf('const TAB_PERMISSIONS: Record<string, { full: UserRole[]; readonly: UserRole[] }> = {');
-  if (bas < 0) throw new Error('App.tsx: TAB_PERMISSIONS bulunamadı');
-  const bit = APP.indexOf('};', bas);
-  const satir = APP.slice(bas + 1, bit).find(k => k.startsWith(`${sekme}:`));
+  const bas = TABLO.indexOf('export const TAB_PERMISSIONS: Record<string, { full: UserRole[]; readonly: UserRole[] }> = {');
+  if (bas < 0) throw new Error('sekmeYetkileri.ts: TAB_PERMISSIONS bulunamadı');
+  const bit = TABLO.indexOf('};', bas);
+  const satir = TABLO.slice(bas + 1, bit).find(k => k.startsWith(`${sekme}:`));
   const m = satir && /\{\s*full:\s*\[([^\]]*)\],\s*readonly:\s*\[([^\]]*)\]\s*\}/.exec(satir);
-  if (!m) throw new Error(`App.tsx TAB_PERMISSIONS: '${sekme}' satırı okunamadı`);
+  if (!m) throw new Error(`sekmeYetkileri.ts TAB_PERMISSIONS: '${sekme}' satırı okunamadı`);
   const roller = (liste: string): string[] => [...liste.matchAll(/UserRole\.(\w+)/g)].map(x => {
     const deger = UserRole[x[1] as keyof typeof UserRole];
     if (deger === undefined) throw new Error(`UserRole.${x[1]} tanımsız`);

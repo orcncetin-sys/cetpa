@@ -71,6 +71,12 @@ const SortIcon = ({ col, config }: { col: string; config: { key: string; dir: 'a
 interface CommissionRule { id: string; tier: string; targetAmount: number; commissionRate: number; bonusRate: number; period: 'monthly' | 'quarterly'; }
 interface SupportTicket { id: string; title: string; customerName: string; description?: string; priority: 'low' | 'medium' | 'high'; status: 'open' | 'in_progress' | 'resolved'; orderId?: string; assignedTo?: string; createdAt?: unknown; }
 
+/** `contracts` satırı: bu ekranın formu hepsini yazar; Hukuk gibi başka ekranlar eksik alanla yazabilir → alanlar isteğe bağlı (O4-B1). */
+export interface CrmSozlesme {
+  id: string; customerName?: string; title?: string; value?: number; startDate?: string; endDate?: string;
+  status?: string; autoRenew?: boolean; createdAt?: unknown;
+}
+
 interface Props {
   crmTab: string;
   setCrmTab: (tab: string) => void;
@@ -117,6 +123,12 @@ interface Props {
    * yazılıyor ve dinleyici okuyordu (2026-08-28 bulgusu).
    */
   p549Iadeler: IadeSatiri[];
+  /**
+   * Sözleşmeler — `App.tsx`'in `contracts` dinleyicisinden gelen CANLI veri (O4-B1, 08.12.2026). Eskiden burada setter'sız
+   * boş bir yerel state vardı: form kaydediyor, liste hep boş kalıyordu. Aynı koleksiyona başka ekranlar (Hukuk) farklı alanlarla
+   * yazıyor; bu yüzden alanlar isteğe bağlı sayılır, olmayan alan «—» basar.
+   */
+  contracts: CrmSozlesme[];
   trackView: (item: { type: 'order' | 'lead' | 'product'; id: string; label: string; tab: string }) => void;
   setIsEditingLead: React.Dispatch<React.SetStateAction<boolean>>;
   setEmailCompose: React.Dispatch<React.SetStateAction<{ open: boolean; to: string; name: string; subject: string; body: string }>>;
@@ -151,7 +163,7 @@ export default function CRMPage({
   hasFullAccess = () => true, currentLanguage, currentT,
   orders = [], leads = [], inventory = [], exchangeRates, employees = [],
   userRole, user, kpiCurrency, setKpiCurrency,
-  appQuotations = [], activeTab, darkMode, warehouses = [], supportTickets = [], commissionRules = [], p549Iadeler,
+  appQuotations = [], activeTab, darkMode, warehouses = [], supportTickets = [], commissionRules = [], p549Iadeler, contracts,
   trackView, setIsEditingLead, setEmailCompose,
   handleToggleOrderPaid, openConfirm,
   toast, setActiveTab, setIsAddingLead, setSelectedOrder, setIsAddingOrder,
@@ -246,7 +258,6 @@ export default function CRMPage({
   const [campaignForm, setCampaignForm] = useState({ subject: '', body: '', segment: 'all' });
   const [campaignSending, setCampaignSending] = useState(false);
   const [campaignSent, setCampaignSent] = useState<{ count: number; ts: number } | null>(null);
-  const [contracts] = useState<Array<{ id: string; customerName: string; title: string; value: number; startDate: string; endDate: string; status: string; autoRenew: boolean; createdAt?: unknown }>>([]);
   const [contractForm, setContractForm] = useState({ customerName: '', title: '', value: 0, startDate: '', endDate: '', status: 'active', autoRenew: false });
   const [showContractForm, setShowContractForm] = useState(false);
   const [priceOverrides] = useState<Array<{ id: string; requestedBy: string; customerName: string; productName: string; standardPrice: number; requestedPrice: number; reason: string; status: 'pending' | 'approved' | 'rejected'; createdAt?: unknown }>>([]);
@@ -1286,8 +1297,8 @@ export default function CRMPage({
                         return (
                           <div key={c.id} className={`bg-white border rounded-xl p-4 flex items-center gap-4 shadow-sm ${expired ? 'border-red-100' : expiringSoon ? 'border-amber-100' : 'border-gray-100'}`}>
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-bold text-gray-900">{c.title}</p>
-                              <p className="text-xs text-gray-500">{c.customerName} · {fmtKpi(c.value,'full',0)}</p>
+                              <p className="text-sm font-bold text-gray-900">{c.title || '—'}</p>
+                              <p className="text-xs text-gray-500">{c.customerName || '—'} · {typeof c.value === 'number' && Number.isFinite(c.value) ? fmtKpi(c.value,'full',0) : '—'}</p>
                               {c.endDate && (
                                 <p className={`text-[10px] mt-0.5 font-semibold ${expired ? 'text-red-600' : expiringSoon ? 'text-amber-600' : 'text-gray-400'}`}>
                                   {currentLanguage === 'tr'
@@ -3369,8 +3380,8 @@ export default function CRMPage({
                               setRescoreLeadId(selectedLead.id);
                               try {
                                 // 08.12.2026: `scoreLead` `{ score, reasoning }` NESNESİ döndürür; eskiden nesnenin kendisi sayı diye sınanıyor, koşul
-                                // hiç doğru olmuyor, düğme hiçbir şey yapmıyordu. AI hatasında `scoreLead` fırlatmaz, 0 puan döndürür: 0 = puansız,
-                                // adaya YAZILMAZ (bilinmeyen puan yazılmaz) → `else` hata bildirimine düşer.
+                                // hiç doğru olmuyor, düğme hiçbir şey yapmıyordu. AI hatasında `scoreLead` FIRLATIR (onarım turu 2): puan yazılmaz, `catch`
+                                // hata bildirimini gösterir. Eski 0 puan döndüren sürüme karşı `> 0` koşulu da kalır (bilinmeyen puan yazılmaz).
                                 const { score: newScore } = await scoreLead(selectedLead as unknown as Record<string, unknown>);
                                 if (typeof newScore === 'number' && Number.isFinite(newScore) && newScore > 0) {
                                   await updateDoc(doc(db, 'leads', selectedLead.id), { score: newScore, scoredAt: serverTimestamp() });

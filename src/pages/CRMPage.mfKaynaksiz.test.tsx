@@ -61,7 +61,7 @@ async function ac(crmTab: string, orders: Order[], selectedLead: Lead | null = n
         selectedLead={selectedLead} setSelectedLead={bos} hasFullAccess={() => true}
         currentLanguage="tr" currentT={{}} orders={orders} leads={[]} inventory={[]} exchangeRates={null} employees={[]}
         userRole={UserRole.Admin} user={{ uid: 'u-1', email: 'u@example.test' }} kpiCurrency="TRY" setKpiCurrency={bos}
-        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]}
+        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]} contracts={[]}
         trackView={bos} setIsEditingLead={bos} setEmailCompose={bos} handleToggleOrderPaid={bos} openConfirm={bos} toast={bos}
         setActiveTab={bos} setIsAddingLead={bos} setSelectedOrder={bos} setIsAddingOrder={bos} logAuditAction={async () => {}}
       />

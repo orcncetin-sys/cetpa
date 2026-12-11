@@ -163,6 +163,9 @@ export default function CariEkstrePanel({
   const [rows, setRows]       = useState<AgingRow[]>([]);
   const [buckets, setBuckets] = useState<AgingBuckets>({ current: 0, d30: 0, d60: 0, d90: 0, over90: 0 });
   const [loading, setLoading] = useState(true);
+  /** Mikro ekstresi yüklenemedi (uç `success: false` ya da ağ hatası): dolu metin = sunucu iletisi ya da genel ileti.
+   *  Eskiden sessizdi: boş tablo + ₺0 toplamlar «hareket yok» gibi okunuyordu. */
+  const [hata, setHata] = useState<string | null>(null);
   // Gerçek zamanlı hareketlerden hesaplanan bakiye — leads.balance gibi Mikro'yla
   // hiç senkronlanmayan/stale bir prop'a güvenmek yerine (2026-08-13 bildirimi:
   // Müşteri Adayı ekranında Bakiye hep ₺0,00 görünüyordu, oysa aynı cari Cariler
@@ -198,11 +201,17 @@ export default function CariEkstrePanel({
     if (!mikroModu) return;
     let iptal = false;
     setLoading(true);
+    setHata(null);
+    const yuklenemedi = (sunucuIletisi?: unknown) => {
+      const ileti = typeof sunucuIletisi === 'string' ? sunucuIletisi.trim() : '';
+      setHata(ileti ? `${t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'}: ${ileti}` : (t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'));
+      setLoading(false);
+    };
     authFetch(`/api/mikro/cari-hareket/${encodeURIComponent(cariKod!)}`)
       .then(r => r.json())
-      .then((json: { success: boolean; satirlar?: Record<string, unknown>[] }) => {
+      .then((json: { success: boolean; error?: unknown; satirlar?: Record<string, unknown>[] }) => {
         if (iptal) return;
-        if (!json.success) { setLoading(false); return; }
+        if (!json.success) { setRows([]); setComputedBalance(null); yuklenemedi(json.error); return; }
         const now = Date.now();
         const newBuckets: AgingBuckets = { current: 0, d30: 0, d60: 0, d90: 0, over90: 0 };
         const newRows: AgingRow[] = [];
@@ -275,7 +284,7 @@ export default function CariEkstrePanel({
         setComputedBalance(balanceAcc);
         setLoading(false);
       })
-      .catch(() => { if (!iptal) setLoading(false); });
+      .catch(() => { if (!iptal) { setRows([]); setComputedBalance(null); yuklenemedi(); } });
     return () => { iptal = true; };
   }, [mikroModu, cariKod, t, customerName]);
 
@@ -379,17 +388,28 @@ export default function CariEkstrePanel({
         </button>
       </div>
 
+      {hata && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" />{hata}
+        </div>
+      )}
+
       {/* KPI row */}
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-blue-50 rounded-xl p-3 text-center">
           <div className="text-[10px] text-blue-500 font-bold uppercase">{mikroModu ? (agingYonu === 'ap' ? (t ? 'Toplam Borcumuz' : 'Total Payable') : (t ? 'Toplam Alacağımız' : 'Total Receivable')) : (t ? 'Toplam Alacak' : 'Total AR')}</div>
-          <div className="text-base font-bold text-blue-700">{fmt(totalAR)}</div>
+          <div className="text-base font-bold text-blue-700">{hata ? '—' : fmt(totalAR)}</div>
         </div>
         <div className={`rounded-xl p-3 text-center ${overdueAR > 0 ? 'bg-red-50' : 'bg-green-50'}`}>
           <div className={`text-[10px] font-bold uppercase ${overdueAR > 0 ? 'text-red-500' : 'text-green-500'}`}>{mikroModu && agingYonu === 'ap' ? (t ? 'Vadesi Geçmiş (borcumuz)' : 'Overdue (payable)') : (t ? 'Vadesi Geçmiş' : 'Overdue')}</div>
-          <div className={`text-base font-bold ${overdueAR > 0 ? 'text-red-700' : 'text-green-700'}`}>{fmt(overdueAR)}</div>
+          <div className={`text-base font-bold ${overdueAR > 0 ? 'text-red-700' : 'text-green-700'}`}>{hata ? '—' : fmt(overdueAR)}</div>
         </div>
-        {mikroModu && (computedBalance !== null || balance !== undefined) ? (() => {
+        {mikroModu && hata ? (
+          <div className="rounded-xl p-3 text-center bg-gray-50">
+            <div className="text-[10px] font-bold uppercase text-gray-500">{t ? 'Bakiye' : 'Balance'}</div>
+            <div className="text-base font-bold text-gray-700">—</div>
+          </div>
+        ) : mikroModu && (computedBalance !== null || balance !== undefined) ? (() => {
           // Bakiye: eksi = Cetpa borçlu (yeşil), artı = cari borçlu (kırmızı).
           // computedBalance TERCİH EDİLİR — aynı ekranda gösterilen hareketlerden
           // canlı hesaplanır, aksi halde `balance` prop'una düşülür (ör. Müşteri
@@ -442,7 +462,7 @@ export default function CariEkstrePanel({
 
         {loading ? (
           <div className="py-10 text-center text-sm text-gray-400">{t ? 'Yükleniyor…' : 'Loading…'}</div>
-        ) : displayed.length === 0 ? (
+        ) : hata ? null : displayed.length === 0 ? (
           <div className="py-10 text-center">
             <CheckCircle2 className="w-8 h-8 text-green-400 mx-auto mb-2" />
             <p className="text-sm text-gray-500 font-medium">

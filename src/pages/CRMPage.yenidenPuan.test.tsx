@@ -61,7 +61,7 @@ async function ac(dil: 'tr' | 'en' = 'tr', onay = true): Promise<void> {
         selectedLead={ADAY} setSelectedLead={setSelectedLead} hasFullAccess={() => true}
         currentLanguage={dil} currentT={{}} orders={[]} leads={[ADAY]} inventory={[]} exchangeRates={null} employees={[]}
         userRole={UserRole.Admin} user={{ uid: 'satisci-1', email: 'satisci@example.test' }} kpiCurrency="TRY" setKpiCurrency={bos}
-        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]}
+        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]} contracts={[]}
         trackView={bos} setIsEditingLead={bos} setEmailCompose={bos} handleToggleOrderPaid={bos} openConfirm={bos} toast={toast}
         setActiveTab={bos} setIsAddingLead={bos} setSelectedOrder={bos} setIsAddingOrder={bos} logAuditAction={async () => {}}
         aiOnayli={onay}

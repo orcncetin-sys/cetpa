@@ -139,13 +139,21 @@ describe('eBelgeIndir — rol kapısı: geçemeyen rolde istek HİÇ atılmaz (�
 });
 
 describe('eBelgeIndir — istek: yol ortak tablo anahtarından, PDF gövdesi yön TAŞIMAZ (H1)', () => {
-  it('PDF: UUID varsa { uuid }, yoksa { faturaGuid } — hiçbir dalda `yon` yok (istek yön taşısa da)', async () => {
+  it('PDF: GELEN → { uuid } (GelenFaturaPdfV2); GİDEN + fatura GUID\'i → yalnız { faturaGuid } (FaturaPdfV2; giden faturanın ETTN\'i de olsa uuid GİTMEZ); gövdede `yon` yok', async () => {
     basarili();
     await eBelgeIndir(istek('pdf', { yon: 'gelen' }), true);
+    await eBelgeIndir(istek('pdf', { yon: 'giden' }), true);                    // onarım turu 2 (O2-6): giden fatura, UUID'si olsa da giden yönteme
     await eBelgeIndir(istek('pdf', { uuid: undefined, yon: 'giden' }), true);
+    await eBelgeIndir(istek('pdf', { uuid: undefined, yon: 'gelen' }), true);
+    await eBelgeIndir(istek('pdf', { yon: undefined }), true);                  // yön bilinmiyorsa eski davranış: UUID varsa { uuid }
+    await eBelgeIndir(istek('pdf', { faturaGuid: undefined, yon: 'giden' }), true);   // giden ama GUID yok (başlıksız kayıt): elde yalnız UUID var
     expect(atilan()).toEqual([
       { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { uuid: UUID } },
       { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { faturaGuid: GUID } },
+      { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { faturaGuid: GUID } },
+      { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { faturaGuid: GUID } },
+      { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { uuid: UUID } },
+      { url: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { uuid: UUID } },
     ]);
   });
 

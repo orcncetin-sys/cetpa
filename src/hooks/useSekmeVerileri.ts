@@ -129,19 +129,23 @@ export function useSekmeVerileri({
   }, [user?.uid, activeTab]);
 
   useEffect(() => {
-    if (activeTab !== 'muhasebe' || muhasebeTab !== 'bilanco') return;
+    // Listeyi OKUYAN alt sekmeler: Bilanço (kasa / banka toplamı) ve Banka (CSV ekstre penceresinin hesap listesi).
+    // Eskiden yalnız Bilanço'da açılıyordu: doğrudan Banka sekmesine girilince pencere «önce hesap ekleyin» diyordu.
+    if (activeTab !== 'muhasebe' || (muhasebeTab !== 'bilanco' && muhasebeTab !== 'banka')) return;
     // Eşleme TEK KAYNAK `utils/pano/raporVeriKatmani` (Faz 3 5/n): dönen ŞEKİL aynı,
     // tek fark bilinmeyen sayının artık ₺0 DEĞİL NaN olması — Bilanço tüketicileri
     // (`dovizTopla`/`duranVarlik`) NaN'ı zaten "bilinmeyen" sayıp '—' + satır notu basıyor,
     // ama okuma anında doğan sahte sıfır o kapıyı etkisiz kılıyordu.
-    const unsubBank = onSnapshot(collection(db, 'bankAccounts'), snap => {
+    return onSnapshot(collection(db, 'bankAccounts'), snap => {
       setP547BankAccounts(sortByCreatedAt(snap.docs.map(d => bankaHesabiOku({ id: d.id, ...d.data() }))));
     }, () => setP547BankAccounts([]));
-    const unsubFA = onSnapshot(collection(db, 'sabitKiymetler'), snap => {
+  }, [activeTab, muhasebeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'muhasebe' || muhasebeTab !== 'bilanco') return;
+    return onSnapshot(collection(db, 'sabitKiymetler'), snap => {
       setP547FixedAssets(sortByCreatedAt(snap.docs.map(d => sabitKiymetOku({ id: d.id, ...d.data() }))));
     }, () => setP547FixedAssets([]));
-    return () => { unsubBank(); unsubFA(); };
-   
   }, [activeTab, muhasebeTab]);
 
   useEffect(() => {

@@ -43,6 +43,7 @@ import { faturaTakipSiparisleri, faturaTakipMikroOzeti } from '../utils/muhasebe
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
 import { oc } from '../i18n/ortak';
 import { mc } from '../i18n/muhasebe';
+import { EsikNotlari } from '../components/EsikNotlari';
 
 const SabitKiymetModule    = React.lazy(() => import('../components/SabitKiymetModule'));
 const MaliyetMerkeziModule = React.lazy(() => import('../components/MaliyetMerkeziModule'));
@@ -121,7 +122,10 @@ interface Props {
   setApCurrency: React.Dispatch<React.SetStateAction<'TRY' | 'USD' | 'EUR'>>;
 
   p607ReminderDays: number[];
-  setP607ReminderDays: React.Dispatch<React.SetStateAction<number[]>>;
+  setP607ReminderDays: (gunler: number[]) => void;
+  /** D1: eşiği değiştirme yetkisi (rbac `settings` yazma) ve «kayıtlı değer okunamadı» durumu (useMuhasebeEsikleri). */
+  esikYazabilir: boolean;
+  esikOkunamadi: boolean;
 
   bankBalance: number;
   setBankBalance: React.Dispatch<React.SetStateAction<number>>;
@@ -150,7 +154,7 @@ interface Props {
   p559Customer: string;
   setP559Customer: React.Dispatch<React.SetStateAction<string>>;
   p560ApprovalThreshold: number;
-  setP560ApprovalThreshold: React.Dispatch<React.SetStateAction<number>>;
+  setP560ApprovalThreshold: (limit: number) => void;
 
   p563PnlCurrency: 'TRY' | 'USD' | 'EUR';
   setP563PnlCurrency: React.Dispatch<React.SetStateAction<'TRY' | 'USD' | 'EUR'>>;
@@ -245,7 +249,7 @@ export default function MuhasebePage(props: Props) {
     muhasebeTab, setMuhasebeTab, muhasebeAccountingTab, setMuhasebeAccountingTab,
     budgets, setBudgets, allBudgetsFirestore, setAllBudgetsFirestore, budgetDraft, setBudgetDraft, budgetMonth, setBudgetMonth, butceCurrency, setButceCurrency,
     apPurchaseOrders, setApPurchaseOrders, apCurrency, setApCurrency,
-    p607ReminderDays, setP607ReminderDays,
+    p607ReminderDays, setP607ReminderDays, esikYazabilir, esikOkunamadi,
     bankBalance, setBankBalance, bankBalanceDraft, setBankBalanceDraft, bankBalanceEditing, setBankBalanceEditing, reconMonth, setReconMonth,
     p547BankAccounts, setP547BankAccounts, p547FixedAssets, setP547FixedAssets,
     p548Masraflar, setP548Masraflar, p548Form, setP548Form, p548Draft, setP548Draft,
@@ -452,10 +456,11 @@ export default function MuhasebePage(props: Props) {
                               <div className="flex items-center gap-2 text-xs text-gray-500">
                                 {mc(tr607).esikler_gun}
                                 {p607ReminderDays.map((d,i)=>(
-                                  <input key={i} type="number" value={d} onChange={e=>{
+                                  <input key={i} type="number" value={d} disabled={!esikYazabilir} onChange={e=>{
                                     const next=[...p607ReminderDays]; next[i]=Number(e.target.value); setP607ReminderDays(next);
-                                  }} className="apple-input px-2 py-0.5 text-xs w-12 text-center"/>
+                                  }} className="apple-input px-2 py-0.5 text-xs w-12 text-center disabled:opacity-60"/>
                                 ))}
+                                <EsikNotlari yazabilir={esikYazabilir} okunamadi={esikOkunamadi} dil={currentLanguage} />
                               </div>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2481,8 +2486,9 @@ export default function MuhasebePage(props: Props) {
                           </div>
                           <div className="flex items-center gap-2 text-xs text-gray-500">
                             <label>{mc(tr560).limit}</label>
-                            <input type="number" className="apple-input text-xs px-2 py-1 w-24" value={p560ApprovalThreshold}
-                              onChange={e => setP560ApprovalThreshold(Number(e.target.value))} />
+                            <input type="number" className="apple-input text-xs px-2 py-1 w-24 disabled:opacity-60" value={p560ApprovalThreshold}
+                              disabled={!esikYazabilir} onChange={e => setP560ApprovalThreshold(Number(e.target.value))} />
+                            <EsikNotlari yazabilir={esikYazabilir} okunamadi={esikOkunamadi} dil={currentLanguage} />
                           </div>
                         </div>
                         <div className="space-y-2">

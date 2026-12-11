@@ -80,13 +80,13 @@ const KARAR_KILIDI: Partial<Record<EntegrasyonKapiliUc, AppRole[]>> = {
   'POST /api/inventory/auto-reorder': ['Logistics', 'Accounting', 'Sales'],     // A1 — Stok sekmesi (Lojistik tam, Muhasebe / Satış salt okunur)
 };
 
-/** App.tsx `TAB_PERMISSIONS` satırından sekmeyi gören İÇ roller (tam + salt okunur). Ayarlar sekmesi App.tsx'te ayrıca
+/** `TAB_PERMISSIONS` satırından (lib/sekmeYetkileri.ts; O4-B4'te App.tsx'ten taşındı) sekmeyi gören İÇ roller (tam + salt okunur). Ayarlar sekmesi App.tsx'te ayrıca
  *  Yönetici / Müdür / sahip koşuluyla çizilir — tablo satırı aynı kümeyi söyler. */
 function sekmeyiGorenler(sekme: string): AppRole[] {
-  const app = kodSatirlari(join(SRC_KOK, 'App.tsx')).map(s => s.kod.trim());
+  const app = kodSatirlari(join(SRC_KOK, 'lib', 'sekmeYetkileri.ts')).map(s => s.kod.trim());
   const desen = new RegExp(`^'?${kacis(sekme)}'?:\\s+\\{ full: \\[([^\\]]*)\\], readonly: \\[([^\\]]*)\\] \\},`);
   const satir = app.filter(k => desen.test(k));
-  if (satir.length !== 1) throw new Error(`App.tsx TAB_PERMISSIONS: '${sekme}' satırı ${satir.length} kez bulundu`);
+  if (satir.length !== 1) throw new Error(`sekmeYetkileri.ts TAB_PERMISSIONS: '${sekme}' satırı ${satir.length} kez bulundu`);
   const roller = [...satir[0].matchAll(/UserRole\.(\w+)/g)].map(m => m[1]);
   const bilinmeyen = roller.filter(r => !(APP_ROLES as readonly string[]).includes(r));
   if (bilinmeyen.length) throw new Error(`'${sekme}': tanınmayan rol ${bilinmeyen.join(', ')}`);

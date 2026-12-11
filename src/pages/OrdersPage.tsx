@@ -50,6 +50,7 @@ import { logFirestoreError as handleFirestoreError, OperationType } from '../uti
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { exportOrdersCSV } from '../utils/export';
+import { siparisKargoFirmasi } from '../utils/siparisler/siparisKargoFirmasi';
 import { formatInCurrency, paraYaz, kisaTutar } from '../utils/currency';
 import { registerTurkishFont } from '../utils/pdfFont';
 import AIInlineNudge from '../components/AIInlineNudge';
@@ -712,7 +713,7 @@ export default function OrdersPage({
   };
 
   /** Dönen değer: durum GERÇEKTEN yazıldı mı. Çağıran yerel (iyimser) durumu yalnız `true`da günceller. */
-  const handleUpdateOrderStatus = async (orderId: string, status: Order['status'], secenek: { irsaliyeSor?: boolean } = {}): Promise<boolean> => {
+  const handleUpdateOrderStatus = async (orderId: string, status: Order['status'], secenek: { irsaliyeSor?: boolean; hataBildirme?: boolean } = {}): Promise<boolean> => {
     const ord = yazilabilirSiparis(orderId);
     if (!ord) return false;
     try {
@@ -748,6 +749,8 @@ export default function OrdersPage({
       return true;
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
+      // Eskiden yalnız konsol: seçici sessizce eski değere dönüyordu. Toplu işlem (`hataBildirme: false`) sayıyı sonda tek bildirimle söyler.
+      if (secenek.hataBildirme !== false) toast(sunucuHataMetni(error) ?? (currentLanguage === 'tr' ? 'Durum güncellenemedi' : 'Could not update the status'), 'error');
       return false;
     }
   };
@@ -844,7 +847,7 @@ export default function OrdersPage({
                           // yazılır ve `'İstanbul'.toLowerCase().includes('istanbul')` YANLIŞTIR (i + birleşik nokta).
                           eslesir(orderSearch, teslimatAdresiMetni(o)))
                         );
-                        exportOrdersCSV(filtered, currentLanguage);
+                        exportOrdersCSV(filtered, currentLanguage, shipments);
                         toast(
                           currentLanguage === 'tr'
                             ? `${filtered.length} sipariş CSV olarak indirildi`
@@ -1076,11 +1079,15 @@ export default function OrdersPage({
                             : 0;
                           // Mikro kaynaklı kayıtlar ATLANIR (Cetpa'da değiştirilmez) — kaç tane olduğu söylenir, tek tek uyarı basılmaz.
                           const atlanan = [...selectedOrderIds].filter(id => { const x = orders.find(o => o.id === id); return !x || !yerelDegistirilebilir(x); }).length;
+                          let guncellenen = 0, basarisiz = 0;
                           for (const id of selectedOrderIds) {
                             const x = orders.find(o => o.id === id);
                             if (!x || !yerelDegistirilebilir(x)) continue;
-                            await handleUpdateOrderStatus(id, s, { irsaliyeSor: false });
+                            if (await handleUpdateOrderStatus(id, s, { irsaliyeSor: false, hataBildirme: false })) guncellenen++; else basarisiz++;
                           }
+                          if (basarisiz > 0) toast(currentLanguage === 'tr'
+                            ? `${guncellenen} güncellendi, ${basarisiz} güncellenemedi`
+                            : `${guncellenen} updated, ${basarisiz} could not be updated`, 'error');
                           if (atlanan > 0) toast(currentLanguage === 'tr'
                             ? `${atlanan} Mikro kaydı atlandı — durumları Mikro'da değişir.`
                             : `${atlanan} Mikro record(s) skipped — change them in Mikro.`, 'info');
@@ -3430,7 +3437,7 @@ export default function OrdersPage({
                 ];
                 const cargoMap576: Record<string, number> = {};
                 periodOrders.forEach(o => {
-                  const c = o.cargoCompany || (oc(tr576).bilinmiyor);
+                  const c = siparisKargoFirmasi(o, shipments) || (oc(tr576).bilinmiyor);
                   cargoMap576[c] = (cargoMap576[c]||0) + 1;
                 });
                 const cargos576 = Object.entries(cargoMap576).sort((a,b)=>b[1]-a[1]).slice(0,5);
@@ -3854,8 +3861,8 @@ export default function OrdersPage({
               {(() => {
                 const cargoMap: Record<string, { total: number; delivered: number; inTransit: number }> = {};
                 for (const o of orders) {
-                  if (!o.cargoCompany) continue;
-                  const k = o.cargoCompany;
+                  const k = siparisKargoFirmasi(o, shipments);
+                  if (!k) continue;
                   cargoMap[k] = cargoMap[k] || { total: 0, delivered: 0, inTransit: 0 };
                   cargoMap[k].total += 1;
                   if (o.status === 'Delivered') cargoMap[k].delivered += 1;

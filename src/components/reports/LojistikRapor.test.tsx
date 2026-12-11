@@ -352,3 +352,41 @@ describe('«Son Siparişler» — tablo EN YENİ 8 siparişi gösterir', () => {
     expect(sutun(2)).toEqual(['Atatürk Cad. No:5, Ankara', 'Çorum', 'İzmir', 'Şanlıurfa', 'Zonguldak']);
   });
 });
+
+// Onarım turu 3, O3-1 (08.12.2026): kargo firması sevkiyat kaydına girilir; iki «Kargo Firması Performansı» kartı siparişteki
+// (yalnız Shopify'ın yazdığı) `cargoCompany`yı okuyordu ve hiç çizilmiyordu.
+describe('LojistikRapor · kargo firması sevkiyat kaydından okunur (O3-1)', () => {
+  const sevkiyat = (orderId: string, cargoFirm: string) => ({
+    id: `sv-${orderId}`, orderId, cargoFirm, customerName: 'x', destination: 'y', driver: '', date: '2026-12-01', status: 'In Transit' as const, trackingNo: '',
+  });
+  const cizSevkiyatli = (orders: Order[], shipments: ReportsProps['shipments']) => render(
+    <Sarmal orders={orders} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]}
+      externalTab="lojistik" shipments={shipments} />,
+  );
+  const bes = (ek: Partial<Siparis> = {}): Siparis[] => [
+    siparis({ id: 'k1', ...ek }), siparis({ id: 'k2' }), siparis({ id: 'k3' }), siparis({ id: 'k4' }), siparis({ id: 'k5' }),
+  ];
+
+  it('yalnız sevkiyatta kargo firması olan sipariş: «Kargo Firması Performansı» kartı firma adıyla çizilir', () => {
+    cizSevkiyatli(bes(), [sevkiyat('k1', 'Aras Kargo'), sevkiyat('k2', 'Aras Kargo'), sevkiyat('k3', 'MNG Kargo')]);
+    expect(screen.getAllByText(/Kargo Firması Performansı/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Aras Kargo').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MNG Kargo').length).toBeGreaterThan(0);
+  });
+  it('ikinci kart (sipariş / ciro dağılımı): sevkiyattaki firma sipariş sayısıyla gelir; 30 günlük «Cargo» sayaçları sevkiyatı sayar', () => {
+    const yeniler = bes().map(o => ({ ...o, createdAt: new Date() }));
+    cizSevkiyatli(yeniler, [sevkiyat('k1', 'Aras Kargo'), sevkiyat('k2', 'Aras Kargo'), sevkiyat('k3', 'MNG Kargo')]);
+    expect(screen.getByText('2 orders')).toBeInTheDocument();
+    expect(screen.getByText('1 orders')).toBeInTheDocument();
+    expect(screen.getByText('Orders with Cargo (30d)').previousElementSibling?.textContent).toBe('3');
+    expect(screen.getByText('No Cargo Assigned').previousElementSibling?.textContent).toBe('2');
+  });
+  it('Shopify siparişi (`cargoCompany` dolu) eskisi gibi, sevkiyat listesi olmadan da çizilir', () => {
+    cizSevkiyatli(bes({ cargoCompany: 'Yurtiçi Kargo' }), undefined);
+    expect(screen.getAllByText('Yurtiçi Kargo').length).toBeGreaterThan(0);
+  });
+  it('ikisi de boş: kart çizilmez', () => {
+    cizSevkiyatli(bes(), []);
+    expect(screen.queryAllByText(/Kargo Firması Performansı/)).toEqual([]);
+  });
+});

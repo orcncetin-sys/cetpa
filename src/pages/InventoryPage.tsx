@@ -13,12 +13,13 @@ import { doc, collection, addDoc, updateDoc, deleteDoc, serverTimestamp } from '
 import { cn } from '../lib/utils';
 import { itemCostTRY } from '../utils/cost';
 import { paraYaz } from '../utils/currency';
-import { zamanMs, zamanDate, gunBasi, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
+import { gunBasi, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import AIInlineNudge from '../components/AIInlineNudge';
 import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { LabelItem } from '../components/LabelSheetModal';
 import type { InventoryItem, Order, Warehouse, InventoryMovement, Consignment, StockDiscrepancy } from '../types';
 import { oc } from '../i18n/ortak';
+import { satilanMiktarlari, hareketSayim, normalizeHareket, urunHaritasi } from '../lib/stokHareket';
 
 const InventoryView = React.lazy(() => import('../components/InventoryView'));
 
@@ -41,6 +42,8 @@ interface Props {
   warehouses: Warehouse[];
   consignments: Consignment[];
   stockDiscrepancies: StockDiscrepancy[];
+  /** Genel aramadan ürün açma isteği (`InventoryView`e geçer). */
+  aramaIstegi?: { sku: string; sayac: number } | null;
   exchangeRates: Record<string, number> | null;
   fmtKpi: (value: number, format?: 'full' | 'K', decimals?: number) => string;
   toast: (msg: string, type?: string) => void;
@@ -113,11 +116,26 @@ export default function InventoryPage(props: Props) {
     p588Consign, setP588Consign, p588ShowForm, setP588ShowForm, p588Draft, setP588Draft,
     p611Period, setP611Period,
     p642Warranties, setP642Warranties, p642ShowForm, setP642ShowForm, p642Draft, setP642Draft,
-    p644Horizon, setP644Horizon,
+    p644Horizon, setP644Horizon, aramaIstegi,
   } = props;
   // Kalıcılaştırma (2026-07-21): düzenleme modu kimlikleri
   const [p588EditId, setP588EditId] = React.useState<string | null>(null);
   const [p579EditId, setP579EditId] = React.useState<string | null>(null);
+
+  // Devir Hızı ve Talep Tahmini kartları hareketleri BİR kez normalleştirilmiş okur: Mikro satırı (`sth_*`) Cetpa biçimine çevrilir.
+  // Kartlar yalnız bu sayfaya gelen en yeni hareketlerle (App: STOK_SAYFASI_HAREKET_SAYISI) hesaplar; alt satırda bu söylenir.
+  const hareketler = React.useMemo(() => {
+    const sku = urunHaritasi(inventory);
+    return inventoryMovements.map(m => normalizeHareket(m, sku));
+  }, [inventory, inventoryMovements]);
+  const okunamayanHareket = React.useMemo(() => hareketler.filter(m => hareketSayim(m) === null).length, [hareketler]);
+  const hareketNotu = (tr: boolean): string => {
+    const bas = tr
+      ? `Son ${hareketler.length} hareketten hesaplandı (daha eski hareketler dâhil değil); yalnız satış satırları, satış iadesi düşüldü.`
+      : `Calculated from the latest ${hareketler.length} movements (older ones not included); sales rows only, sales returns deducted.`;
+    if (okunamayanHareket === 0) return bas;
+    return `${bas} ${tr ? `${okunamayanHareket} satırın sınıfı (satış / iade) ya da miktarı okunamadı, sayılmadı.` : `${okunamayanHareket} rows had no readable class (sale / return) or quantity and were skipped.`}`;
+  };
 
   return (
             <motion.div key="inventory" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
@@ -144,6 +162,7 @@ export default function InventoryPage(props: Props) {
                 exchangeRates={exchangeRates}
                 consignments={consignments}
                 stockDiscrepancies={stockDiscrepancies}
+                aramaIstegi={aramaIstegi}
               />
 
               {/* ── Phase 94: Inventory KPI Summary Strip ── */}
@@ -328,26 +347,16 @@ export default function InventoryPage(props: Props) {
                 const MS_30D = 30 * 24 * 60 * 60 * 1000;
                 const MS_60D = 60 * 24 * 60 * 60 * 1000;
 
-                // Build monthly consumption map: productName → [last30, prev30]
-                const cons: Record<string, { last30: number; prev30: number }> = {};
-                for (const m of inventoryMovements) {
-                  if (m.type !== 'out') continue;
-                  const ts = zamanMs(m.timestamp);
-                  if (ts === null) continue;
-                  const age = now114 - ts;
-                  const key = (m.productId as string | undefined) || m.productName;
-                  cons[key] = cons[key] || { last30: 0, prev30: 0 };
-                  if (age <= MS_30D) cons[key].last30 += m.quantity;
-                  else if (age <= MS_60D) cons[key].prev30 += m.quantity;
-                }
+                // Ürün kimliği → son 30 gün / önceki 30 gün SATILAN (satış − satış iadesi) (ürün `productId` / `sku` ile eşlenir, adla değil)
+                const son30 = satilanMiktarlari(hareketler, inventory, now114 - MS_30D);
+                const onceki30 = satilanMiktarlari(hareketler, inventory, now114 - MS_60D, now114 - MS_30D);
 
                 // Build forecasts for all products with movement data
                 type Forecast = { item: InventoryItem; last30: number; trend: number; nextMonth: number; weeksLeft: number };
                 const forecasts: Forecast[] = [];
                 for (const item of inventory) {
-                  const key = item.id || item.name;
-                  const data = cons[key] ?? cons[item.name];
-                  if (!data || data.last30 === 0) continue;
+                  const data = { last30: son30.get(item.id) ?? 0, prev30: onceki30.get(item.id) ?? 0 };
+                  if (data.last30 === 0) continue;
                   const trend   = data.prev30 > 0 ? ((data.last30 - data.prev30) / data.prev30) * 100 : 0;
                   const nextMonth = Math.ceil(data.last30 * (1 + Math.max(trend / 100, -0.3)));
                   const stock   = item.stockLevel ?? 0;
@@ -402,6 +411,7 @@ export default function InventoryPage(props: Props) {
                       {currentLanguage === 'tr'
                         ? `${forecasts.length} ürün analiz edildi · Stok ömrü = mevcut stok ÷ günlük ortalama çıkış`
                         : `${forecasts.length} products analyzed · Runway = current stock ÷ avg daily outbound`}
+                      <br />{hareketNotu(currentLanguage === 'tr')}
                     </div>
                   </div>
                 );
@@ -1054,16 +1064,10 @@ export default function InventoryPage(props: Props) {
                 const daysMap:{[k:string]:number} = {'30d':30,'90d':90,'180d':180};
                 const days611 = daysMap[p611Period];
                 const cutoff611 = new Date(Date.now() - days611*86400000);
-                const recentOut611 = inventoryMovements.filter(m => {
-                  if (m.type!=='out') return false;
-                  const d = zamanDate(m.timestamp);
-                  return d !== null && d >= cutoff611;
-                });
-                // Aggregate qty out per product name
-                const qtyOut:{[name:string]:number} = {};
-                recentOut611.forEach(m=>{ qtyOut[m.productName]=(qtyOut[m.productName]||0)+(m.quantity||0); });
+                // Ürün kimliği → dönem içi SATILAN (satış − satış iadesi; Mikro ve Cetpa hareketleri; ürün `productId` / `sku` ile eşlenir, adla değil)
+                const qtyOut = satilanMiktarlari(hareketler, inventory, cutoff611.getTime());
                 const rows = inventory.map(item=>{
-                  const sold = qtyOut[item.name]||0;
+                  const sold = qtyOut.get(item.id) ?? 0;
                   const avgStock = (item.stockLevel||0);
                   const turnover = avgStock>0?(sold/avgStock*(365/days611)):0;
                   return {name:item.name,sku:item.sku,stock:item.stockLevel||0,sold,turnover};
@@ -1099,6 +1103,7 @@ export default function InventoryPage(props: Props) {
                         </tbody>
                       </table>
                     </div>
+                    <p className="mt-3 text-[10px] text-gray-400">{hareketNotu(tr611)}</p>
                   </div>
                 );
               })()}

@@ -40,6 +40,8 @@ import { z } from 'zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { Type } from '@google/genai';
 import { geminiDene, geminiHataMesaji } from '../geminiDayanikli.js';
+import { SINIFLAR, hareketSinifi } from '../../lib/stokHareketSinifi.js';
+import { bilinenSayi } from '../../utils/para.js';
 import type { GoogleGenAI } from '@google/genai';
 
 /** server.ts'ten ihtiyaç duyulan HER ŞEY — açık liste (rota-grubu deseni). */
@@ -193,30 +195,39 @@ export function ticaretAjaniRoutes(app: Express, C: TicaretAjaniCtx): void {
   app.post('/api/ai/satis-ajani', C.requireAuth as never, C.requireCollectionAccess('invoices', 'read'), C.requireMfaVerified as never, async (req: Request, res: Response) => {
     const cariKod = String((req.body as { cariKod?: string } | undefined)?.cariKod ?? '').trim();
     if (!cariKod) return res.status(400).json({ success: false, error: 'cariKod gerekli.' });
-    const pool = C.getPgPool();
-    if (!pool) return res.status(503).json({ success: false, error: 'PG yok — satış geçmişi okunamıyor (lokal dev).' });
     try {
       const cid = await C.reqCompanyId(req);
-      // GERÇEK satış geçmişi: bu carinin satış satırları (sth_tip'e değil,
-      // evraktip=4 satış-satırı konvansiyonuna dayanır — fatura-listesi ile aynı).
-      const gecmis = await pool.query(
-        `SELECT h.sth_stok_kod AS sku, SUM(COALESCE(h.sth_miktar,0)) AS toplamMiktar,
-                MAX(h.sth_tarih) AS sonTarih, COUNT(*) AS satirSayisi
-           FROM mikro_stok_hareketleri h
-          WHERE h.sth_evraktip = 4 AND h.sth_cari_kodu = $1
-          GROUP BY h.sth_stok_kod
-          ORDER BY MAX(h.sth_tarih) DESC
-          LIMIT 25`, [cariKod]);
-      if (!gecmis.rows.length) {
+      // GERÇEK satış geçmişi (O4-C2, 08.12.2026): kiracının `inventoryMovements`'ı (gece inen Mikro hareketleri). Eski kaynak
+      // `mikro_stok_hareketleri` aynası yalnız Cetpa'dan fatura / irsaliye gönderilince dolar (canlıda boş) ve kiracı kolonu yoktur.
+      // Satır ORTAK sınıflayıcıyla seçilir (`hareketSinifi`): `satis` eklenir, `satisIadesi` düşer; alış iadesi (aynı evrak tipi 4!)
+      // ve sınıflandırılamayan satır sayılmaz. Net tutar bu uçta gerekmez (modele yalnız miktar ve son tarih gider).
+      const gecmisHaritasi = new Map<string, { miktar: number; sonTarih: string }>();
+      for (const h of await C.loadCompanyDocs('inventoryMovements', cid)) {
+        if (String(h.sth_cari_kodu ?? '').trim() !== cariKod) continue;
+        const sku = String(h.sth_stok_kod ?? '').trim();
+        if (!sku || !bilinenSayi(h.sth_miktar)) continue;
+        if (h.sth_iptal === true || (bilinenSayi(h.sth_iptal) && Number(h.sth_iptal) === 1)) continue;
+        const sinif = hareketSinifi(h);
+        if (sinif !== 'satis' && sinif !== 'satisIadesi') continue;
+        const k = gecmisHaritasi.get(sku) ?? { miktar: 0, sonTarih: '' };
+        k.miktar += SINIFLAR[sinif].isaret * Number(h.sth_miktar);
+        const tarih = String(h.sth_tarih ?? '').slice(0, 10);
+        if (sinif === 'satis' && tarih > k.sonTarih) k.sonTarih = tarih;
+        gecmisHaritasi.set(sku, k);
+      }
+      const gecmisSatirlari = [...gecmisHaritasi.entries()]
+        .filter(([, k]) => k.miktar > 0)
+        .sort((x, y) => (y[1].sonTarih < x[1].sonTarih ? -1 : y[1].sonTarih > x[1].sonTarih ? 1 : 0))
+        .slice(0, 25)
+        .map(([sku, k]) => ({ sku, toplamMiktar: k.miktar, sonTarih: k.sonTarih }));
+      if (!gecmisSatirlari.length) {
         return res.json({ success: true, bos: true,
           mesaj: 'Bu cari için Mikro satış hareketi bulunamadı — öneri üretmek için geçmiş veri gerekli ("Stok Hareketleri" çekilmiş mi?).' });
       }
       const katalog = await katalogHaritasi(cid);
-      const gecmisOzet = gecmis.rows.map(r => {
-        const sku = String(r.sku);
-        const k = katalog.get(sku);
-        return { sku, urun: k?.name ?? sku, toplamMiktar: Number(r.toplammiktar ?? r.toplamMiktar ?? 0),
-                 sonAlim: String(r.sontarih ?? r.sonTarih ?? '').slice(0, 10),
+      const gecmisOzet = gecmisSatirlari.map(r => {
+        const k = katalog.get(r.sku);
+        return { sku: r.sku, urun: k?.name ?? r.sku, toplamMiktar: r.toplamMiktar, sonAlim: r.sonTarih,
                  guncelStok: k?.stockLevel ?? null };
       });
       // Çapraz satış havuzu: stokta olan, bu carinin almadığı ilk 40 ürün.

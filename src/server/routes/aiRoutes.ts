@@ -204,7 +204,7 @@ Context (today: ${today}):
 - Inventory: ${inventoryCtx || 'N/A'}
 
 Based on these trends, respond in ${language} as valid JSON (no markdown fences).
-Rules: topProducts ≤ 5; cashFlow = next 3 months projection; reorderAlerts only for products where stock < 30-day demand. All monetary values in TRY integers.`;
+Rules: topProducts ≤ 5; cashFlow = next 3 months projection; reorderAlerts only for products where stock < 30-day demand, and never for a product whose stock is "?" (unknown). All monetary values in TRY integers.`;
     try {
       const result = await geminiDene(() => client.models.generateContent({
         model: C.resolveGeminiModel(),

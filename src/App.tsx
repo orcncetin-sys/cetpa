@@ -1,3 +1,5 @@
+import { useMuhasebeEsikleri } from './hooks/useMuhasebeEsikleri';
+import { TAB_PERMISSIONS } from './lib/sekmeYetkileri';
 import { useSekmeVerileri } from './hooks/useSekmeVerileri';
 import { useShallow } from 'zustand/react/shallow';
 import { zamanMs, zamanDate, ayAnahtari, gunAnahtari, bugunAnahtari, tarihSaatYaz } from './utils/zaman';
@@ -158,6 +160,7 @@ import {
   type Supplier
 } from './types';
 import { scoreLead } from './services/geminiService';
+import { adayAiAlanlari } from './lib/adayAiPuani';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 // recharts importu KALDIRILDI (2026-08-31 performans ölçümü): 10 sembolün
@@ -310,44 +313,6 @@ function cn(...inputs: ClassValue[]) {
 }
 
 // --- Types ---
-// --- Permission Matrix ---
-// 'full' = full read+write access, 'readonly' = read-only view
-// DIŞ ROL (B2B / Bayi) bu tabloda YER ALMAZ (2026-10-11, şartname dış-rol-kapanışı D5): dış rol ERP kabuğunu görmez,
-// `canAccess` ona her sekmede `false` döner. Çit: components/DisRolEkrani.uygulama.test.tsx.
-const TAB_PERMISSIONS: Record<string, { full: UserRole[]; readonly: UserRole[] }> = {
-  dashboard:     { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales, UserRole.Logistics, UserRole.Accounting, UserRole.HR, UserRole.Purchasing], readonly: [] },
-  crm:           { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales], readonly: [UserRole.Accounting, UserRole.Purchasing] },
-  orders:        { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales], readonly: [UserRole.Accounting, UserRole.Purchasing] },
-  // Online Siparişler: `orders` ile AYNI roller (şartname online-siparis §4). Bu satır ŞART — kayıtsız sekme `canAccess`te
-  // "bilinmeyen sekme: izin ver" dalına düşer ve her İÇ role açılır (dış rol 2026-10-11'den beri hiçbir sekmeyi görmez).
-  // Değişmez: onlineSiparisKaydi.degismez.test.ts.
-  'online-siparisler': { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales], readonly: [UserRole.Accounting, UserRole.Purchasing] },
-  inventory:     { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics, UserRole.Purchasing], readonly: [UserRole.Accounting, UserRole.Sales] },
-  lojistik:      { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics, UserRole.Purchasing], readonly: [UserRole.Accounting, UserRole.Sales] },
-  muhasebe:      { full: [UserRole.Admin, UserRole.Accounting], readonly: [UserRole.Manager] },
-  'satin-alma':  { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics, UserRole.Purchasing], readonly: [UserRole.Accounting] },
-  ik:            { full: [UserRole.Admin, UserRole.Manager, UserRole.HR], readonly: [UserRole.Accounting] },
-  hukuk:         { full: [UserRole.Admin, UserRole.Manager], readonly: [UserRole.Accounting, UserRole.HR] },
-  proje:         { full: [UserRole.Admin, UserRole.Manager], readonly: [UserRole.Sales, UserRole.Logistics, UserRole.Purchasing] },
-  kalite:        { full: [UserRole.Admin, UserRole.Manager], readonly: [UserRole.Logistics, UserRole.Purchasing] },
-  production:    { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics], readonly: [UserRole.Purchasing, UserRole.Quality] },
-  b2b:           { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales], readonly: [UserRole.Accounting] },
-  risk:          { full: [UserRole.Admin, UserRole.Manager, UserRole.Accounting, UserRole.Purchasing], readonly: [UserRole.Sales, UserRole.Logistics] },
-  reports:       { full: [UserRole.Admin, UserRole.Manager, UserRole.Accounting], readonly: [UserRole.Sales, UserRole.Logistics, UserRole.HR, UserRole.Purchasing] },
-  integrations:  { full: [UserRole.Admin], readonly: [UserRole.Manager] },
-  admin:         { full: [UserRole.Admin], readonly: [] },
-  settings:      { full: [UserRole.Admin, UserRole.Manager], readonly: [] },
-  finance:       { full: [UserRole.Admin, UserRole.Accounting, UserRole.Manager], readonly: [UserRole.Sales, UserRole.Logistics, UserRole.Purchasing] },
-  analytics:     { full: [UserRole.Admin, UserRole.Manager, UserRole.Accounting, UserRole.Sales], readonly: [UserRole.Logistics, UserRole.HR, UserRole.Purchasing] },
-  // New ERP modules
-  ebelge:        { full: [UserRole.Admin, UserRole.Accounting, UserRole.Manager], readonly: [] },   // H2 / İ5 (2026-10-11): Satış ve Lojistik sekmeyi GÖRMEZ — liste gelen e-faturayı (tedarikçi fatura no) taşır; küme = rbac.ts `eBelgeler` okuma. Çit: mikroRoutes.rolKapisi.test.ts
-  bakim:         { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics], readonly: [UserRole.Purchasing] },
-  servis:        { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales], readonly: [UserRole.Logistics] },
-  ihracat:       { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics, UserRole.Purchasing], readonly: [UserRole.Accounting] },
-  sube:          { full: [UserRole.Admin, UserRole.Manager], readonly: [UserRole.Accounting, UserRole.Sales] },
-  vergi:         { full: [UserRole.Admin, UserRole.Accounting], readonly: [UserRole.Manager] },
-  lotseri:       { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics], readonly: [UserRole.Purchasing, UserRole.Sales] },
-};
 
 // B2BPortal + SortHeader extracted to separate files
 const B2BPortal = B2BPortalComponent;
@@ -975,22 +940,6 @@ function AppContent() {
     })();
     return () => { cancelled = true; };
   }, [user]);
-  const ACCESS_VALUES = ['✅','👁','📊','❌'] as const;
-  type AccessVal = typeof ACCESS_VALUES[number];
-  const defaultAccessMatrix: { section: string; access: AccessVal[] }[] = [
-    { section: 'Dashboard',       access: ['✅','✅','📊','📊','📊','📊','📊'] },
-    { section: 'CRM & Satış',    access: ['✅','✅','👁','✅','❌','❌','👁'] },
-    { section: 'Envanter',       access: ['✅','✅','👁','👁','✅','❌','✅'] },
-    { section: 'Lojistik & Depo',access: ['✅','✅','👁','👁','✅','❌','👁'] },
-    { section: 'Muhasebe & Finans',access: ['✅','👁','✅','❌','❌','❌','❌'] },
-    { section: 'Satın Alma',     access: ['✅','✅','👁','❌','✅','❌','✅'] },
-    { section: 'İnsan Kaynakları',access: ['✅','✅','👁','❌','❌','✅','❌'] },
-    { section: 'Risk & Uyarılar',access: ['✅','✅','✅','👁','👁','❌','👁'] },
-    { section: 'Raporlar',       access: ['✅','✅','✅','📊','📊','📊','📊'] },
-    { section: 'Entegrasyonlar', access: ['✅','👁','❌','❌','❌','❌','❌'] },
-    { section: 'Admin',          access: ['✅','❌','❌','❌','❌','❌','❌'] },
-  ];
-  const [accessMatrix, setAccessMatrix] = useState(defaultAccessMatrix);
   const [firestoreUsers, setFirestoreUsers] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Record<string, unknown>[]>([]);
 
@@ -1820,7 +1769,12 @@ function AppContent() {
   // ── Phase 559: Müşteri Cari Hesap Ekstresi ────────────────────────────────
   const [p559Customer, setP559Customer] = useState('');
   // ── Phase 560: Sipariş Onay Akışı ────────────────────────────────────────
-  const [p560ApprovalThreshold, setP560ApprovalThreshold] = useState(50000);
+  // O4-B3 (08.12.2026): onay limiti ve tahsilat hatırlatma günleri kiracının ayar belgesinde KALICI (hook: useMuhasebeEsikleri).
+  const {
+    onayLimiti: p560ApprovalThreshold, onayLimitiAyarla: setP560ApprovalThreshold,
+    hatirlatmaGunleri: p607ReminderDays, hatirlatmaGunleriAyarla: setP607ReminderDays,
+    yazabilir: esikYazabilir, okunamadi: esikOkunamadi,
+  } = useMuhasebeEsikleri(isAuthReady && !!veriOturumu && !!userRole && !mfaChallenge && !disRol, currentLanguage, toast, userRole);
   // ── Phase 561: MRP Reorder Suggestions ────────────────────────────────────
   const [p561ShowAll, setP561ShowAll] = useState(false);
   // ── Phase 562: Stock Reservation View ─────────────────────────────────────
@@ -2040,7 +1994,6 @@ function AppContent() {
   const [p605Draft, setP605Draft] = useState({line:'',maxCap:'',planned:'',actual:''});
   // ── Phase 606: E-posta Kampanya Takibi ────────────────────────────────────
   // ── Phase 607: Tahsilat Hatırlatma Otomasyonu ─────────────────────────────
-  const [p607ReminderDays, setP607ReminderDays] = useState([7, 14, 30]);
   // ── Phase 608: Tedarikçi Fiyat Karşılaştırması ───────────────────────────
   const [p608SelProduct, setP608SelProduct] = useState('');
   const [p608ShowForm, setP608ShowForm] = useState(false);
@@ -2425,6 +2378,10 @@ function AppContent() {
     inventory.map(i => i.category).filter((c): c is string => !!c)
   )].sort((a, b) => a.localeCompare(b, 'tr'));
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  // Genel aramadan (⌘K) ürün açma isteği: Stok ekranı SKU'yu arama kutusuna yazar. `sayac` aynı ürüne art arda iki tıklamayı da
+  // yeni istek yapar. Stok sekmesinden çıkınca silinir (sonradan sekmeye dönünce eski arama geri gelmesin).
+  const [stokAramaIstegi, setStokAramaIstegi] = useState<{ sku: string; sayac: number } | null>(null);
+  useEffect(() => { if (activeTab !== 'inventory') setStokAramaIstegi(null); }, [activeTab]);
   // 08.12.2026: Stok sayfasının hareket kartı aldığı listenin TAMAMINI basar; kart `InventoryView` içinde kesilene kadar
   // sayfaya en yeni dilim gider (eskiden sorgudaki sırasız 200). Raporlar ve Yönetim `inventoryMovements`ın tamamını alır.
   const stokSayfasiHareketleri = React.useMemo(() => inventoryMovements.slice(0, STOK_SAYFASI_HAREKET_SAYISI), [inventoryMovements]);
@@ -3334,21 +3291,25 @@ function AppContent() {
 
     setIsScoring(true);
     try {
-      const scoreResult = useAi ? await scoreLead(data) : { score: 0, reasoning: '' };
+      // AI hatası adayı ENGELLEMEZ ve sahte puan yazmaz: aday onaysız yolla aynı biçimde (puan 0, AI notu yok) kaydedilir.
+      const ai = await adayAiAlanlari(data, useAi, scoreLead);
       const docRef = await addDoc(collection(db, 'leads'), {
-        ...data, status: 'New', score: scoreResult.score,
-        notes: useAi ? `${data.notes ?? ''}\n\nAI Insights: ${scoreResult.reasoning}` : (data.notes ?? ''),
+        ...data, status: 'New', score: ai.score,
+        notes: ai.notes,
         companyId: storeCompanyId ?? user?.uid ?? 'guest',
         assignedTo: user?.uid ?? 'guest', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
         customerType: 'B2B' as const,
       });
       createNotification(
         currentLanguage === 'tr' ? 'Yeni Müşteri Adayı' : 'New Lead',
-        `${data.name}${data.company ? ` — ${data.company}` : ''} ${currentLanguage === 'tr' ? 'eklendi' : 'added'}${useAi ? ` (AI Skor: ${scoreResult.score}/100)` : ''}`,
+        `${data.name}${data.company ? ` — ${data.company}` : ''} ${currentLanguage === 'tr' ? 'eklendi' : 'added'}${ai.bildirimEki}`,
         'info'
       ).catch(() => {});
+      if (ai.puanAlinamadi) {
+        toast(currentLanguage === 'tr' ? 'AI puanı alınamadı, aday puansız kaydedildi.' : 'AI score unavailable; the lead was saved without a score.', 'error');
+      }
       if (leadFromOrderRef.current) {
-        const freshLead = { id: docRef.id, ...data, status: 'New' as const, score: scoreResult.score, assignedTo: user?.uid ?? 'guest', customerType: 'B2B' as const };
+        const freshLead = { id: docRef.id, ...data, status: 'New' as const, score: ai.score, assignedTo: user?.uid ?? 'guest', customerType: 'B2B' as const };
         // Pencere müşteri bilgisini seçili müşteriden kendisi doldurur.
         setSelectedLead(freshLead as unknown as Lead);
         leadFromOrderRef.current = false;
@@ -5675,7 +5636,7 @@ function AppContent() {
                   orders={orders} leads={leads} inventory={inventory}
                   exchangeRates={exchangeRates} userRole={userRole} employees={employees}
                   appQuotations={appQuotations} inventoryMovements={inventoryMovements}
-                  recurringOrders={recurringOrders} appReportsTab={appReportsTab}
+                  recurringOrders={recurringOrders} shipments={shipments} appReportsTab={appReportsTab}
                   setAppReportsTab={setAppReportsTab} onNavigate={setActiveTab}
                   onMusteriAc={(ad: string) => { setRaporMusteriAra(ad); setCrmTab('musteriler'); setActiveTab('crm'); }}
                   p570Targets={p570Targets} setP570Targets={setP570Targets}
@@ -5733,6 +5694,8 @@ function AppContent() {
                 setApCurrency={setApCurrency}
                 p607ReminderDays={p607ReminderDays}
                 setP607ReminderDays={setP607ReminderDays}
+                esikYazabilir={esikYazabilir}
+                esikOkunamadi={esikOkunamadi}
                 bankBalance={bankBalance}
                 setBankBalance={setBankBalance}
                 bankBalanceDraft={bankBalanceDraft}
@@ -6176,8 +6139,6 @@ function AppContent() {
                 setCompanySettings={setCompanySettings}
                 notifPrefs={notifPrefs}
                 toggleNotifPref={toggleNotifPref}
-                accessMatrix={accessMatrix}
-                setAccessMatrix={setAccessMatrix}
                 firestoreUsers={firestoreUsers}
                 mikroSettings={mikroSettings}
                 lucaSettings={lucaSettings}
@@ -6510,6 +6471,7 @@ function AppContent() {
                 warehouses={warehouses}
                 consignments={consignments}
                 stockDiscrepancies={stockDiscrepancies}
+                aramaIstegi={stokAramaIstegi}
                 exchangeRates={exchangeRates}
                 fmtKpi={fmtKpi}
                 toast={toast}
@@ -6575,6 +6537,7 @@ function AppContent() {
             <React.Suspense fallback={<div className="flex justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-brand border-t-transparent rounded-full" /></div>}>
               <CRMPage
                 p549Iadeler={p549Iadeler}
+                contracts={contracts}
                 monthlyTarget={monthlyTarget}
                 monthlyTargets={monthlyTargets}
                 saveMonthlyTarget={saveMonthlyTarget}
@@ -6794,7 +6757,8 @@ function AppContent() {
             setActiveTab('crm');
             setGlobalSearchOpen(false);
           }}
-          onSelectProduct={() => {
+          onSelectProduct={item => {
+            setStokAramaIstegi(onceki => ({ sku: item.sku, sayac: (onceki?.sayac ?? 0) + 1 }));
             setActiveTab('inventory');
             setGlobalSearchOpen(false);
           }}

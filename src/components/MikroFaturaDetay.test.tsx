@@ -525,6 +525,13 @@ describe('MikroFaturaDetay — rol kapısı: PDF / XML düğmeleri (K7 / H1, İ3
     await waitFor(() => expect(screen.queryByText('Belge alınamadı.')).toBeNull());   // yeni deneme eski hatayı siler
   });
 
+  it('GİDEN fatura (ETTN\'i dolu): PDF isteği yönü ve fatura GUID\'ini taşır — servis bunu FaturaPdfV2\'ye çevirir (onarım turu 2, O2-6)', async () => {
+    await ciz(UserRole.Accounting, { ...F_UUID, yon: 'giden' });
+    fireEvent.click(screen.getByRole('button', { name: 'PDF' }));
+    await waitFor(() => expect(eBelgeIndir).toHaveBeenCalled());
+    expect(eBelgeIndir).toHaveBeenLastCalledWith(expect.objectContaining({ tur: 'pdf', yon: 'giden', faturaGuid: 'f420' }), true);
+  });
+
   it('«UUID yok» notu indirme düğmelerini açıklar: geçen rolde VAR (XML kapalı, PDF açık), kilitli rolde düğme de not da YOK', async () => {
     const { unmount } = await ciz(UserRole.Accounting, F420);
     expect(screen.getByText(/PDF Mikro belge numarasıyla denenir/)).toBeTruthy();

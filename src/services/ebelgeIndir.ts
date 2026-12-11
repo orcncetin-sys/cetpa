@@ -22,13 +22,13 @@ export type EBelgeTuru = 'xml' | 'pdf';
 
 export interface EBelgeIstek {
   tur: EBelgeTuru;
-  /** GİB belge kimliği. XML için ZORUNLU; PDF'de yoksa faturaGuid kullanılır. */
+  /** GİB belge kimliği. XML için ZORUNLU; PDF'de yoksa faturaGuid kullanılır (yön `giden` + `faturaGuid` varsa PDF'de uuid kullanılmaz). */
   uuid?: string;
   /** Mikro fatura GUID'i — yalnız GİDEN faturanın PDF'i için (FaturaPdfV2). */
   faturaGuid?: string;
   /** XML'de belge tipini seçer (e-fatura/e-arsiv/e-irsaliye). */
   belgeTuru?: string;
-  /** YALNIZ XML gövdesinde Mikro'ya gider (gelen / gönderilen belge seçimi). Rol kapısı yöne BAKMAZ; PDF gövdesine yazılmaz. */
+  /** XML gövdesinde Mikro'ya gider (gelen / gönderilen belge seçimi); PDF'de yalnız hangi Mikro yönteminin seçileceğini belirler (gövdeye YAZILMAZ). Rol kapısı yöne BAKMAZ. */
   yon?: 'gelen' | 'giden';
   /** Uzantısız dosya adı. */
   dosyaAdi: string;
@@ -85,10 +85,13 @@ export async function eBelgeIndir(istek: EBelgeIstek, tr: boolean): Promise<stri
   }
   try {
     const url = ucYolu(uc);
-    // PDF gövdesi yön TAŞIMAZ (H1: kapı yöne bağlı değil; sunucu yöntemi anahtara göre seçer).
+    // PDF gövdesi yön TAŞIMAZ (H1: kapı yöne bağlı değil; sunucu yöntemi anahtara göre seçer: `uuid` → GelenFaturaPdfV2,
+    // yalnız `faturaGuid` → FaturaPdfV2). Mikro belgesi iki yöntemi AYRI verir; GİDEN faturanın kendi ETTN'i (`uuid`) de dolu olabilir,
+    // o `uuid` giden faturada gelen yöntemine gidiyordu (onarım turu 2, O2-6). Yön giden ve fatura GUID'i biliniyorsa `uuid` GİTMEZ.
+    const gidenGuidli = tur === 'pdf' && istek.yon === 'giden' && !!istek.faturaGuid;
     const govde = tur === 'xml'
       ? { uuid: istek.uuid, tur: istek.belgeTuru ?? 'e-fatura', yon: istek.yon }
-      : (istek.uuid ? { uuid: istek.uuid } : { faturaGuid: istek.faturaGuid });
+      : (istek.uuid && !gidenGuidli ? { uuid: istek.uuid } : { faturaGuid: istek.faturaGuid });
 
     // authFetch ŞART: /api/mikro/ebelge/… uçları requireAuth arkasında. Düz fetch +
     // credentials:'same-origin' yetmiyor — oturum çerezle değil Firebase ID

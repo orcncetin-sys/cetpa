@@ -1014,9 +1014,12 @@ describe('App.tsx kaynağı — dış rol kapısı bağlı', () => {
   });
 
   it('izin tablosunun HİÇBİR satırında dış rol yok (tarama canlı: bilinen satırlar okunuyor)', () => {
-    const i = kod.indexOf('const TAB_PERMISSIONS');
+    // Tablo O4-B4'te App.tsx'ten `lib/sekmeYetkileri.ts`e taşındı; App.tsx onu içe aktarır ve `canAccess` hâlâ ona sorar.
+    expect(kod).toMatch(/import \{ TAB_PERMISSIONS \} from '\.\/lib\/sekmeYetkileri';/);
+    const tabloKodu = kodSatirlari(join(SRC_KOK, 'lib', 'sekmeYetkileri.ts')).map(s => s.kod).join('\n');
+    const i = tabloKodu.indexOf('const TAB_PERMISSIONS');
     expect(i).toBeGreaterThan(-1);
-    const tablo = kod.slice(i, kod.indexOf('\n};', i));
+    const tablo = tabloKodu.slice(i, tabloKodu.indexOf('\n};', i));
     const roller = [...tablo.matchAll(/UserRole\.(\w+)/g)].map(m => m[1]);
     expect(tablo.split('\n').filter(s => /full:\s*\[/.test(s)).length).toBeGreaterThanOrEqual(25);
     expect(roller).toContain('Admin');

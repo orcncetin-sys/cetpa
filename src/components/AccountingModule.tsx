@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import Papa from 'papaparse';
+import { eslesir } from '../utils/arama';
 import { parseTRNumber, parseTRDate } from '../utils/trParse';
 import { tlYaz } from '../utils/currency';
 import { bilinenSayi, ekranTutari, sayiSirala, tamTutar } from '../utils/para';
@@ -21,7 +22,6 @@ import { prefillDegerleri, type WCKalemleri } from '../utils/muhasebe/isletmeSer
 // İrsaliye toplamı / çalışan maaşı / depo dağılımı — 13 grubun dışında kalan üç yüzey (kapanış ölçüsü, 2026-09-18).
 import { irsaliyeToplami, irsaliyeToplamYamasi, adediBilinmeyenKalem, depodakiAdet, formSayisi, girilenAlanYamasi, gorunenTutar, pozitifSayi } from '../utils/muhasebe/irsaliyeCalisan';
 import { type MuhasebeMenuItem, type MuhasebeTarget } from '../lib/muhasebeMenu';
-import { eslesir } from '../utils/arama';
 import DekontModal from './DekontModal';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
 // SortHeader / formatTRY / formatCurrency / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
@@ -277,7 +277,6 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [bankTxFilter, setBankTxFilter] = useState<'all' | 'credit' | 'debit'>('all');
   const [bankTxPulling, setBankTxPulling] = useState(false);
   const [bankTxLastPull, setBankTxLastPull] = useState<string | null>(null);
-  const [bankTxAutoSync, setBankTxAutoSync] = useState(false);
 
   // Journal Entries
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
@@ -1799,7 +1798,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   // Çalışanlar computed
   const displayedCalisanlar = employees
-    .filter(e => !employeeSearch || e.name.toLowerCase().includes(employeeSearch.toLowerCase()) || e.position.toLowerCase().includes(employeeSearch.toLowerCase()))
+    .filter(e => eslesir(employeeSearch, e.name, e.position))
     .sort((a, b) => {
       // Maaş: bilinmeyen 0 sayılmaz, her iki yönde de SONA gider (para.sayiSirala) — yönü `-cmp` ile çevirme
       // Hücre 0'ı da '—' basar (eski sahte-sıfır kayıtları) — sıralayıcı aynı tanımı kullanır: gorunenTutar.
@@ -1962,7 +1961,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           bankSortKey={bankSortKey} bankSortDir={bankSortDir} toggleBankSort={toggleBankSort}
           displayedAccounts={displayedAccounts} openEditBank={openEditBank} deleteBank={deleteBank}
           mikroEnabled={mikroEnabled} mikroConnected={mikroConnected}
-          bankTxLastPull={bankTxLastPull} bankTxAutoSync={bankTxAutoSync} setBankTxAutoSync={setBankTxAutoSync}
+          bankTxLastPull={bankTxLastPull}
           pullBankTransactions={pullBankTransactions} bankTxPulling={bankTxPulling}
           bankTxSearch={bankTxSearch} setBankTxSearch={setBankTxSearch}
           bankTxFilter={bankTxFilter} setBankTxFilter={setBankTxFilter}

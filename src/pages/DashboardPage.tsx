@@ -1,7 +1,7 @@
 import { sayiBicimleyici } from '../utils/recharts';
 import { gorunenSiparisNo, siparisTutari, siparisIptalMi } from '../utils/siparis';
 import { panoCirosu, panoMikroSiparisleri, panoSiparisleri } from '../utils/pano/mikroBirlesim';
-import { ekranTutari, sayiSirala } from '../utils/para';
+import { ekranTutari, sayiSirala, tamTutar } from '../utils/para';
 import {
   odemeDavranisi, segmentCirosu, enIyiMusteriler, segmentKarliligi,
   tipSegmenti, donutSegmenti, b2bSegmenti,
@@ -11,7 +11,7 @@ import {
   donemCirosu, ayCirosu, hedefGerceklesme, butceKarsilastir,
   satisHizi, hizDegisimi, haftalikCiro, enBuyukHafta, hedefGirdisi, hedefOnDoldur,
 } from '../utils/pano/hedefButce';
-import { gunlukCiro, sonNGunToplami, aylikCiro, mtdKarsilastir, donemToplami, olcekTavani } from '../utils/pano/ciroDonem';
+import { gunlukCiro, sonNGunToplami, aylikCiro, mtdKarsilastir, donemToplami, olcekTavani, ciroDegisimi } from '../utils/pano/ciroDonem';
 import {
   stokDurumu, stokSeviyesi, odenmemisSiparisler, gecikmisOdemeler, bekleyenSiparisler,
   gecikmisAdaylar, aylikCiroDegisimi, finansKpilari, nakitPozisyonu, esikUyarilari,
@@ -395,7 +395,13 @@ export default function DashboardPage(props: Props) {
                   // `symbol` yalnizca YUKLENIYOR gostergesi icin ('$···'); tutarin
                   // kendisi fmtKpi'den gelir (kur yoksa '—', sembolsuz).
                   const symbol = kpiCurrency === 'TRY' ? '₺' : kpiCurrency === 'USD' ? '$' : '€';
-                  const revDelta = summaryData?.revenue?.delta;
+                  // O4-B2 (08.12.2026): rozet kartın rakamıyla AYNI kümeden — `panoCirosu` (siparişler + Mikro giden faturalar, iptal
+                  // hariç), son 30 gün ve ondan önceki 30 gün. Eskiden sunucu özetinden geliyordu (yalnız `orders.totalPrice`).
+                  // Her iki koleksiyon da istemcide TAM tutulur (tarih ya da satır sınırı yok; `revenueReady` ilk anlık görüntünün
+                  // tam geldiğini söyler); hazır değilse ya da tarihsiz kayıt varsa rozet ÇİZİLMEZ. Önceki dönem 0 / kısmi → yüzde yok.
+                  const ciroDegisim = (revenueReady && araligVarsayilan)
+                    ? ciroDegisimi(orders.filter(o => !siparisIptalMi(o)), mikroFaturalar, new Date())
+                    : null;
                   // Tutar dateRange'e göre filtreleniyor ama alt etiket sabit
                   // "Son 30 gün" yazıyordu; delta rozeti de summary'nin 30-günlük
                   // karşılaştırması. Kullanıcı aralığı değiştirince rakam değişip
@@ -419,8 +425,8 @@ export default function DashboardPage(props: Props) {
                           <DollarSign className="w-4 h-4 text-green-500" />
                         </div>
                         <div className="flex items-center gap-1.5">
-                          {revDelta != null && araligVarsayilan && (
-                            <DeltaBadge delta={revDelta} prev={summaryData?.revenue?.prev} birim="tutar" />
+                          {ciroDegisim !== null && ciroDegisim.yuzde !== null && (
+                            <DeltaBadge delta={tamTutar(ciroDegisim.bu) - tamTutar(ciroDegisim.onceki)} prev={tamTutar(ciroDegisim.onceki)} birim="tutar" />
                           )}
                           <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
                             {(['TRY','USD','EUR'] as const).map(c => (

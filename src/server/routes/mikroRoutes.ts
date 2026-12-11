@@ -1418,6 +1418,11 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     ilerle?: (a: { sayfa: number; satir: number; sonSayfaMs: number }) => Promise<void>,
   ): Promise<SqlImportSonucu> {
     const t0 = Date.now();
+    // O4-C1 (08.12.2026): sistem aktörünün (`uid:'system'`, gece + aylık tam senkron) kullanıcı belgesi yok; kiracı verilmezse denetim
+    // satırı `companyId:'system'` yazılır ve kiracının Denetim Kaydı'nda görünmez. Importun KOŞTUĞU kiracı açıkça verilir. Panel
+    // (kullanıcı aktörü) çağrılarında davranış DEĞİŞMEZ: satır çağıranın kiracısıyla yazılır. Satır sayısı değişmez.
+    const sistemKiraci = actor.uid === 'system' && companyId ? companyId : undefined;
+    const syncLogKiraci = sistemKiraci ? [undefined, { denetimKiracisi: sistemKiraci }] : [];
     // Kararli kimligi (GUID) olmayan satir sayisi — mukerrer kayit riski.
     let guidsizSatir = 0;
     const SAYFA = 500;
@@ -1489,7 +1494,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         const sonSayfaMs = Date.now() - sayfaT0;
         if (hata) {
           // Başarısızsa hiçbir şey yazma — yarım/boş veri gerçek veriyi ezmesin.
-          await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, opts.label, false, null, hata, Date.now() - t0, actor);
+          await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, opts.label, false, null, hata, Date.now() - t0, actor, ...syncLogKiraci);
           return { ok: false, error: `${opts.label}: ${hata}`, duration: Date.now() - t0 };
         }
         if (!rows.length) break;
@@ -1698,14 +1703,14 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         + (tersSupurgeNotu ? ` — ${tersSupurgeNotu}` : '');
       // Senkronizasyon Geçmişi bu koleksiyonu okur — import'lar 2026-07-31'e
       // kadar buraya HİÇ yazmıyordu, panel bu yüzden boş görünüyordu.
-      await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, ozet, true, null, null, duration, actor);
-      await C.writeAuditLog(actor, opts.label, `${ozet} (SQL: ${opts.tablo})`);
+      await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, ozet, true, null, null, duration, actor, ...syncLogKiraci);
+      await C.writeAuditLog(actor, opts.label, `${ozet} (SQL: ${opts.tablo})`, ...(sistemKiraci ? [undefined, sistemKiraci] : []));
       // İş kartı (HTTP yolu) da üretici notlarını görsün (şema okunamadı / kolon yok) — yalnız syncLog'da kalmasın.
       return { ok: true, total, note: [...uretNotlari, postNote].filter(Boolean).join(' — ') || null, truncated: tavanaCarpti, duration, guidsizSatir };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[sqlImport ${opts.tablo}]`, msg);
-      await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, opts.label, false, null, msg, Date.now() - t0, actor);
+      await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, opts.label, false, null, msg, Date.now() - t0, actor, ...syncLogKiraci);
       return { ok: false, error: `${opts.label} başarısız.`, duration: Date.now() - t0 };
     }
   }

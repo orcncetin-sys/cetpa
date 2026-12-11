@@ -23,12 +23,13 @@ import { sayiGirdisi, siparisDuzenlemeYamasi } from '../utils/siparisler/formKay
 const SEKME = 'online-siparisler';
 const oku = (p: string) => yorumsuz(p, readFileSync(join(process.cwd(), p), 'utf8')).join('\n');
 const app = oku('src/App.tsx');
+const tablo = oku('src/lib/sekmeYetkileri.ts');   // TAB_PERMISSIONS (O4-B4'te App.tsx'ten taşındı)
 
 /** `TAB_PERMISSIONS` nesne gövdesi (ilk `};`e kadar). */
 function izinTablosu(): string {
-  const i = app.indexOf('const TAB_PERMISSIONS');
-  expect(i, 'App.tsx içinde TAB_PERMISSIONS bulunamadı — test deseni bayatladı').toBeGreaterThan(-1);
-  return app.slice(i, app.indexOf('\n};', i));
+  const i = tablo.indexOf('const TAB_PERMISSIONS');
+  expect(i, 'sekmeYetkileri.ts içinde TAB_PERMISSIONS bulunamadı — test deseni bayatladı').toBeGreaterThan(-1);
+  return tablo.slice(i, tablo.indexOf('\n};', i));
 }
 
 /** Bir sekmenin izin satırındaki roller: `{ full: ['Admin', …], readonly: […] }` (sıralı — sıra farkı kural farkı değildir). */

@@ -83,7 +83,7 @@ function sayfa(rol: UserRole, aday: Lead, bellekListesi: Lead[]): React.ReactEle
         selectedLead={aday} setSelectedLead={setSelectedLead} hasFullAccess={() => true}
         currentLanguage="tr" currentT={{}} orders={[]} leads={bellekListesi} inventory={[]} exchangeRates={null} employees={[]}
         userRole={rol} user={{ uid: 'satisci-1', email: 'satisci@example.test' }} kpiCurrency="TRY" setKpiCurrency={bos}
-        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]}
+        appQuotations={[]} activeTab="crm" darkMode={false} warehouses={[]} supportTickets={[]} commissionRules={[]} p549Iadeler={[]} contracts={[]}
         trackView={bos} setIsEditingLead={bos} setEmailCompose={bos} handleToggleOrderPaid={bos} openConfirm={bos} toast={toast}
         setActiveTab={bos} setIsAddingLead={bos} setSelectedOrder={bos} setIsAddingOrder={bos} logAuditAction={async () => {}}
       />

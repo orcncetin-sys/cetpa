@@ -106,3 +106,24 @@ export function siparisTutari(o: SiparisTutarAlanlari): number {
   if (bilinenSayi(o.totalAmount)) return Number(o.totalAmount);
   return NaN;
 }
+
+/**
+ * Siparişlerin tutar toplamı: yalnız BİLİNEN tutarları toplar (`siparisTutari`), bilinmeyenleri SAYAR (ASLA 0 sayılmaz).
+ * Eskiden `reduce((s, o) => s + o.totalPrice, 0)`: Mikro faturasından türeyen ve tutarı bilinmeyen sipariş `totalPrice` yazmaz
+ * (`eslemeFatura.ts`), toplam NaN olurdu. Çağıran `bilinmeyen > 0` ise kartta sayıyı söyler (`bilinmeyenTutarNotu`).
+ */
+export function tutarToplami(siparisler: readonly SiparisTutarAlanlari[]): { toplam: number; bilinmeyen: number } {
+  let toplam = 0;
+  let bilinmeyen = 0;
+  for (const o of siparisler) {
+    const t = siparisTutari(o);
+    if (Number.isFinite(t)) toplam += t; else bilinmeyen++;
+  }
+  return { toplam, bilinmeyen };
+}
+
+/** «1 siparişin tutarı bilinmiyor» — bilinmeyen yoksa boş metin. */
+export function bilinmeyenTutarNotu(bilinmeyen: number, dil: string): string {
+  if (bilinmeyen <= 0) return '';
+  return dil === 'tr' ? `${bilinmeyen} siparişin tutarı bilinmiyor` : `Amount unknown for ${bilinmeyen} order(s)`;
+}

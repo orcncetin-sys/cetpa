@@ -31,21 +31,18 @@ async function aiGenerate(payload: {
 
 // ── Lead Scoring ────────────────────────────────────────────────────────────
 
+/** AI puanı. Hatada FIRLATIR (eskiden `{ score: 0, reasoning: 'Analiz yapılamadı.' }` döndürülüyordu; çağıranlar bunu gerçek puan
+ *  sanıp adaya yazıyordu). Çağıran hatayı kendi akışına göre karşılar. */
 export const scoreLead = async (lead: Record<string, unknown>): Promise<{ score: number; reasoning: string }> => {
-  try {
-    const text = await aiGenerate({
-      prompt: `Aşağıdaki potansiyel müşteriyi (lead) 0-100 arası puanla ve nedenini açıkla. Yanıtı JSON formatında ver: { "score": number, "reasoning": "string" }\n\nMüşteri Bilgileri:\n${JSON.stringify(lead, null, 2)}`,
-      jsonSchema: {
-        type: 'object',
-        properties: { score: { type: 'number' }, reasoning: { type: 'string' } },
-        required: ['score', 'reasoning'],
-      },
-    });
-    return JSON.parse(text) as { score: number; reasoning: string };
-  } catch (e) {
-    console.error('Lead scoring error:', e);
-    return { score: 0, reasoning: 'Analiz yapılamadı.' };
-  }
+  const text = await aiGenerate({
+    prompt: `Aşağıdaki potansiyel müşteriyi (lead) 0-100 arası puanla ve nedenini açıkla. Yanıtı JSON formatında ver: { "score": number, "reasoning": "string" }\n\nMüşteri Bilgileri:\n${JSON.stringify(lead, null, 2)}`,
+    jsonSchema: {
+      type: 'object',
+      properties: { score: { type: 'number' }, reasoning: { type: 'string' } },
+      required: ['score', 'reasoning'],
+    },
+  });
+  return JSON.parse(text) as { score: number; reasoning: string };
 };
 
 // ── Dashboard Analysis ──────────────────────────────────────────────────────

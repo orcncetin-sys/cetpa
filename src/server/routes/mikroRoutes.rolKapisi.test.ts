@@ -855,7 +855,9 @@ describe('kilit değişmezi (İ3) — ÖLÜ DÜĞME YOK: düğmeyi / çağrıyı
     expect(app.filter(k => k.startsWith("{activeTab === 'settings' &&"))).toEqual([
       "{activeTab === 'settings' && (userRole === 'Admin' || userRole === 'Manager' || isOwnerAdmin) && (",
     ]);
-    expect(app.filter(k => /^settings:\s/.test(k))).toEqual(['settings:      { full: [UserRole.Admin, UserRole.Manager], readonly: [] },']);
+    // Sekme yetki tablosu `lib/sekmeYetkileri.ts`'e taşındı (O4-B4); satır metni aynı.
+    const tablo = kodSatirlari(join(SRC_KOK, 'lib', 'sekmeYetkileri.ts')).map(s => s.kod.trim());
+    expect(tablo.filter(k => /^settings:\s/.test(k))).toEqual(['settings:      { full: [UserRole.Admin, UserRole.Manager], readonly: [] },']);
     const iceAktaran = (bilesen: string): string[] => kaynakDosyalari(SRC_KOK)
       .filter(y => kodSatirlari(y).some(s => new RegExp(`import\\(['"][./a-zA-Z]*/${bilesen}['"]\\)|from ['"][./a-zA-Z]*/${bilesen}['"]`).test(s.kod)))
       .map(gorece);
@@ -888,7 +890,7 @@ describe('kilit değişmezi (İ3) — ÖLÜ DÜĞME YOK: düğmeyi / çağrıyı
     expect(gecenRoller('eBelgeler:write').filter(r => !gecenRoller('mikroFaturalar:read').includes(r))).toEqual([]);
     // Sekme: tam yetkili = okuma kümesi, salt okunur küme BOŞ (Satış ve Lojistik sekmeyi kaybetti; ekrandaki liste salt
     // okunur rolde zaten yüklenmiyordu — açık, koleksiyonun `/api/db` üzerinden okunabilmesiydi).
-    const app = kodSatirlari(join(SRC_KOK, 'App.tsx')).map(s => s.kod.trim());
+    const app = kodSatirlari(join(SRC_KOK, 'lib', 'sekmeYetkileri.ts')).map(s => s.kod.trim());   // tablo O4-B4'te App.tsx'ten buraya taşındı
     expect(app.filter(k => /^ebelge:\s+\{/.test(k))).toEqual(['ebelge:        { full: [UserRole.Admin, UserRole.Accounting, UserRole.Manager], readonly: [] },']);
     expect(sirali(EBELGE)).toEqual(okuyan('eBelgeler'));
     // H2'nin ölçümü: `eBelgeler`'i sunucu dışında okuyan TEK bileşen e-Belge Merkezi. Yeni okuyan eklenirse İ5 o ekran için yeniden düşünülür.

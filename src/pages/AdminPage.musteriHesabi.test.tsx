@@ -99,7 +99,7 @@ function Sarmal({ ek }: { ek: Partial<AdminProps> }) {
     orders: [], leads: LEADS, inventory: [], exchangeRates: null, employees: [], inventoryMovements: [],
     userRole: 'Admin', user: { uid: 'yonetici-1', email: 'yonetici@cetpa.test' }, isOwnerAdmin: false,
     auditLogs: [], companySettings: {}, setCompanySettings: bos, notifPrefs: {}, toggleNotifPref: bos,
-    accessMatrix: [], setAccessMatrix: bos, firestoreUsers: KULLANICILAR, mikroSettings: {}, lucaSettings: {},
+    firestoreUsers: KULLANICILAR, mikroSettings: {}, lucaSettings: {},
     setUserRole: bos, openConfirm: setOnay, toast: bos, logAuditAction: async () => {}, setActiveTab: bos,
     ...ek,
   };

@@ -609,6 +609,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
 
   const openPaymentForm = (k: TahsilatKaydi) => {
     setPaymentKaydi(k);
+    setMakbuzUrl('');   // vazgeçilen pencerenin makbuzu sonraki kayda yapışmasın
     setPaymentForm({
       tarih: bugunAnahtari(),
       tutar: '',
