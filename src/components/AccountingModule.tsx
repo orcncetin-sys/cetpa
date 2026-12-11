@@ -21,6 +21,7 @@ import { prefillDegerleri, type WCKalemleri } from '../utils/muhasebe/isletmeSer
 // İrsaliye toplamı / çalışan maaşı / depo dağılımı — 13 grubun dışında kalan üç yüzey (kapanış ölçüsü, 2026-09-18).
 import { irsaliyeToplami, irsaliyeToplamYamasi, adediBilinmeyenKalem, depodakiAdet, formSayisi, girilenAlanYamasi, gorunenTutar, pozitifSayi } from '../utils/muhasebe/irsaliyeCalisan';
 import { type MuhasebeMenuItem, type MuhasebeTarget } from '../lib/muhasebeMenu';
+import { eslesir } from '../utils/arama';
 import DekontModal from './DekontModal';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
 // SortHeader / formatTRY / formatCurrency / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
@@ -1692,13 +1693,20 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   // Depo computed
   const displayedDepo = warehouseItems
-    .filter(w => !warehouseSearch || w.productName.toLowerCase().includes(warehouseSearch.toLowerCase()))
+    // Adsız / SKU'suz belge olabilir (gece stok işi eskiden `productName` yazmıyordu); ortak Türkçe arama ad VE SKU'da bakar.
+    .filter(w => eslesir(warehouseSearch, w.productName, w.sku))
     .sort((a, b) => {
       let cmp: number;
       if (depoSortKey === 'quantity') cmp = a.quantity - b.quantity;
       else if (depoSortKey === 'sku') cmp = (a.sku || '').localeCompare(b.sku || '', 'tr');
       else if (depoSortKey === 'category') cmp = (a.category || '').localeCompare(b.category || '', 'tr');
-      else cmp = a.productName.localeCompare(b.productName, 'tr');
+      else {
+        const aAd = a.productName || '';
+        const bAd = b.productName || '';
+        // Adı olmayan satır her yönde adlıların SONUNA gider (bilinmeyen değer listenin başını işgal etmez).
+        if (!aAd || !bAd) return aAd === bAd ? 0 : aAd ? -1 : 1;
+        cmp = aAd.localeCompare(bAd, 'tr');
+      }
       return depoSortDir === 'asc' ? cmp : -cmp;
     });
 
@@ -2240,7 +2248,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
                     </button>
                   </div>
                   <datalist id="waybillProductList">
-                    {warehouseItems.map(wi => <option key={wi.id} value={wi.productName} />)}
+                    {warehouseItems.filter(wi => wi.productName).map(wi => <option key={wi.id} value={wi.productName} />)}
                   </datalist>
                   {waybillForm.items.map((item, idx) => (
                     <div key={idx} className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-2 relative group">

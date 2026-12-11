@@ -4120,7 +4120,8 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         const items = invSnap.docs
           .filter(d => mikroStokKartiMi(d.data().source))
           // `mevcut`: Cetpa'daki stockLevel (AH2 sayacı); bilinmiyorsa sayılmaz.
-          .map(d => ({ ref: d.ref, sku: ((d.data().sku as string) || '').trim(), mevcut: d.data().stockLevel as unknown }))
+          // `ad`: stok kartının adı (`name`); depo satırına `productName` olarak yazılır (adsız satır Depo ekranını çökertmişti, 11.12.2026).
+          .map(d => ({ ref: d.ref, sku: ((d.data().sku as string) || '').trim(), mevcut: d.data().stockLevel as unknown, ad: typeof d.data().name === 'string' ? (d.data().name as string).trim() : '' }))
           .filter(x => x.sku);
         const total = items.length;
         // Depo listesi bir kez (döngü içinde tekrar tekrar değil). Kiracı ÇAĞIRANDA çözüldü
@@ -4292,6 +4293,9 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
             // yok; yukarıda `qty > 0` dışında `depoQtys` hep null): null yazılır, bayat dağılım kalmaz (inceleme MBA2 #2).
             batch.set(C.getAdminDb()!.collection('warehouseItems').doc(wiId(r.it.sku.replace(/[/\\]/g, '_'))), {
               companyId,
+              // Kimlik: SKU her zaman, ad yalnız bilinen ve doluysa (merge mevcut adı ezmez, boş metin yazılmaz).
+              sku: r.it.sku,
+              ...(r.it.ad ? { productName: r.it.ad } : {}),
               quantity: r.qty,
               warehouseId: null,
               ...(depoBilinmiyor && r.qty > 0 ? {} : { depoBreakdown: r.depoQtys ?? null }),

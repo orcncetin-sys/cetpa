@@ -192,7 +192,7 @@ export default function UretimPage({
                         ))}
                       </tr></thead>
                       <tbody className="divide-y divide-gray-50">
-                        {[...p624Orders].sort((a,b)=>a.plannedStart.localeCompare(b.plannedStart)).map(o=>(
+                        {[...p624Orders].sort((a,b)=>(a.plannedStart ?? '').localeCompare(b.plannedStart ?? '')).map(o=>(
                           <tr key={o.id} className={`hover:bg-gray-50/50 ${o.priority==='Acil'?'bg-red-50/20':''}`}>
                             <td className="px-3 py-2.5 font-medium text-gray-800">{o.productName}</td>
                             <td className="px-3 py-2.5 text-gray-600">{o.qty}</td>

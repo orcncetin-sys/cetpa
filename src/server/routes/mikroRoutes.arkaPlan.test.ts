@@ -1058,6 +1058,22 @@ describe('03:20 gece: cari bakiye (A3) + SON adım stok miktarı (A1 / AH1 / AH4
     expect(arkaPlanIsiKosan()).toBeNull();
   });
 
+  // Canlı hata 11.12.2026: gece işi `warehouseItems` belgesini ADSIZ ve SKU'suz yazıyordu; Depo ekranı «reading 'localeCompare'» ile çöküyordu.
+  it('K2-1 depo satırı `sku` taşır; kartın adı (`name`) doluysa `productName` de taşır', async () => {
+    vi.mocked(v17MetoduKullanilabilir).mockResolvedValueOnce(true);
+    const dc = await geceKostur({ hazirla: x => x.snapAyarla('inventory', { u1: { ...KART.u1, name: '  Çimento 50 kg ' } }) });
+    expect(dc.koleksiyon('warehouseItems').map(y => y.data)).toEqual([expect.objectContaining({ companyId: 'A', sku: 'CMT-1', productName: 'Çimento 50 kg', quantity: 7 })]);
+  });
+
+  it.each([['ad alanı yok', undefined], ['boş metin', ''], ['yalnız boşluk', '   '], ['metin değil', 5]])('K2-2 kartın adı bilinmiyorsa (%s) `productName` YAZILMAZ; `sku` yine yazılır (alan hiç yazılmadığı için `merge: true` mevcut adı ezmez)', async (_ad, name) => {
+    vi.mocked(v17MetoduKullanilabilir).mockResolvedValueOnce(true);
+    const dc = await geceKostur({ hazirla: x => x.snapAyarla('inventory', { u1: name === undefined ? KART.u1 : { ...KART.u1, name } }) });
+    const wi = dc.koleksiyon('warehouseItems');
+    expect(wi).toHaveLength(1);
+    expect(wi[0].data).toMatchObject({ sku: 'CMT-1' });
+    expect(wi[0].data).not.toHaveProperty('productName');
+  });
+
   // İnceleme MBA1 #1 (2026-11-05): depo dağılımı SQL'i hata verirse dağılım BİLİNMİYOR: alan yazılmaz (son bilinen kalır), özet söyler.
   it('MBA1-1 depo SQL\'i hata verirse warehouseItems `depoBreakdown` YAZILMAZ (merge son bilinen dağılımı korur); özet «depo dağılımı okunamadı»', async () => {
     vi.mocked(v17MetoduKullanilabilir).mockResolvedValueOnce(true);

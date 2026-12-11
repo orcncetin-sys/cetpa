@@ -91,15 +91,15 @@ export default function DepoTab({
                 )}
                 {displayedDepo.map(w => (
                   <tr key={w.id} className="border-b border-gray-50 hover:bg-gray-50">
-                    <td className="py-2.5 px-3 font-medium text-gray-800">{w.productName}</td>
+                    <td className="py-2.5 px-3 font-medium text-gray-800">{w.productName || w.sku || '—'}</td>
                     <td className="py-2.5 px-3 font-mono text-xs text-gray-500 hidden sm:table-cell">{w.sku || '—'}</td>
                     <td className="py-2.5 px-3 text-right font-semibold">{w.quantity}</td>
                     <td className="py-2.5 px-3 text-xs text-gray-500 hidden md:table-cell">{depoDagilimEtiket(w)}</td>
                     <td className="py-2.5 px-3 text-xs text-gray-500 hidden lg:table-cell">{w.category || '—'}</td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex justify-end gap-1">
-                        <button onClick={() => { setEditingStock(w); setStockForm({ productName: w.productName, sku: w.sku || '', quantity: w.quantity, warehouseId: w.warehouseId || '', category: w.category || '', notes: w.notes || '' }); setShowStockModal(true); }} className="p-1.5 hover:bg-blue-50 text-blue-400 rounded-lg transition-colors text-blue-500 hover:bg-blue-50 hover:text-blue-600"><Eye size={13} /></button>
-                        <button onClick={() => { setEditingStock(w); setStockForm({ productName: w.productName, sku: w.sku || '', quantity: w.quantity, warehouseId: w.warehouseId || '', category: w.category || '', notes: w.notes || '' }); setShowStockModal(true); }} className="p-1.5 hover:bg-blue-50 text-blue-400 rounded-lg transition-colors"><Edit2 size={13} /></button>
+                        <button onClick={() => { setEditingStock(w); setStockForm({ productName: w.productName || '', sku: w.sku || '', quantity: w.quantity, warehouseId: w.warehouseId || '', category: w.category || '', notes: w.notes || '' }); setShowStockModal(true); }} className="p-1.5 hover:bg-blue-50 text-blue-400 rounded-lg transition-colors text-blue-500 hover:bg-blue-50 hover:text-blue-600"><Eye size={13} /></button>
+                        <button onClick={() => { setEditingStock(w); setStockForm({ productName: w.productName || '', sku: w.sku || '', quantity: w.quantity, warehouseId: w.warehouseId || '', category: w.category || '', notes: w.notes || '' }); setShowStockModal(true); }} className="p-1.5 hover:bg-blue-50 text-blue-400 rounded-lg transition-colors"><Edit2 size={13} /></button>
                         <button onClick={() => deleteStock(w.id)} className="p-1.5 hover:bg-red-50 text-red-400 rounded-lg transition-colors"><Trash2 size={13} /></button>
                       </div>
                     </td>
