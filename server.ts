@@ -9,6 +9,7 @@ import {
 } from "./src/server/pgShim.js";
 import { trackingRoutes } from "./src/server/routes/trackingRoutes.js";
 import { opsRoutes } from "./src/server/routes/opsRoutes.js";
+import { dinlemeAnaMakinesi, dinlemeBilgisiOlustur, type DinlemeBilgisi } from "./src/server/dinlemeAdresi.js";
 // Stok kodu göçü kuru koşusu (şartname «Mikro bağlantı D» D1): kendi gövde ayrıştırıcısı genel ayrıştırıcıdan ÖNCE bağlanır.
 import { STOK_KOD_GOCU_YOLLARI, stokKodGocuGovdeAyristiricisi, stokKodGocuRoutes } from "./src/server/routes/stokKodGocuRoutes.js";
 import { cariKodTaniRoutes } from "./src/server/routes/cariKodTaniRoutes.js";
@@ -1507,6 +1508,9 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '5173', 10);
   const isProd = process.env.NODE_ENV === 'production';
+  const HOST = dinlemeAnaMakinesi(process.env, isProd);
+  /** Dinleme başlayınca dolar (ops özetindeki `dinleme`); `opsRoutes` dinlemeden ÖNCE bağlandığı için işlevle okunur. */
+  let dinlemeBilgisi: DinlemeBilgisi | null = null;
 
   // Trust the first proxy (nginx/Cloudflare/IIS ARR) so express-rate-limit reads real IP
   app.set('trust proxy', 1);
@@ -4571,6 +4575,7 @@ async function startServer() {
   opsRoutes(app, {
     getPgPool: () => pgPool,   // bakım kilidi / yazıcı kaydı / ops yayını (bakimKilidi.ts, opsRoutes)
     getAdminDb: adminDbZorunlu, requireAuth, requireMfaVerified, requireSuperAdmin, serverTenantId,
+    dinlemeBilgisi: () => dinlemeBilgisi,
   });
 
   // Stok kodu göçü (şartname «Mikro bağlantı D»): KURU KOŞU (D1, salt okuma) + UYGULAMA / GERİ ALMA / PASİF LİSTE (D4 / D5).
@@ -4968,8 +4973,10 @@ async function startServer() {
   // Etkin her işin `kuruldu_<is>` kaydı (yoksa yazılır; bekçinin «hiç tamam yok» çıpası). Açılışı BEKLETMEZ, reddetmez.
   if (pgPool) void kuruluKayitlariYaz({ havuz: pgPool });
 
-  const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+  // Dinlenen ana makine: üretimde varsayılan yalnız yerel adres, `LISTEN_HOST` baskın (dinlemeAdresi.ts). Tek dinleyici.
+  const server = app.listen(PORT, HOST, () => {
+    dinlemeBilgisi = dinlemeBilgisiOlustur(server.address());
+    console.log(`Server running on http://${dinlemeBilgisi?.adres ?? HOST}:${dinlemeBilgisi?.kapi ?? PORT}`);
   });
 
   // ── Mikro gönderim defteri: açılış işareti (şartname yeniden-deneme v3 K0b / v2 K11; Dilim 0) ─────────────────────────

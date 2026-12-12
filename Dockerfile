@@ -48,6 +48,9 @@ COPY scripts ./scripts
 
 USER cetpa
 
+# Kapsayıcıda bağlantı noktası yayımı için süreç bütün arayüzleri dinler (üretim varsayılanı yalnız yerel adres).
+ENV LISTEN_HOST=0.0.0.0
+
 EXPOSE 5173
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \

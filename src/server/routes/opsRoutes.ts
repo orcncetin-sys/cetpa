@@ -87,6 +87,8 @@ export interface OpsRouteCtx {
   requireSuperAdmin: any;
   /** /api/ops/sir-tani için: oturumsuz sunucu bağlamının (webhook, cron) kiracısı çözülüyor mu. Opsiyonel. */
   serverTenantId?: () => Promise<string>;
+  /** /api/ops/summary `dinleme` alanı: sunucunun dinlediği adres (dinleme başlamadan önce `null`). GETTER (`import` değil: rota dinlemeden önce bağlanır). Opsiyonel. */
+  dinlemeBilgisi?: () => { adres: string; kapi: number; aile: string } | null;
 }
 
 export function opsRoutes(app: Express, C: OpsRouteCtx): void {
@@ -479,6 +481,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
         },
         mikro: { apiBase: MIKRO_API_BASE, localMode: MIKRO_LOCAL_MODE, surum: MIKRO_JUMP_SURUM },
         saat,
+        dinleme: C.dinlemeBilgisi?.() ?? null,   // {adres, kapi, aile} — sunucunun kendi `address()` değeri; sır değil
       });
     } catch (e) {
       res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
