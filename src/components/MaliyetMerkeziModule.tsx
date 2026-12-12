@@ -18,7 +18,7 @@ import {
 } from 'recharts';
 import { confirmAction } from '../lib/confirm';
 import { bugunAnahtari } from '../utils/zaman';
-import { alanMetni } from '../utils/eksikAlan';
+import { alanMetni, metinSirala } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -456,6 +456,7 @@ export default function MaliyetMerkeziModule({ currentLanguage, isAuthenticated 
         const diff = rank(a) - rank(b);
         return direction === 'asc' ? diff : -diff;
       }
+      if (key === 'tarih') return metinSirala(a.tarih, b.tarih, direction === 'desc');
       const rawA = (a as unknown as Record<string, unknown>)[key];
       const rawB = (b as unknown as Record<string, unknown>)[key];
       const va: string = typeof rawA === 'number' ? String(rawA) : typeof rawA === 'string' ? rawA.toLowerCase() : '';

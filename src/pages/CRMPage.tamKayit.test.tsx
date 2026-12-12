@@ -87,11 +87,11 @@ describe('CRM kampanya tablosu (#32) — bugünkü davranış', () => {
     expect(satirlar.map(s => s[2])).toEqual(['200', (12000).toLocaleString(), (1500).toLocaleString(), '40']);
     expect(satirlar.map(s => s[3])).toEqual(['%50.0', '%50.0', '%50.0', '%50.0']);
   });
-  it('alıcı sayısı 0 olan tam kayıt «0» gösterir (bilinen sıfır, «—» değil)', async () => {
+  it('alıcı sayısı 0 olan tam kayıt «0» gösterir (bilinen sıfır, «—» değil); oranı «—» (bilinçli güncelleme D5)', async () => {
     kampanyalar.push(kampanya('k0', 'Kampanya Sıfır', '2026-12-05', 0));
     await ac('kampanya', []);
     const satirlar = Array.from(document.querySelectorAll('tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).slice(0, 4).map(td => td.textContent));
-    expect(satirlar.map(s => [s[0], s[2], s[3]])).toEqual([['Kampanya Sıfır', '0', '%0']]);
+    expect(satirlar.map(s => [s[0], s[2], s[3]])).toEqual([['Kampanya Sıfır', '0', '—']]);   // bilinçli güncelleme (D5/K5): eski '%0' (paydası 0 olan oran artık «—»)
   });
 });
 

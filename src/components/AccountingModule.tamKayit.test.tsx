@@ -509,10 +509,23 @@ describe('Maliyet merkezi gider kalemleri (#19, #34) — bugünkü davranış', 
   it('ay seçenekleri: tekrarsız, en yeni ay önce; ay seçilince yalnız o ayın kalemleri', async () => {
     await kalemlerSekmesi();
     expect(aylar()).toEqual(['Tüm Aylar', '2026-12', '2026-11', '2025-12']);
-    // Varsayılan sıralama `tarih` azalan: değer `parseFloat` ile sayıya çevrilir («2026-12-05» → 2026), aynı yıl kayıtlar giriş sırasında kalır
-    expect(aciklamalar()).toEqual(['Işık gideri', 'İpek gideri', 'Ilgaz gideri', 'Eski gider']);
+    // Bilinçli güncelleme (D4/K4): varsayılan sıralama `tarih` azalan, TAM tarihe göre (eskiden yalnız yıl; aynı yıl giriş sırasında kalıyordu:
+    // Işık, İpek, Ilgaz, Eski → şimdi Işık, Ilgaz, İpek, Eski)
+    expect(aciklamalar()).toEqual(['Işık gideri', 'Ilgaz gideri', 'İpek gideri', 'Eski gider']);
     fireEvent.change(screen.getByDisplayValue('Tüm Aylar'), { target: { value: '2026-11' } });
-    expect(aciklamalar()).toEqual(['İpek gideri', 'Ilgaz gideri']);
+    expect(aciklamalar()).toEqual(['Ilgaz gideri', 'İpek gideri']);   // bilinçli güncelleme (D4/K4): eski ['İpek gideri', 'Ilgaz gideri']
+  });
+  it('tarih sütunu tam tarihe göre sıralanır: azalan, artan; tarihsiz kalem her iki yönde sonda; belge no sırası aynen (D4)', async () => {
+    kayitlar('maliyetMerkezleri', MERKEZ);
+    kayitlar('maliyetKalemleri', [...KALEMLER.slice(0, 3), { merkezId: 'k1', merkezAd: 'Merkez 1', kategori: 'Kira', aciklama: 'Tarihsiz gider', tutar: 9, belgeTipi: 'Fatura', belgeNo: 'FT-5', onaylandi: true }]);
+    render(<AccountingModule orders={[]} currentLanguage="tr" isAuthenticated userRole="Admin" initialTab="maliyet_merkezi" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Gider Kalemleri/ }));
+    await screen.findByText('Işık gideri');
+    expect(aciklamalar()).toEqual(['Işık gideri', 'Ilgaz gideri', 'İpek gideri', 'Tarihsiz gider']);
+    basligaBas('Tarih');
+    expect(aciklamalar()).toEqual(['İpek gideri', 'Ilgaz gideri', 'Işık gideri', 'Tarihsiz gider']);
+    basligaBas('Tarih');
+    expect(aciklamalar()).toEqual(['Işık gideri', 'Ilgaz gideri', 'İpek gideri', 'Tarihsiz gider']);
   });
   it('arama: açıklama ve belge no (karışık harf); «İPEK» bulur, «ipek» bulamaz; «IŞıK» bulur, «IŞIK» bulamaz', async () => {
     await kalemlerSekmesi();

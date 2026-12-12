@@ -445,7 +445,7 @@ export const exportPurchaseOrderPDF = async (po: PurchaseOrderDoc, lang: 'tr' | 
   doc.text(`${oc(lang).toplam}: ${tutarYaz(po.totalAmount, 'TL')}`, col2 + 4, boxY + 30);
 
   // ── Items table ───────────────────────────────────────────────────────────
-  const tableData = (po.items || []).map((item, idx) => [
+  const tableData = (Array.isArray(po.items) ? po.items : []).map((item, idx) => [
     String(idx + 1),
     normTR(item.name || '-'),
     item.sku || '-',
@@ -551,7 +551,7 @@ export const exportGoodsReceiptPDF = async (po: PurchaseOrderDoc, lang: 'tr' | '
   });
 
   // ── Items table ───────────────────────────────────────────────────────────
-  const tableData = (po.items || []).map((item, idx) => [
+  const tableData = (Array.isArray(po.items) ? po.items : []).map((item, idx) => [
     String(idx + 1),
     normTR(item.name || '-'),
     item.sku || '-',

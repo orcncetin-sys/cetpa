@@ -30,9 +30,13 @@ interface LogisticsMapProps {
   currentT: Record<string, string>;
 }
 
+/** Harita kitaplığı sonlu olmayan koordinatta hata fırlatır: konumu eksik kayıt çizilmez. */
+const konumSonlu = (konum: { lat: number; lng: number } | null | undefined): konum is { lat: number; lng: number } =>
+  !!konum && Number.isFinite(konum.lat) && Number.isFinite(konum.lng);
+
 const LogisticsMap = ({ orders, routeStops, depot, currentT }: LogisticsMapProps) => {
   const routePositions: [number, number][] = routeStops.length > 0
-    ? [[depot.lat, depot.lng], ...routeStops.map(s => [s.location.lat, s.location.lng] as [number, number])]
+    ? [[depot.lat, depot.lng], ...routeStops.filter(s => konumSonlu(s.location)).map(s => [s.location.lat, s.location.lng] as [number, number])]
     : [];
 
   return (
@@ -57,7 +61,7 @@ const LogisticsMap = ({ orders, routeStops, depot, currentT }: LogisticsMapProps
         {routePositions.length > 1 && (
           <Polyline positions={routePositions} color="#ff4000" weight={3} dashArray="8 4" />
         )}
-        {orders.filter(o => o.location).map(order => {
+        {orders.filter(o => konumSonlu(o.location)).map(order => {
           const routeStop = routeStops.find(s => s.orderId === order.id);
           return (
             <Marker key={order.id} position={[order.location!.lat, order.location!.lng]}>

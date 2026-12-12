@@ -13,6 +13,7 @@ import {
 } from '../utils/belgeSablonu';
 import { paraYaz } from '../utils/currency';
 import { oc } from '../i18n/ortak';
+import { alanMetni } from '../utils/eksikAlan';
 
 interface DocumentDesignerProps {
   currentLanguage: 'tr' | 'en';
@@ -590,7 +591,7 @@ function DocumentPreview({ template }: { template: DocTemplate }) {
             {template.title}
           </h1>
           <p className="text-[10px] text-gray-400 font-bold">
-            #{template.docType.toUpperCase()}-2026-0001
+            #{alanMetni(template.docType).toUpperCase() || '—'}-2026-0001
           </p>
           <p className="text-[10px] text-gray-400 mt-0.5">Tarih: 13.04.2026</p>
           {isQuote && <p className="text-[10px] text-gray-400">Geçerlilik: 27.04.2026</p>}

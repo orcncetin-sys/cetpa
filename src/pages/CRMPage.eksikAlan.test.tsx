@@ -66,6 +66,42 @@ describe('CRM kampanya tablosu: eksik alanlı kayıt (#32)', () => {
   });
 });
 
+describe('CRM kampanya toplamları ve oranları: eksik alan uydurma sıfır olmaz (D5/K5)', () => {
+  const kampanya = (id: string, name: string, ek: Record<string, unknown>) =>
+    ({ id, data: () => ({ name, sentDate: '2026-12-02', ...ek }) });
+  const kart = (etiket: string) => (screen.getByText(etiket).parentElement as HTMLElement).textContent ?? '';
+  const satirlar = () => Array.from(document.querySelectorAll('tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(td => td.textContent));
+  it('alanı eksik kayıt: toplam yalnız bilinenleri sayar, «NaN» yok, kartın yanında eksik kayıt sayısı; satır oranı «—»', async () => {
+    kampanyalar.push(
+      kampanya('k1', 'Kampanya A', { recipients: 100, opens: 50, clicks: 10, conversions: 3 }),
+      kampanya('k2', 'Kampanya B', { opens: 5, clicks: 1, conversions: 4 }),
+      kampanya('k3', 'Kampanya C', { recipients: 100, opens: 20, clicks: 10 }),
+    );
+    await ac('kampanya', []);
+    expect(document.body.textContent).not.toContain('NaN');
+    expect(kart('Toplam Dönüşüm')).toContain('7');
+    expect(kart('Toplam Dönüşüm')).toContain('1 kayıtta eksik');
+    expect(kart('Ort. Açma Oranı')).toContain('%35.0');   // yalnız payı ve paydası bilinen A ve C: (50 + 20) / (100 + 100)
+    expect(kart('Ort. Açma Oranı')).toContain('1 kayıtta eksik');
+    expect(kart('Ort. Tıklama Oranı')).not.toContain('eksik');
+    expect(satirlar().find(s => s[0] === 'Kampanya B')?.[3]).toBe('—');
+  });
+  it('hiç bilinen değer yokken toplam ve oran «—»; bilinen sıfır «0» olarak kalır, oranı «—»', async () => {
+    kampanyalar.push(kampanya('k1', 'Kampanya A', { name: 'Kampanya A' }));
+    await ac('kampanya', []);
+    expect(kart('Toplam Dönüşüm')).toContain('—');
+    expect(kart('Ort. Açma Oranı')).toContain('—');
+    expect(kart('Ort. Açma Oranı')).not.toContain('%');
+    cleanup(); kampanyalar.length = 0;
+    kampanyalar.push(kampanya('k2', 'Kampanya Sıfır', { recipients: 0, opens: 0, clicks: 0, conversions: 0 }));
+    await ac('kampanya', []);
+    expect(kart('Toplam Dönüşüm')).toContain('0');
+    expect(kart('Toplam Dönüşüm')).not.toContain('—');
+    expect(kart('Ort. Açma Oranı')).toContain('—');
+    expect(satirlar()[0].slice(2, 5)).toEqual(['0', '—', '—']);
+  });
+});
+
 // ── Aday sıralaması «ada göre» (#31) ve etkinlik türü (#33) ──────────────────────────────────────
 const aday = (id: string, ek: Record<string, unknown>) => ({ id, status: 'New', email: '', score: 10, ...ek }) as unknown as Lead;
 

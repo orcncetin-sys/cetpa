@@ -55,6 +55,7 @@ import B2BPortal from '../components/B2BPortal';
 import { oncelikEtiketi } from '../utils/durumEtiketi';
 import { oc } from '../i18n/ortak';
 import { alanMetni, metinSirala } from '../utils/eksikAlan';
+import { bilinenSayi, toplaBilinen, ekranTutari } from '../utils/para';
 import type {
   Lead, Order, Employee, InventoryItem,
   LeadActivity, VoiceNote, Warehouse,
@@ -1103,12 +1104,19 @@ export default function CRMPage({
               {/* ── Phase 606: E-posta Kampanya Analitik ─────────────────────────────── */}
               {activeTab === 'crm' && crmTab === 'kampanya' && (() => {
                 const tr606 = currentLanguage === 'tr';
-                const totalRecip = p606Campaigns.reduce((s,c)=>s+c.recipients,0);
-                const totalOpens = p606Campaigns.reduce((s,c)=>s+c.opens,0);
-                const totalClicks = p606Campaigns.reduce((s,c)=>s+c.clicks,0);
-                const totalConv = p606Campaigns.reduce((s,c)=>s+c.conversions,0);
-                const avgOr = totalRecip>0?((totalOpens/totalRecip)*100).toFixed(1):'0';
-                const avgCr = totalOpens>0?((totalClicks/totalOpens)*100).toFixed(1):'0';
+                // K5: toplamlar yalnız bilinen sayıları toplar; hiç bilinen yoksa «—»; eksik kayıt sayısı kartın yanında söylenir.
+                // Oran yalnız payı VE paydası bilinen kayıtlardan; payda 0 ya da bilinmiyorsa «—».
+                type KampanyaMetrik = 'recipients'|'opens'|'clicks'|'conversions';
+                const oranMetni = (pay: unknown, payda: unknown) => bilinenSayi(pay) && bilinenSayi(payda) && Number(payda)>0 ? `%${((Number(pay)/Number(payda))*100).toFixed(1)}` : '—';
+                const ortOran = (pay: KampanyaMetrik, payda: KampanyaMetrik) => {
+                  const bilinen = p606Campaigns.filter(c=>bilinenSayi(c[pay])&&bilinenSayi(c[payda]));
+                  return { deger: oranMetni(toplaBilinen(bilinen,c=>c[pay]).toplam, toplaBilinen(bilinen,c=>c[payda]).toplam), eksik: p606Campaigns.length-bilinen.length };
+                };
+                const convT = toplaBilinen(p606Campaigns,c=>c.conversions);
+                const totalConv = ekranTutari(convT);
+                const avgOr = ortOran('opens','recipients');
+                const avgCr = ortOran('clicks','opens');
+                const eksikNotu = (n: number) => n>0 ? `${n} ${tr606?'kayıtta eksik':'records incomplete'}` : null;
                 return (
                   <div className="apple-card p-5 space-y-4">
                     <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1145,13 +1153,14 @@ export default function CRMPage({
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                           {[
                             {label:tr606?'Toplam Kampanya':'Total Campaigns',val:p606Campaigns.length,color:'text-blue-600',bg:'bg-blue-50'},
-                            {label:tr606?'Ort. Açma Oranı':'Avg Open Rate',val:`%${avgOr}`,color:'text-emerald-600',bg:'bg-emerald-50'},
-                            {label:tr606?'Ort. Tıklama Oranı':'Avg Click Rate',val:`%${avgCr}`,color:'text-amber-600',bg:'bg-amber-50'},
-                            {label:tr606?'Toplam Dönüşüm':'Total Conversions',val:totalConv,color:'text-purple-600',bg:'bg-purple-50'},
+                            {label:tr606?'Ort. Açma Oranı':'Avg Open Rate',val:avgOr.deger,not:eksikNotu(avgOr.eksik),color:'text-emerald-600',bg:'bg-emerald-50'},
+                            {label:tr606?'Ort. Tıklama Oranı':'Avg Click Rate',val:avgCr.deger,not:eksikNotu(avgCr.eksik),color:'text-amber-600',bg:'bg-amber-50'},
+                            {label:tr606?'Toplam Dönüşüm':'Total Conversions',val:Number.isFinite(totalConv)?totalConv:'—',not:eksikNotu(convT.bilinmeyen),color:'text-purple-600',bg:'bg-purple-50'},
                           ].map(k=>(
                             <div key={k.label} className={`rounded-xl p-3 ${k.bg}`}>
                               <p className="text-[10px] font-bold text-gray-400 uppercase">{k.label}</p>
                               <p className={`text-xl font-black ${k.color}`}>{k.val}</p>
+                              {'not' in k && k.not && <p className="text-[10px] text-amber-600 mt-0.5">{k.not}</p>}
                             </div>
                           ))}
                         </div>
@@ -1165,15 +1174,15 @@ export default function CRMPage({
                             </tr></thead>
                             <tbody className="divide-y divide-gray-50">
                               {[...p606Campaigns].sort((a,b)=>metinSirala(a.sentDate,b.sentDate,true)).map(c=>{
-                                const or = c.recipients>0?((c.opens/c.recipients)*100).toFixed(1):'0';
-                                const cr = c.opens>0?((c.clicks/c.opens)*100).toFixed(1):'0';
+                                const or = oranMetni(c.opens,c.recipients);
+                                const cr = oranMetni(c.clicks,c.opens);
                                 return (
                                   <tr key={c.id} className="hover:bg-gray-50/50">
                                     <td className="px-3 py-2.5 font-medium text-gray-800">{c.name}</td>
                                     <td className="px-3 py-2.5 text-gray-500">{tarihYaz(c.sentDate)}</td>
                                     <td className="px-3 py-2.5 font-mono text-gray-600">{Number.isFinite(c.recipients)?c.recipients.toLocaleString():'—'}</td>
-                                    <td className="px-3 py-2.5 font-bold text-emerald-600">%{or}</td>
-                                    <td className="px-3 py-2.5 font-bold text-amber-600">%{cr}</td>
+                                    <td className="px-3 py-2.5 font-bold text-emerald-600">{or}</td>
+                                    <td className="px-3 py-2.5 font-bold text-amber-600">{cr}</td>
                                     <td className="px-3 py-2.5 font-bold text-purple-600">{c.conversions}</td>
                                     <td className="px-3 py-2.5 text-right"><div className="flex items-center justify-end gap-2">
                                       <button type="button" onClick={()=>{setP606Draft({name:c.name,sentDate:c.sentDate,recipients:String(c.recipients),opens:String(c.opens),clicks:String(c.clicks),conversions:String(c.conversions)});setP606EditId(c.id);setP606ShowForm(true);}} title={oc(tr606).duzenle} className="text-gray-300 hover:text-blue-600 transition-colors"><Edit2 className="w-3.5 h-3.5"/></button>

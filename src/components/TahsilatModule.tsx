@@ -463,19 +463,18 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
       .reduce((s, k) => s + (k.toplamTutar - k.tahsilEdilen), 0);
   })();
 
+  // K6: yalnız süresi ölçülebilen kayıt (tarihli en son ödemesi ve okunabilir fatura tarihi olan) ortalamaya girer; yoksa null («—»).
   const ortTahsilatSuresi = (() => {
-    const completed = kayitlar.filter((k) => k.durum === 'Tahsil Edildi');
-    if (!completed.length) return 0;
-    const daysArr = completed.map((k) => {
+    const gunler: number[] = [];
+    for (const k of kayitlar.filter((x) => x.durum === 'Tahsil Edildi')) {
       // «En son ödeme» seçimi: tarihsiz ödeme seçimden hariç (sıralamada sona düşüp «en son» sayılmasın)
-      const kOdemeler = odemeler.filter((o) => o.kaydiId === k.id);
-      if (!kOdemeler.length) return 0;
-      const tarihliOdemeler = kOdemeler.filter((o) => typeof o.tarih === 'string' && o.tarih !== '');
-      const lastOdeme = tarihliOdemeler.sort((a, b) => a.tarih.localeCompare(b.tarih)).at(-1) ?? kOdemeler.at(-1)!; // hiç tarihli yok: bugünkü davranış (tarih yok → fark null); kOdemeler boş değil
+      const tarihliOdemeler = odemeler.filter((o) => o.kaydiId === k.id && typeof o.tarih === 'string' && o.tarih !== '');
+      const lastOdeme = tarihliOdemeler.sort((a, b) => a.tarih.localeCompare(b.tarih)).at(-1);
+      if (!lastOdeme) continue;
       const fark = gunFarki(lastOdeme.tarih, k.faturaTarihi);
-      return fark === null ? 0 : Math.max(0, fark);
-    });
-    return Math.round(daysArr.reduce((s, v) => s + v, 0) / daysArr.length);
+      if (fark !== null) gunler.push(Math.max(0, fark));
+    }
+    return gunler.length ? Math.round(gunler.reduce((s, v) => s + v, 0) / gunler.length) : null;
   })();
 
   // Aging buckets
@@ -804,9 +803,9 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
         <StatCard
           icon={Clock}
           label={t.ortTahsilat}
-          value={`${ortTahsilatSuresi}`}
+          value={ortTahsilatSuresi === null ? '—' : `${ortTahsilatSuresi}`}
           color="bg-purple-500"
-          sub={t.days}
+          sub={ortTahsilatSuresi === null ? undefined : t.days}
         />
       </div>
 

@@ -514,7 +514,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       if (newStatus === 'Teslim Alındı') {
         const order = purchaseOrders.find(o => o.id === orderId);
         if (order && (order as { receivedApplied?: boolean }).receivedApplied !== true) {
-          for (const item of order.items) {
+          for (const item of Array.isArray(order.items) ? order.items : []) {
             const invItem = inventory.find(i => i.id === item.id || i.sku === item.sku);
             const qty = Number(item.quantity) || 0;
             if (invItem && qty > 0) {

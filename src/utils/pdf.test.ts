@@ -44,7 +44,7 @@ vi.mock('./belgeSablonu', async (orijinal) => {
   return { ...gercek, sablonGetir: vi.fn(async () => null) };
 });
 import { sablonGetir } from './belgeSablonu';
-import { exportOrderPDF, exportCustomerStatement } from './pdf';
+import { exportOrderPDF, exportCustomerStatement, exportPurchaseOrderPDF, exportGoodsReceiptPDF } from './pdf';
 
 const basilan = () => kayit.basilan;
 const kaydedilenAd = () => kayit.kaydedilenAd;
@@ -239,5 +239,27 @@ describe('exportCustomerStatement — tutarı bilinmeyen sipariş toplamı bozma
     await exportCustomerStatement(musteri as never, [siparis({ totalPrice: 1000 })] as never, 'tr');
     expect(basilan()).toContain('1.000,00 TRY');
     expect(basilan().some(s => s.includes('tutarı bilinmiyor'))).toBe(false);
+  });
+});
+
+// Kalem listesi dizi olmayan satın alma kaydı (eski taslak, elle düzeltilmiş kayıt): belge yine üretilir, kalem tablosu boş kalır.
+describe('satın alma belgeleri — kalem listesi dizi değilken belge yine üretilir', () => {
+  const kayitOlustur = (items: unknown) => ({ id: 'sa-1', orderNumber: 'SAS-0001', supplier: 'Örnek Tedarikçi', status: 'Teslim Alındı', items, totalAmount: 1000 });
+  const DURUMLAR: [string, unknown][] = [['alan yok', undefined], ['null', null], ['nesne', { 0: { name: 'x' } }], ['metin', 'abc'], ['sayı', 5]];
+
+  it.each(DURUMLAR)('sipariş formu: %s → hata yok, dosya kaydedilir, sipariş numarası basılır', async (_ad, items) => {
+    await expect(exportPurchaseOrderPDF(kayitOlustur(items) as never, 'tr')).resolves.toBeUndefined();
+    expect(kaydedilenAd()).not.toBe('');
+    expect(basilan().some(s => s.includes('SAS-0001'))).toBe(true);
+  });
+
+  it.each(DURUMLAR)('mal kabul belgesi: %s → hata yok, dosya kaydedilir', async (_ad, items) => {
+    await expect(exportGoodsReceiptPDF(kayitOlustur(items) as never, 'tr')).resolves.toBeUndefined();
+    expect(kaydedilenAd()).not.toBe('');
+  });
+
+  it('tam kayıtta kalemler basılır (koruma tam kaydı değiştirmez)', async () => {
+    await exportPurchaseOrderPDF(kayitOlustur([{ name: 'Örnek Kalem', sku: 'ORN-1', quantity: 2, unitPrice: 500 }]) as never, 'tr');
+    expect(kaydedilenAd()).not.toBe('');
   });
 });

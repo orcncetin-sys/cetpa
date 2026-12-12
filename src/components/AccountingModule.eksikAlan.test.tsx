@@ -239,14 +239,34 @@ describe('Tahsilat ortalama süresi: tarihsiz ödeme (#17)', () => {
     const kart = await sureKarti([{ kaydiId: 'k1', tarih: '2026-11-11', tutar: 5 }, { kaydiId: 'k1', tarih: '2026-11-20', tutar: 5 }, { kaydiId: 'k1', tutar: 1 }, { kaydiId: 'k2', tarih: '2026-12-10', tutar: 20 }]);
     await vi.waitFor(() => expect(kart.textContent).toContain('25'));
   });
-  // Hiç tarihli ödemesi olmayan kayıt: seçim yedeğe düşer, kayıt bugünkü gibi 0 gün sayılır (B-2: 30 gün → ortalama 15).
+  // Bilinçli güncelleme (D6/K6): hiç tarihli ödemesi olmayan kayıt ÖLÇÜLEMEZ; ortalamaya girmez (B-2: 30 gün → ortalama 30; eski beklenti 15, kayıt 0 gün sayılıyordu).
   it.each<[string, Kayit]>([
     ['tarih alanı yok', { kaydiId: 'k1', tutar: 5 }],
     ['tarih boş metin', { kaydiId: 'k1', tarih: '', tutar: 5 }],
     ['tarih metin değil', { kaydiId: 'k1', tarih: null, tutar: 5 }],
-  ])('bir kaydın bütün ödemeleri tarihsiz (%s): ekran düşmez, o kayıt 0 gün sayılır, ortalama 15', async (_ad, tarihsiz) => {
+  ])('bir kaydın bütün ödemeleri tarihsiz (%s): ekran düşmez, o kayıt ortalamaya girmez, ortalama 30 (bilinçli güncelleme)', async (_ad, tarihsiz) => {
     const kart = await sureKarti([tarihsiz, { ...tarihsiz }, { kaydiId: 'k2', tarih: '2026-12-10', tutar: 20 }]);
-    await vi.waitFor(() => expect(kart.textContent).toContain('15'));
+    await vi.waitFor(() => expect(kart.textContent).toContain('30'));
+    expect(kart.textContent).not.toContain('15');
+  });
+  it('kaydın ödemesi hiç yok: ölçülemez, ortalamaya girmez (ortalama 30)', async () => {
+    const kart = await sureKarti([{ kaydiId: 'k2', tarih: '2026-12-10', tutar: 20 }]);
+    await vi.waitFor(() => expect(kart.textContent).toContain('30'));
+  });
+  it('hiçbir tahsil edilmiş kaydın süresi ölçülemiyor: «—», birimsiz', async () => {
+    const kart = await sureKarti([{ kaydiId: 'k1', tutar: 5 }]);
+    await vi.waitFor(() => expect(kart.textContent).toContain('—'));
+    expect(kart.textContent).not.toContain('gün');
+    expect(kart.textContent).not.toContain('0');
+  });
+  it('tahsil edilmiş kayıt yok: «—», birimsiz', async () => {
+    kayitlar('tahsilatKayitlari', [{ durum: 'Bekliyor', musteriAdi: 'Örnek B-1', belgeNo: 'B-1', toplamTutar: 10, tahsilEdilen: 0, faturaTarihi: '2026-11-01', vadeTarihi: '2026-11-30', currency: 'TRY' }]);
+    kayitlar('tahsilatOdemeleri', []);
+    render(<AccountingModule orders={[]} currentLanguage="tr" isAuthenticated userRole="Admin" initialTab="tahsilat" />);
+    await screen.findByText('Örnek B-1');
+    const kart = (await screen.findByText('Ort. Tahsilat Süresi')).parentElement as HTMLElement;
+    expect(kart.textContent).toContain('—');
+    expect(kart.textContent).not.toContain('gün');
   });
 });
 
