@@ -268,6 +268,9 @@ export const SERVER_ONLY_COLLECTIONS: readonly string[] = [
   // (/api/mikro/siparis/sil) ve okur (faturadan-sipariş importu) — istemci sahte mezar yazamaz, e-posta dışarı çıkmaz.
   'siparisMezarlari',
   'opsChecks', 'emailLog', 'whatsappMessages', 'waMessageLog',
+  // 2026-12-12 YY-1.2: zamanlanmış işlerin koşu kaydı (`server/isKosturucu.ts`) — iş başına başlangıç / bitiş / sonuç / kapalı neden kodu /
+  // sayaçlar. Kiracısız: belgede `companyId` / `userId` OLMAZ; kiracı yedeğine girmez. Okuma: bekçi ve ops ucu (`server/isKosulari.ts`).
+  'isKosulari',
   // Cerezsiz trafik sayaci (2026-08-28) - gunluk toplamlar, kisisel veri yok.
   // Istemci /api/db'den okuyamaz; super-admin GET /api/trafik/ozet ile okur.
   'trafikGunluk',

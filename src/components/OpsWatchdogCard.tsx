@@ -24,6 +24,7 @@ const KEY_LABEL: Record<string, { tr: string; en: string }> = {
   retry_queue: { tr: 'Retry kuyruğu', en: 'Retry queue' },
   exchange_rates: { tr: 'Döviz kuru', en: 'FX rates' },
   magaza_talep: { tr: 'Mağaza talep bildirimi', en: 'Store request notification' },
+  zamanli_isler: { tr: 'Zamanlanmış işler', en: 'Scheduled jobs' },
 };
 
 interface Props {

@@ -747,7 +747,8 @@ describe('(d) cron paritesi: SQL_IMPORT_TANIMLARI → mikroSqlImportCalistir DO�
       { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
     expect(dc.syncLog).toHaveBeenNthCalledWith(15, 'banka-kasa-bakiye', 'bankAccounts', 'gece senkronu', false, null, 'PG havuzu yok: 0 → null geçişi yapılmadı',
       expect.any(Number), { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
-    expect(dc.syncLog).toHaveBeenNthCalledWith(16, 'EBelgeDurumSorgulamaV2', 'mikroFaturalar', expect.stringContaining('GİB durum taraması'), true, null, null, expect.any(Number), expect.anything());
+    expect(dc.syncLog).toHaveBeenNthCalledWith(16, 'EBelgeDurumSorgulamaV2', 'mikroFaturalar', expect.stringContaining('GİB durum taraması'), true, null, null, expect.any(Number),
+      { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });   // YY-1.2 K4: gece GİB satırı hedef kiracının denetimine düşer
     expect(dc.syncLog).toHaveBeenNthCalledWith(17, 'faturadan-siparis', 'orders', expect.stringContaining('Satış faturası bulunamadı'), true, null, null, expect.any(Number),
       { uid: 'system', email: '' }, undefined, { denetimKiracisi: 'A' });
     expect(dc.syncLog).toHaveBeenNthCalledWith(18, 'GelenFaturalarV2', 'eBelgeler', '0 kayıt', true, null, null, expect.any(Number),

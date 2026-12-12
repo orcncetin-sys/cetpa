@@ -44,6 +44,8 @@ import { mfKaynaksizMi } from '../lib/mfKaynagi.js';
 import { mfKaynaksizNotu, mfKaynaksizSay } from '../utils/muhasebe/faturasizDisi.js';
 import { aktifYazicilar, bakimKilidiVar, yaziciOlarakCalistir, type SqlCalistirici } from './bakimKilidi.js';
 import { rolluKiracilar } from './kiraciOrtami.js';
+import { kosturucu, type GovdeDonusu } from './isKosturucu.js';
+import { etkinMi } from './isKatalogu.js';
 // Süreç-geneli arka plan işi (saf modül; mikroRoutes'u İÇE AKTARMAZ, döngü yok): saatlik senkron, koşan işle aynı belgelere yazmasın.
 import { arkaPlanIsiKosan } from './mikro/arkaPlanIsi.js';
 
@@ -112,7 +114,7 @@ function kur(): void {
 // Saatte bir: TÜM cari + stok kartlarını sayfalı çeker, UPSERT eder (yeni
 // kayıt ekler, mevcutları günceller, tedarikçi tipini işler) ve mikro_*
 // aynasına yazar. Stok miktar/maliyet senkronu 03:20 Mikro bloğunun son adımıdır (mikroRoutes.ts).
-if (process.env.MIKRO_CRON_SYNC === 'true') {
+if (etkinMi('saatlik-kart-senkronu')) {
   /**
    * Mikro cron'un yazacağı hedef tenant. Mikro creds deployment-global olduğundan
    * tek hedef firma vardır. Öncelik: MIKRO_CRON_COMPANY_ID env. Yoksa kurulumda
@@ -147,32 +149,32 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
     return liste.satirlar;
   };
 
-  zamanla('0 * * * *', async () => {
+  zamanla('0 * * * *', kosturucu('saatlik-kart-senkronu', async (): Promise<GovdeDonusu> => {
     const t0 = Date.now();
     // ARKA PLAN İŞİ KAPISI (şartname «Mikro bağlantı A» AH1, 2026-11-05): koşan arka plan işi (gece stok miktarı adımı ya da gün
     // içinde elle başlatılan import) varken bu saat ATLANIR, sonraki saat yeniden dener. pgShim `set(merge)` / `update` kilitsiz
     // SELECT + bütün belge yazımıdır: aynı `inventory` / `leads` belgesine eşzamanlı iki yazıcıdan biri alan kaybeder. Ters yön
     // (gece stok adımı saatlik senkron koşarken atlar) mikroRoutes.ts'te `'mikro-cron'` yazıcı kaydına bakar.
     const kosanIs = arkaPlanIsiKosan();
-    if (kosanIs !== null) { console.warn(`[cron] arka plan işi koşuyor (${kosanIs}) — Mikro senkronu bu saat atlandı`); return; }
+    if (kosanIs !== null) { console.warn(`[cron] arka plan işi koşuyor (${kosanIs}) — Mikro senkronu bu saat atlandı`); return { sonuc: 'atlandi', neden: 'arka-plan-isi' }; }
     // Yazıcı kaydı (2026-09-11): bakım scripti kilidi koyduktan sonra bu koşunun BİTMESİNİ bekler —
     // yalnız başlangıçta kilide bakmak yetmiyordu (T0 ref'leriyle silinen kopya diriliyordu).
-    const yaziciSonucu = await yaziciOlarakCalistir(deps().getPgPool?.() ?? null, 'mikro-cron', async () => {
+    const yaziciSonucu = await yaziciOlarakCalistir(deps().getPgPool?.() ?? null, 'mikro-cron', async (): Promise<GovdeDonusu> => {
     // Bakım kilidi (2026-09-05): lead-birlestir gibi veri bakımları koşarken cari/stok upsert'i silinen
     // kaydı pgShim UPSERT'iyle DİRİLTİR (inceleme). Kilit varken bu koşu atlanır, bir sonraki saatte tekrar denenir.
     const kilit = await bakimKilidiVar(deps().getPgPool?.() ?? null);
-    if (kilit) { console.warn(`[cron] bakım kilidi var (${kilit.aciklama}, ${kilit.baslangic}) — Mikro senkronu bu saat atlandı`); return; }
+    if (kilit) { console.warn(`[cron] bakım kilidi var (${kilit.aciklama}, ${kilit.baslangic}) — Mikro senkronu bu saat atlandı`); return { sonuc: 'atlandi', neden: 'bakim-kilidi' }; }
     // ÖNCE KAYDOL, SONRA BAK (inceleme MBA1 #2, 2026-11-05): baştaki kapı ile yazıcı kaydı arasında gece stok işi başlamış
     // olabilir; kayıttan sonra yeniden bakılır. Gece tarafı da başlatmadan hemen önce bu kayda bakar (mikroRoutes.ts).
     const kosanSonra = arkaPlanIsiKosan();
-    if (kosanSonra !== null) { console.warn(`[cron] arka plan işi koşuyor (${kosanSonra}) · Mikro senkronu bu saat atlandı`); return; }
+    if (kosanSonra !== null) { console.warn(`[cron] arka plan işi koşuyor (${kosanSonra}) · Mikro senkronu bu saat atlandı`); return { sonuc: 'atlandi', neden: 'arka-plan-isi' }; }
     // Gece cari bakiye adımı arka plan işi DEĞİLDİR (`arkaPlanIsiKosan` görmez); aynı `leads` belgelerine yazar. Kaydı
     // (`'mikro-cron:pull-bakiye'`) varsa bu saat atlanır. Gece tarafı da kendi kaydından sonra `'mikro-cron'` kaydına bakar
     // (mikroRoutes.ts `saatlikKosuyor`; inceleme MBS #1, 2026-11-05). Havuz yoksa kayıt mekanizması da yok.
     const havuzS = deps().getPgPool?.() ?? null;
     if (havuzS && (await aktifYazicilar(havuzS, Date.now())).some(y => y.ad === 'mikro-cron:pull-bakiye')) {
       console.warn('[cron] gece cari bakiye adımı koşuyor · Mikro senkronu bu saat atlandı');
-      return;
+      return { sonuc: 'atlandi', neden: 'gece-bakiye-adimi' };
     }
     // KALICI İZ (08.12.2026): bu noktadan sonra koşu syncLog'a TEK sistem satırı yazar (başarı / hata). Yukarıdaki beklenen kapı
     // atlamaları (arka plan işi, bakım kilidi, gece bakiye) konsolda kalır: sonraki saat yeniden dener, kalıcı takılmayı bekçinin
@@ -190,14 +192,14 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
     try {
       const cronCreds = await getMikroCreds();
       const db = deps().getAdminDb();
-      if (!db) return;                                 // syncLog da aynı veritabanında: yazılacak yer yok
-      if (!cronCreds) { await gunluk({ ozet: 'atlandı', basarili: false, hata: 'Mikro kimlik bilgisi yok' }); return; }
+      if (!db) return { sonuc: 'hata', neden: 'adim-hatasi' };   // syncLog da aynı veritabanında: yazılacak yer yok
+      if (!cronCreds) { await gunluk({ ozet: 'atlandı', basarili: false, hata: 'Mikro kimlik bilgisi yok' }); return { sonuc: 'atlandi', neden: 'mikro-kimligi-yok' }; }
       console.log('Mikro cron: stok + cari tam senkron başlatıldı');
       companyId = await cronCompanyId();
       if (!companyId) {
         console.warn('Mikro cron: hedef tenant belirsiz, senkron atlandı.');
         await gunluk({ ozet: 'atlandı', basarili: false, hata: 'hedef kiracı belirsiz' });
-        return;
+        return { sonuc: 'atlandi', neden: 'kiraci-belirsiz' };
       }
       // ADIMLAR AYRI try İÇİNDE (08.12.2026): stok çekimi düşünce (zaman aşımı) cari adımı da hiç koşmuyordu. Girinti bilerek aynı.
       const adimlar: SaatlikAdim[] = [];
@@ -402,27 +404,35 @@ if (process.env.MIKRO_CRON_SYNC === 'true') {
       if (satir.basarili) console.log(`Mikro cron tamamlandı — ${satir.ozet}`);
       else console.error(`Mikro cron tamamlanmadı — ${satir.ozet} · ${satir.hata}`);
       await gunluk(satir);
+      // Sonuç koşturucuya (YY-1.2 K3): stok ya da cari adımı düştüyse `hata`; syncLog davranışı yukarıda değişmeden kaldı.
+      const dusen = adimlar.filter(a => 'hata' in a).length;
+      return { sonuc: dusen ? 'hata' : 'tamam', ...(dusen ? { neden: 'adim-hatasi' as const } : {}), kiraci: companyId, ozet: { adim: adimlar.length, dusen } };
     } catch (err) {
       console.error('Mikro cron sync hatası:', err);
       await gunluk({ ozet: 'koşu tamamlanmadı', basarili: false, hata: iletisi(err) });
+      return { sonuc: 'hata', neden: 'adim-hatasi' };
     }
     });
-    if ('kilit' in yaziciSonucu) console.warn(`[cron] bakım kilidi (${yaziciSonucu.kilit.aciklama}, ${yaziciSonucu.kilit.baslangic}) — Mikro senkronu bu saat atlandı`);
-  });
+    if ('kilit' in yaziciSonucu) {
+      console.warn(`[cron] bakım kilidi (${yaziciSonucu.kilit.aciklama}, ${yaziciSonucu.kilit.baslangic}) — Mikro senkronu bu saat atlandı`);
+      return { sonuc: 'atlandi', neden: 'bakim-kilidi' };
+    }
+    return yaziciSonucu.sonuc;
+  }));
 
   console.log('Mikro cron sync aktif (saatlik kart senkronu) ✓');
 }
 
 // ── Weekly email report cron ────────────────────────────────────────────────
 // Every Monday at 08:00 — send summary report to REPORT_RECIPIENT_EMAIL
-if (process.env.WEEKLY_REPORT_ENABLED === 'true') {
-  zamanla('0 8 * * 1', async () => {
-    if (!deps().getAdminDb()) return;
+if (etkinMi('haftalik-rapor')) {
+  zamanla('0 8 * * 1', kosturucu('haftalik-rapor', async (): Promise<GovdeDonusu> => {
+    if (!deps().getAdminDb()) return { sonuc: 'atlandi' };
     const recipient = process.env.REPORT_RECIPIENT_EMAIL;
     const resendKey = process.env.RESEND_API_KEY;
     if (!recipient || !resendKey) {
       console.warn('Weekly report: REPORT_RECIPIENT_EMAIL or RESEND_API_KEY not set, skipping.');
-      return;
+      return { sonuc: 'atlandi' };
     }
 
     try {
@@ -435,7 +445,7 @@ if (process.env.WEEKLY_REPORT_ENABLED === 'true') {
       // başka kiracıların sipariş/müşteri/stok rakamlarını katmak hem yanlış
       // rapor hem veri sızıntısı. Tenant, cron'larla aynı kuraldan çözülür.
       const companyId = await deps().serverTenantId();
-      if (!companyId) { console.warn('Weekly report: hedef tenant belirsiz, atlandı.'); return; }
+      if (!companyId) { console.warn('Weekly report: hedef tenant belirsiz, atlandı.'); return { sonuc: 'atlandi', neden: 'kiraci-belirsiz' }; }
       const [ordersSnap, leadsSnap, inventorySnap] = await Promise.all([
         deps().tenantSnap('orders', companyId),
         deps().tenantSnap('leads', companyId),
@@ -534,21 +544,35 @@ if (process.env.WEEKLY_REPORT_ENABLED === 'true') {
   </div>
 </body></html>`;
 
-      await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from:    resendGonderici(),
-          to:      [recipient],
-          subject: `CETPA Haftalık Rapor — ${weekStr}`,
-          html,
-        }),
-      });
-      console.log(`Weekly report sent to ${recipient}`);
+      // Sağlayıcı yanıtı OKUNUR (YY-1.2 K4): eskiden yanıt denetlenmeden «gönderildi» yazılıyordu. Yanıt gövdesi ve alıcı adresi
+      // kayda / günlüğe girmez; yalnız durum sınıfı koddur.
+      let yanit: Response;
+      try {
+        yanit = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from:    resendGonderici(),
+            to:      [recipient],
+            subject: `CETPA Haftalık Rapor — ${weekStr}`,
+            html,
+          }),
+        });
+      } catch (err) {
+        console.error('Weekly report: gönderim ağ hatası:', err instanceof Error ? err.name : 'bilinmeyen');
+        return { sonuc: 'hata', neden: 'ag-hatasi' };
+      }
+      if (!yanit.ok) {
+        console.error(`Weekly report: sağlayıcı reddetti (HTTP ${yanit.status})`);
+        return { sonuc: 'hata', neden: yanit.status >= 500 ? 'http-5xx' : 'http-4xx' };
+      }
+      console.log('Weekly report sent');
+      return { sonuc: 'tamam' };
     } catch (err) {
       console.error('Weekly report cron hatası:', err);
+      return { sonuc: 'hata', neden: 'adim-hatasi' };
     }
-  });
+  }));
   console.log('Weekly email report cron aktif (Pazartesi 08:00) ✓');
 }
 

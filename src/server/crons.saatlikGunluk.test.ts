@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminDbLike } from './adminDbTypes.js';
 import type { SqlCalistirici } from './bakimKilidi.js';
 import { hataSinifi, senkronSatiri, TANIMSIZ_AD } from './acilisTani.js';
+import { initIsKosturucu, isKosturucuTestSifirla } from './isKosturucu.js';
 
 type Yanit = { ok: boolean; status: number; data: unknown };
 const yakalanan = vi.hoisted(() => ({ isler: new Map<string, () => Promise<unknown>>() }));
@@ -79,7 +80,7 @@ type Yazim = { tur: 'set' | 'update'; koleksiyon: string; veri: Record<string, u
 type GunlukCagrisi = [islem: string, hedef: string, ozet: string, basarili: boolean, mikroRef: string | null, hata: string | null,
   sure: number | null, aktor?: { uid: string; email: string }, ayrinti?: Record<string, unknown>, secenek?: { denetimKiracisi?: string; denetimsiz?: boolean }];
 /** İşleri kurar. Dönen: işlenen (commit edilmiş) yazımlar ve `writeSyncLog` çağrıları. */
-function kur(secenek: { kullanicilar?: Belge[]; pool?: SqlCalistirici | null; gunlukHatasi?: Error } = {}) {
+function kur(secenek: { kullanicilar?: Belge[]; pool?: SqlCalistirici | null; gunlukHatasi?: Error; kiraci?: string } = {}) {
   const yazimlar: Yazim[] = [];
   const gunluk: GunlukCagrisi[] = [];
   let sira = 0;
@@ -105,7 +106,7 @@ function kur(secenek: { kullanicilar?: Belge[]; pool?: SqlCalistirici | null; gu
     getAdminDb: () => db,
     getPgPool: () => secenek.pool ?? null,
     tenantSnap: async () => ({ docs: [] }),                       // boş kiracı: Mikro'dan gelen her kart YENİ
-    serverTenantId: async () => '',
+    serverTenantId: async () => secenek.kiraci ?? '',
     pgServerTimestamp: () => ({ __op: 'serverTimestamp' }),
     writeSyncLog: async (...a: GunlukCagrisi) => { gunluk.push(a); if (secenek.gunlukHatasi) throw secenek.gunlukHatasi; },
   });
@@ -288,5 +289,141 @@ describe('saatlik kart senkronu: liste sayfaları projenin liste zaman aşımıy
       ['StokListesiV2', { zamanAsimiMs: sahte.listeZamanAsimi }], ['StokListesiV2', { zamanAsimiMs: sahte.listeZamanAsimi }],
       ['CariListesiV2', { zamanAsimiMs: sahte.listeZamanAsimi }],
     ]);
+  });
+});
+
+
+// ── YY-1.2 K3 / K4: koşturucuya sonuç eşlemesi ───────────────────────────────────────────────────────────────────────────
+// GERÇEK koşturucu, kayıt yazımı yerine sahte havuz (yazılan belgeler toplanır); iş gövdesi yukarıdaki düzenekle koşar.
+const kosuKayitlari: Array<Record<string, unknown>> = [];
+function kosuKaydiniDinle(): void {
+  isKosturucuTestSifirla();
+  kosuKayitlari.length = 0;
+  initIsKosturucu({ getPgPool: () => ({ query: async (_sql: string, p?: unknown[]) => { kosuKayitlari.push(JSON.parse(String(p?.[2]))); return { rows: [] }; } }) });
+}
+const bitenKayit = (): Record<string, unknown> | undefined => {
+  const biten = kosuKayitlari.filter(k => k.sonuc !== 'kosuyor');
+  return biten[biten.length - 1];
+};
+
+describe('YY-1.2 K3 · saatlik iş: sonuç koşturucuya taşınır', () => {
+  beforeEach(() => kosuKaydiniDinle());
+  afterEach(() => isKosturucuTestSifirla());
+
+  it('başarı: tamam + {adim: 2, dusen: 0}; kayıt işin adıyla', async () => {
+    mikroKur({ StokListesiV2: [stokSayfasi('S-1')], CariListesiV2: [cariSayfasi('C-1')] });
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ is: ISLEM, sonuc: 'tamam', ozet: { adim: 2, dusen: 0 }, kiraci: 'sahip-uid' });
+  });
+
+  it('adım hatası (stok düşer): hata + adim-hatasi + {adim: 2, dusen: 1}', async () => {
+    mikroKur({ StokListesiV2: [HATA_YANITI], CariListesiV2: [cariSayfasi('C-1')] });
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'adim-hatasi', ozet: { adim: 2, dusen: 1 } });
+  });
+
+  it('kapı 1 · koşan arka plan işi: atlandi + arka-plan-isi', async () => {
+    sahte.arkaPlanIsiKosan.mockReturnValue('stokMiktarImport');
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'arka-plan-isi' });
+  });
+
+  it.each([
+    ['bakım kilidi', 'bakim-kilidi', (sql: string) => (/id = \$2/.test(sql) ? [{ data: { aciklama: 'lead birleştir', baslangic: new Date().toISOString() } }] : [])],
+    ['gece cari bakiye adımı', 'gece-bakiye-adimi', (sql: string) => (/id LIKE/.test(sql) ? [{ id: 'yazici:mikro-cron:pull-bakiye', data: { baslangic: new Date().toISOString() } }] : [])],
+  ])('kapı · %s: atlandi + %s', async (_ad, neden, satirlar) => {
+    const pool: SqlCalistirici = { query: async (sql: string) => ({ rows: /^SELECT/.test(sql) ? satirlar(sql) : [] }) };
+    kur({ pool });
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden });
+  });
+
+  it('kapı · yazıcı kaydından SONRA görülen arka plan işi: atlandi + arka-plan-isi', async () => {
+    sahte.arkaPlanIsiKosan.mockReturnValueOnce(null).mockReturnValue('stokMiktarImport');
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'arka-plan-isi' });
+  });
+
+  it('hedef kiracı belirsiz: atlandi + kiraci-belirsiz; Mikro kimliği yok: atlandi + mikro-kimligi-yok', async () => {
+    kur({ kullanicilar: [SAHIP, IKINCI] });
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'kiraci-belirsiz' });
+    sahte.kimlik.mockResolvedValue(null);
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'mikro-kimligi-yok' });
+  });
+
+  it('adımlardan önce beklenmeyen istisna: hata + adim-hatasi (koşu sessiz kaybolmaz)', async () => {
+    sahte.kimlik.mockRejectedValue(new Error('ayar belgesi okunamadı'));
+    kur();
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'adim-hatasi' });
+    expect(JSON.stringify(bitenKayit())).not.toContain('ayar belgesi');
+  });
+
+  it('bayrak kapalıyken iş HİÇ kurulmaz (etkinMi anlamı birebir)', () => {
+    vi.stubEnv('MIKRO_CRON_SYNC', 'false');
+    kur();
+    expect(yakalanan.isler.has(SAATLIK)).toBe(false);
+  });
+});
+
+describe('YY-1.2 K4 · haftalık rapor: sağlayıcı yanıtı OKUNUR', () => {
+  const HAFTALIK = '0 8 * * 1';
+  beforeEach(() => {
+    kosuKaydiniDinle();
+    vi.stubEnv('WEEKLY_REPORT_ENABLED', 'true');
+    vi.stubEnv('REPORT_RECIPIENT_EMAIL', 'alici@example.test');
+    vi.stubEnv('RESEND_API_KEY', 're_sinama');
+  });
+  afterEach(() => { isKosturucuTestSifirla(); vi.unstubAllGlobals(); });
+
+  async function haftalikKostur(yanit: () => Promise<unknown>): Promise<number> {
+    const fetchSahte = vi.fn(yanit);
+    vi.stubGlobal('fetch', fetchSahte);
+    kur({ kiraci: 'sahip-uid' });
+    const is = yakalanan.isler.get(HAFTALIK);
+    expect(is, 'haftalık rapor kayıtlı değil').toBeTypeOf('function');
+    await is?.();
+    return fetchSahte.mock.calls.length;
+  }
+
+  it.each([
+    ['sağlayıcı 200', { ok: true, status: 200 }, { sonuc: 'tamam' }],
+    ['sağlayıcı 403', { ok: false, status: 403 }, { sonuc: 'hata', neden: 'http-4xx' }],
+    ['sağlayıcı 500', { ok: false, status: 500 }, { sonuc: 'hata', neden: 'http-5xx' }],
+  ])('%s', async (_ad, yanit, beklenen) => {
+    expect(await haftalikKostur(async () => yanit)).toBe(1);
+    expect(bitenKayit()).toMatchObject({ is: 'haftalik-rapor', ...beklenen });
+  });
+
+  it('ağ hatası: hata + ag-hatasi; kayıtta alıcı adresi ve ham ileti YOK', async () => {
+    await haftalikKostur(async () => { throw new TypeError('fetch failed: alici@example.test'); });
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'ag-hatasi' });
+    expect(JSON.stringify(kosuKayitlari)).not.toMatch(/alici@example|fetch failed/);
+  });
+
+  it('erken dönüşler atlandi: alıcı / anahtar yok → gönderim denenmez; hedef kiracı belirsiz → kiraci-belirsiz', async () => {
+    vi.stubEnv('RESEND_API_KEY', '');
+    expect(await haftalikKostur(async () => ({ ok: true, status: 200 }))).toBe(0);
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi' });
+    vi.stubEnv('RESEND_API_KEY', 're_sinama');
+    const fetchSahte = vi.fn(async () => ({ ok: true, status: 200 }));
+    vi.stubGlobal('fetch', fetchSahte);
+    kur({ kiraci: '' });
+    await yakalanan.isler.get(HAFTALIK)?.();
+    expect(fetchSahte).not.toHaveBeenCalled();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'kiraci-belirsiz' });
+  });
+
+  it('bayrak kapalıyken haftalık iş kurulmaz', () => {
+    vi.stubEnv('WEEKLY_REPORT_ENABLED', 'false');
+    kur();
+    expect(yakalanan.isler.has(HAFTALIK)).toBe(false);
   });
 });

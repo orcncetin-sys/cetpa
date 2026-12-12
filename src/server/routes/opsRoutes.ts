@@ -30,6 +30,10 @@ import { broadcastDocChange } from '../pgShim.js';
 import { smtpYapilandirmasi } from '../smtpPosta.js';
 import { magazaBildirimSayimi, MAGAZA_BILDIRIM_SAYIM_PENCERESI_GUN } from '../kanal/magazaBildirimSayim.js';
 import { magazaAcikSayimi, type MagazaAcikSayimi } from '../kanal/magazaAcikSayim.js';
+// Zamanlanmış işlerin son koşu özeti (YY-1.2 K6): okuyucu ve bellek durumu bekçiyle AYNI modüllerden.
+import { kosulariOku, zamanliIslerBlogu, type ZamanliIsOzeti } from '../isKosulari.js';
+import { isDurumlari } from '../isKosturucu.js';
+import type { IsAdi } from '../isKatalogu.js';
 // Sayaç okuyucuları server.ts ve bekçiyle AYNI yoldan (`.js`) içe aktarılır: sayaçlar modül düzeyindedir, farklı yoldan
 // ikinci bir modül örneği oluşsa bu uç hep sıfır görürdü. İki modül de bu dosyayı / server.ts'i içe aktarmaz (döngü yok).
 import { magazaSayaclari, magazaTakipSayaclari } from './magazaRoutes.js';
@@ -418,12 +422,21 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
         acik: pool ? await magazaAcikSayimi(pool).catch(() => null) : null,
         sayaclar: { uc: sayacKumesi(magazaSayaclari), panel: sayacKumesi(magazaPanelSayaclari), takip: sayacKumesi(magazaTakipSayaclari) },
       };
+      // Zamanlanmış işler (YY-1.2 K6): iş başına son koşu. KENDİ try'ında: okunamazsa / havuz yoksa `null`, özet 200 kalır.
+      // Bekçinin kendisinin koşmadığını yakalayan otomatik tüketici yok (açık soru S4): bu blok elle bakış içindir.
+      let zamanliIsler: Record<IsAdi, ZamanliIsOzeti> | null = null;
+      try {
+        if (pool) zamanliIsler = zamanliIslerBlogu(await kosulariOku(pool), isDurumlari());
+      } catch (e) {
+        console.error('[/api/ops/summary] zamanliIsler okunamadı:', e instanceof Error ? (e as { code?: string }).code ?? e.name : 'bilinmeyen');
+      }
       res.json({
         generatedAt: new Date().toISOString(),
         uptimeSeconds: Math.round(process.uptime()),
         env: process.env.NODE_ENV || 'development',
         magazaBildirim,
         magaza,
+        zamanliIsler,
         watchdog: {
           date: latest?.date ?? null,
           ok: latest?.ok ?? null,

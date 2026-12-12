@@ -17,6 +17,8 @@
 import { resendGonderici, resendSagligi } from './eposta.js';
 import type { AdminDbLike } from './adminDbTypes.js';
 import { zamanla, isGunu } from './zamanla.js';
+import { kosturucu, isDurumlari, suankiKosuId, type GovdeDonusu } from './isKosturucu.js';
+import { kosulariOku, zamanliIsleriDegerlendir } from './isKosulari.js';
 // Mağaza talep kontrolünün okudukları. Hiçbiri bu modülü (ve server.ts'i) içe
 // AKTARMAZ — döngü yok (ölçüldü 2026-10-08; çiti: opsWatchdog.magazaTalep.test.ts).
 // Sayaç okuyucuları rota modülleriyle AYNI yoldan (`.js`) içe aktarılır: sayaçlar modül düzeyindedir, farklı yoldan
@@ -1063,6 +1065,25 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
     }
   } catch (e) { add('pg_growth', false, e instanceof Error ? e.message : String(e)); }
 
+  // Zamanlanmış işler (YY-1.2 K5): her işin son koşu kaydı beklenen sürede mi, takılı mı, üst üste hata mı. Kurallar, sınırlar ve
+  // «henüz koşmadı» çıpası `isKosulari.ts` / `isKatalogu.ts`te; burada yalnız okuma bağlanır. Her yolda TAM BİR sonuç: havuz yok →
+  // atlandı, okuma düşerse → kırmızı (yalnız hata KODU). Bekçinin kendi süren koşusunun kaydı değerlendirmeden çıkarılır.
+  try {
+    const havuz = deps().getPgPool();
+    if (!havuz) add('zamanli_isler', true, 'deps().getPgPool() yok, atlandı');
+    else {
+      const mikroKimligiVar = Boolean(await deps().getMikroCreds());
+      const okuma = await kosulariOku(havuz, { haricId: suankiKosuId('bekci') });
+      const r = zamanliIsleriDegerlendir({
+        okuma, bellek: isDurumlari(), simdi: Date.now, mikroKimligiVar,
+        surecBaslangici: Date.now() - process.uptime() * 1000,
+      });
+      // Kırmızılar başa (uyarı e-postasında satırın ilk okunan yeri).
+      const sirali = [...r.isler.filter(i => !i.ok), ...r.isler.filter(i => i.ok)];
+      add('zamanli_isler', r.ok, sirali.map(i => i.detay).join(' · '));
+    }
+  } catch (e) { add('zamanli_isler', false, 'kontrol edilemedi: ' + hataKodu(e)); }
+
   // Mağaza sipariş talebi: uç ayakta mı, bildirim gidiyor mu (bkz. magazaTalepKontrolu).
   try {
     const m = await magazaTalepKontrolu();
@@ -1280,19 +1301,21 @@ export async function diskNobetcisi(zorla = false): Promise<{ freeGB: number; to
  * yalnizca yukaridaki IKI koleksiyonu temizler, baskasina genisletilmemeli.
  */
 
-export async function runOpsWatchdogAndAlert(): Promise<void> {
+export async function runOpsWatchdogAndAlert(): Promise<GovdeDonusu> {
   let result: Awaited<ReturnType<typeof runOpsWatchdog>>;
-  try { result = await runOpsWatchdog(); } catch (e) { console.error('Ops watchdog hatası:', e); return; }
+  try { result = await runOpsWatchdog(); } catch (e) { console.error('Ops watchdog hatası:', e); return { sonuc: 'hata', neden: 'adim-hatasi' }; }
 
   const failing = result.checks.filter(c => !c.ok);
+  const ozet = { kontrol: result.checks.length, kirmizi: failing.length };
   const always = process.env.OPS_ALERT_ALWAYS === 'true';
-  if (!failing.length && !always) return; // sessizlik = iyi haber
+  if (!failing.length && !always) return { sonuc: 'tamam', ozet }; // sessizlik = iyi haber
 
   const resendKey = process.env.RESEND_API_KEY;
   const recipient = process.env.OPS_ALERT_EMAIL || process.env.REPORT_RECIPIENT_EMAIL;
   if (!resendKey || !recipient) {
     console.warn(`Ops uyarısı gönderilemedi (RESEND_API_KEY/OPS_ALERT_EMAIL eksik). Bozuk: ${failing.map(c => c.key).join(', ') || 'yok'}`);
-    return;
+    // Uyarı gidemedi: bozuk kontrol varken «tamam» demek sessiz yalan olurdu (YY-1.2 K3).
+    return failing.length ? { sonuc: 'hata', neden: 'posta-reddedildi', ozet } : { sonuc: 'tamam', ozet };
   }
   const esc = (s: string) => String(s).replace(/[<>&]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch] as string));
   const row = (c: { key: string; ok: boolean; detail: string }) =>
@@ -1325,11 +1348,13 @@ export async function runOpsWatchdogAndAlert(): Promise<void> {
     if (!r.ok) {
       const govde = await r.text().catch(() => '');
       console.error(`Ops uyarısı REDDEDİLDİ — Resend HTTP ${r.status}: ${govde.slice(0, 300)}`);
-      return;
+      return { sonuc: 'hata', neden: 'posta-reddedildi', ozet };
     }
     console.log(`Ops uyarısı gönderildi → ${recipient} (bozuk: ${failing.length})`);
+    return { sonuc: 'tamam', ozet };
   } catch (err) {
     console.error('Ops uyarı e-postası gönderilemedi:', err);
+    return { sonuc: 'hata', neden: 'ag-hatasi', ozet };
   }
 }
 
@@ -1346,7 +1371,14 @@ export function initOpsWatchdog(d: OpsDeps): void {
   // miktarı 2026-11-05'ten beri 03:20 bloğunun son adımı) ve 08:15 saklama süresi bittikten sonra. Off-site yedek görevi
   // 03:30 SUNUCU-yerel saattedir; bekçi bir önceki yedeği en fazla ~19 saat
   // yaşında görür, 26 saatlik eşik tutar.
-  zamanla('30 8 * * *', () => { void runOpsWatchdogAndAlert(); });
-  zamanla('7 * * * *', () => { void diskNobetcisi(); });
-  setTimeout(() => { void diskNobetcisi(); }, 30_000);
+  zamanla('30 8 * * *', kosturucu('bekci', runOpsWatchdogAndAlert));
+  // Disk nöbetçisi koşturucudan geçer ama kaydı YALNIZ bellekte tutulur (katalog `kayit: 'bellek'`): PostgreSQL'den bağımsız kalır.
+  // Elle koşu (`diskNobetcisi(true)`, ops ucu) kayda girmez. Açılıştan 30 sn sonraki ilk ölçüm de aynı koşturucudan geçer.
+  const diskGovdesi = async (): Promise<GovdeDonusu> => {
+    const r = await diskNobetcisi();
+    if (!r.hata) return { sonuc: 'tamam' };
+    return { sonuc: 'hata', neden: r.seviye === 'BILINMIYOR' ? 'adim-hatasi' : 'posta-reddedildi' };
+  };
+  zamanla('7 * * * *', kosturucu('disk-nobetcisi', diskGovdesi));
+  setTimeout(() => { void kosturucu('disk-nobetcisi', diskGovdesi)(); }, 30_000);
 }

@@ -33,6 +33,9 @@ import { resendGonderici, resendSagligi, resendSagligiOnbellekten, escapeHtml, i
 import type { AdminDbLike, DocDaralt } from "./src/server/adminDbTypes.js";
 import { initCrons } from "./src/server/crons.js";
 import { yetimIsleriKapat, surecBaslangiciMs, bakimKilidiMesaji } from "./src/server/mikro/arkaPlanIsi.js";
+import { initIsKosturucu, yetimKosulariKapat, kuruluKayitlariYaz, kosturucu } from "./src/server/isKosturucu.js";
+import { kurIsiCalistir, parseTCMBRate } from "./src/server/kurIsi.js";
+import { saklamaIsiCalistir } from "./src/server/saklamaIsi.js";
 // Mikro gönderim defteri — açılış işareti (şartname yeniden-deneme v3 K0b; aynı `.js` yolu: uçuş kümesi mikroRoutes'la ortak).
 import { olcumAcilisIsareti } from "./src/server/mikro/gonderimDefteri.js";
 // Bu sürecin başlangıcı (epoch ms) — modül yüklenirken BİR KEZ. Açılış taraması bundan SONRA kaydolan yazıcı
@@ -741,6 +744,8 @@ async function initDocsTable(): Promise<void> {
 // donuyor ve boot testi bunu GIZLIYORDU - hata yalniz canlida gorunurdu.
 // Getter kullanildigi icin pgPool o an null olsa bile sorun yok.
 initMikroMirror({ getPgPool: () => pgPool });
+// Zamanlanmış işlerin koşu kaydı (YY-1.2): modül düzeyinde, ilk zamanlamadan ÖNCE; havuz yoksa (yerel geliştirme) hiç yazılmaz.
+initIsKosturucu({ getPgPool: () => pgPool });
 // Cron'lar: eskiden bu noktada modul duzeyinde kayitliydi, oyle kaldi
 // (kayit sirasi ve zamanlama davranisi birebir korunsun diye).
 initCrons({ getAdminDb: adminDbZorunlu, tenantSnap, serverTenantId, pgServerTimestamp, getPgPool: () => pgPool, writeSyncLog });   // getPgPool: bakım kilidi (bakimKilidi.ts); writeSyncLog: saatlik kart senkronunun günlük satırı (08.12.2026)
@@ -1248,23 +1253,6 @@ const __dirname = path.dirname(__filename);
 // In-memory cache for exchange rates
 let cachedExchangeRates: { rates: Record<string, number>, source: string, updatedAt: string } | null = null;
 
-/** Parse a numeric value from TCMB XML for a given currency code and tag */
-function parseTCMBRate(xml: string, currencyCode: string, tag: string): number | null {
-  // Match <Currency ... CurrencyCode="USD" ...>...</ForexSelling>...
-  const currencyBlockRe = new RegExp(
-    `<Currency[^>]*CurrencyCode="${currencyCode}"[^>]*>([\\s\\S]*?)<\\/Currency>`,
-    'i'
-  );
-  const blockMatch = xml.match(currencyBlockRe);
-  if (!blockMatch) return null;
-  const block = blockMatch[1];
-  const tagRe = new RegExp(`<${tag}>([\\d.,]+)<\\/${tag}>`, 'i');
-  const tagMatch = block.match(tagRe);
-  if (!tagMatch) return null;
-  // TCMB uses comma as decimal separator in some locales, normalise
-  return parseFloat(tagMatch[1].replace(',', '.'));
-}
-
 // Belirli bir tarih için kuru DOĞRUDAN TCMB'nin tarihsel arşivinden çeker
 // (kendi arşivimizi tutmak yerine — TCMB arşivi 1996'ya kadar geri gider, bizim
 // arşiv ise yalnız bugünden ileri birikebilirdi). Hafta sonu/tatilde o günün
@@ -1299,82 +1287,17 @@ async function fetchTCMBRateForDate(dateStr: string): Promise<{ USD: number; EUR
   return null;
 }
 
-async function fetchAndCacheExchangeRates() {
-  // --- Primary: exchangerate-api.com ---
-  try {
-    const apiKey = process.env.EXCHANGE_RATE_API_KEY;
-    const url = apiKey
-      ? `https://v6.exchangerate-api.com/v6/${apiKey}/latest/USD`
-      : `https://api.exchangerate-api.com/v4/latest/USD`;
-
-    const response = await fetch(url);
-    const data = await response.json();
-    const rawRates = apiKey ? data.conversion_rates : data.rates;
-
-    // Convert to TRY-per-unit format (base USD → get TRY per USD, EUR per USD)
-    const tryPerUsd: number = rawRates['TRY'] || 1;
-    const eurPerUsd: number = rawRates['EUR'] || 1;
-    const tryPerEur = tryPerUsd / eurPerUsd;
-
-    const rates = { USD: tryPerUsd, EUR: tryPerEur };
-
-    cachedExchangeRates = {
-      rates,
-      source: 'exchangerate-api',
-      updatedAt: new Date().toISOString()
-    };
-    console.log(`Exchange rates updated from exchangerate-api: 1 USD = ${tryPerUsd} TRY`);
-    return;
-  } catch (error: unknown) {
-    console.warn('exchangerate-api fetch failed, falling back to TCMB:', error instanceof Error ? error.message : String(error));
-  }
-
-  // --- Fallback: TCMB (Central Bank of Turkey) ---
-  try {
-    const today = new Date();
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    // TCMB publishes daily XML; weekend/holiday fallback handled below
-    const tcmbUrl = `https://www.tcmb.gov.tr/kurlar/${yyyy}${mm}/${dd}${mm}${yyyy}.xml`;
-    const todayUrl = 'https://www.tcmb.gov.tr/kurlar/today.xml';
-
-    let xml = '';
-    // Try today's dated URL first, fall back to /today.xml
-    for (const url of [tcmbUrl, todayUrl]) {
-      try {
-        const res = await fetch(url, { headers: { 'Accept': 'application/xml, text/xml' } });
-        if (res.ok) { xml = await res.text(); break; }
-      } catch { continue; }
-    }
-
-    if (xml) {
-      const usdSelling = parseTCMBRate(xml, 'USD', 'ForexSelling');
-      const eurSelling = parseTCMBRate(xml, 'EUR', 'ForexSelling');
-      const gbpSelling = parseTCMBRate(xml, 'GBP', 'ForexSelling');
-
-      if (usdSelling && eurSelling) {
-        // Store as { USD: tryPerUsd, EUR: tryPerEur } so formatInCurrency(amountTRY / rate) works correctly
-        const rates: Record<string, number> = { USD: usdSelling, EUR: eurSelling };
-        if (gbpSelling) rates['GBP'] = gbpSelling;
-
-        cachedExchangeRates = {
-          rates,
-          source: 'TCMB',
-          updatedAt: new Date().toISOString()
-        };
-        console.log(`Exchange rates updated from TCMB: 1 USD = ${usdSelling} TRY, 1 EUR = ${eurSelling} TRY`);
-        return;
-      }
-    }
-  } catch (tcmbError: unknown) {
-    console.error("Failed to fetch exchange rates:", tcmbError);
-  }
-}
-
+// Kur çekimi `src/server/kurIsi.ts`te (YY-1.2 K4): `fetch`, saat ve önbellek parametreyle verilir; iş koşturucudan geçer (her koşu
+// `isKosulari`'na iz bırakır). Açılıştaki ilk çekim de aynı koşturucudan geçer.
+const kurGovdesi = () => kurIsiCalistir({
+  fetch: (url, init) => fetch(url, init),
+  simdi: () => Date.now(),
+  apiKey: process.env.EXCHANGE_RATE_API_KEY,
+  onbellegeYaz: k => { cachedExchangeRates = k; },
+});
 // Schedule cron job
-zamanla('*/30 * * * *', fetchAndCacheExchangeRates);
-fetchAndCacheExchangeRates(); // Initial fetch
+zamanla('*/30 * * * *', kosturucu('kur', kurGovdesi));
+void kosturucu('kur', kurGovdesi)(); // Initial fetch
 
 // ── Mikro Jump API — Config & Helpers ───────────────────────────────────────
 // All Mikro calls MUST originate from this server (whitelisted IP requirement).
@@ -1395,30 +1318,8 @@ fetchAndCacheExchangeRates(); // Initial fetch
 //
 // Mod, MIKRO_API_URL'in host'undan otomatik seçilir (localhost/127.0.0.1/özel IP
 // => lokal mod: token alma adımı ATLANIR). Gerekirse MIKRO_LOCAL=0/1 ile ezilir.
-async function saklamaSuresiUygula(): Promise<Array<{ coll: string; silinen: number }>> {
-  const sonuc: Array<{ coll: string; silinen: number }> = [];
-  if (!pgPool) return sonuc;
-  for (const { coll, gun } of SAKLAMA_KURALLARI) {
-    try {
-      // updated_at kolonu uzerinden: dokuman icindeki timestamp bicimleri
-      // (Firestore Timestamp / ISO string / epoch) tutarsiz olabiliyor,
-      // updated_at ise her yazimda sunucu tarafindan set ediliyor.
-      const { rowCount } = await pgPool.query(
-        `DELETE FROM docs WHERE coll = $1 AND updated_at < now() - ($2 || ' days')::interval`,
-        [coll, String(gun)],
-      );
-      if (rowCount) console.log(`[saklama] ${coll}: ${rowCount} kayit silindi (>${gun} gun)`);
-      sonuc.push({ coll, silinen: rowCount ?? 0 });
-    } catch (e) {
-      console.error(`[saklama] ${coll} temizlenemedi:`, (e as Error).message);
-      sonuc.push({ coll, silinen: -1 });   // -1 = hata, bekci bunu gorur
-    }
-  }
-  return sonuc;
-}
-
-// Gunde bir, bekciden once (bekci sonucu raporlayabilsin).
-zamanla('15 8 * * *', () => { void saklamaSuresiUygula(); });
+// Gunde bir, bekciden once (bekci sonucu raporlayabilsin). Gövde `src/server/saklamaIsi.ts`te (YY-1.2 K4).
+zamanla('15 8 * * *', kosturucu('saklama', () => saklamaIsiCalistir({ havuz: pgPool, kurallar: SAKLAMA_KURALLARI })));
 // Açılışta bir kez: sunucu dolu diskle ayağa kalkmışsa hemen haber ver.
 
 /** Bekçiyi koştur, BOZUK kontrol varsa e-posta at (2026-07-28).
@@ -5061,6 +4962,11 @@ async function startServer() {
     clearTimeout(taramaSayaci);
     if (taramaSonucu === null) console.warn('[arkaPlanIsi] açılış taraması 10 sn içinde bitmedi — dinleme başlıyor, tarama arkada sürüyor');
   }
+
+  // Yarıda kalan zamanlanmış iş koşuları (YY-1.2): bu süreçten ÖNCE başlamış `kosuyor` kayıtları kapatılır. Açılışı BEKLETMEZ, reddetmez.
+  if (pgPool) void yetimKosulariKapat({ havuz: pgPool, surecBaslangici: SUREC_BASLANGICI_MS });
+  // Etkin her işin `kuruldu_<is>` kaydı (yoksa yazılır; bekçinin «hiç tamam yok» çıpası). Açılışı BEKLETMEZ, reddetmez.
+  if (pgPool) void kuruluKayitlariYaz({ havuz: pgPool });
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

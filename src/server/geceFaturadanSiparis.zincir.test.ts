@@ -253,10 +253,10 @@ describe('03:20 gece işi (gerçek kayıt, elle koşturuldu) — faturadan-sipar
     expect(d).toHaveLength(1);
     expect(d[0]).toMatchObject({ companyId: KIRACI, userId: 'system', source: 'server' });
     expect(await satirlar('auditLog', 'action', 'Faturadan Sipariş')).toEqual([]);
-    // Öteki gece adımlarının denetimi bu işte DEĞİŞMEDİ (§ 7 ayrı iş): GİB taraması hâlâ `'system'` kiracısına yazar.
+    // GİB taraması da (YY-1.2 K4: gece çağrısı `denetimKiracisi` verir) hedef kiracının denetim kaydına düşer, 'system'e DEĞİL.
     const gib = await satirlar('auditLog', 'action', 'EBelgeDurumSorgulamaV2');
     expect(gib.length).toBeGreaterThan(0);
-    expect(gib.every(r => r.companyId === 'system')).toBe(true);
+    expect(gib.every(r => r.companyId === KIRACI)).toBe(true);
   });
 
   // «Mikro bağlantı A» (2026-11-05): gece işine iki adım eklendi: cari bakiye (Mikro boş döner → «satır yok», başarılı) ve SON adım

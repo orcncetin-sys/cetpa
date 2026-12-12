@@ -33,6 +33,8 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
 import { FaturaKaydetSchema, FaturaSonucSchema, IrsaliyeKaydetSchema, GelenFaturaActionSchema, MikroCariAraGovdesi, type Sema } from '../schemas.js';
 import { zamanla, isGunu } from '../zamanla.js';
+import { kosturucu, type GovdeDonusu } from '../isKosturucu.js';
+import { etkinMi } from '../isKatalogu.js';
 import { opsJetonuGecerli } from '../opsJeton.js';
 import { findKey, kolonSec } from '../../lib/mikroKolon.js';
 import {
@@ -2977,7 +2979,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
   /** GİB / alıcı durumu taraması — gece cron'u ve `POST /api/mikro/import/gib-durum` AYNI gövdeyi koşar (mikro/gibDurumTarama.ts,
    *  kural lib/gibDurum.ts). Yalnız kiracının kendi `mikroFaturalar` dokümanlarını okur ve yalnız `gibDurum` + `gibRed` yazar;
    *  `update` var olmayan dokümanı diriltmez (pgShim). Mikro'ya YAZMAZ (durum sorgusu salt okuma). */
-  async function gibDurumTaramasi(companyId: string, butceMs: number, actor: { uid: string; email: string }) {
+  async function gibDurumTaramasi(companyId: string, butceMs: number, actor: { uid: string; email: string }, denetimKiracisi?: string) {
     const t0 = Date.now();
     const faturalar = (await C.loadCompanyDocs('mikroFaturalar', companyId)) as unknown as TaramaFaturasi[];
     const s = await gibDurumTara({
@@ -3007,7 +3009,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     }
     // Hiç yanıt alınamadıysa (aday var, hepsi hata) koşu BAŞARISIZ yazılır — Senkronizasyon Geçmişi yeşil görünmesin.
     const basarisiz = s.aday > 0 && s.soruldu === 0 && s.hata > 0;
-    await C.writeSyncLog('EBelgeDurumSorgulamaV2', 'mikroFaturalar', `GİB durum taraması: ${not}`, !basarisiz, null, basarisiz ? s.ilkHata : null, Date.now() - t0, actor);
+    // `denetimKiracisi` YALNIZ gece çağrısında verilir (YY-1.2 K4): sistem aktörünün kullanıcı belgesi yok, denetim satırı `'system'`
+    // kiracısına düşüp hedef kiracının Denetim Kaydı'nda görünmüyordu. Elle uçta çağrı biçimi DEĞİŞMEZ.
+    if (denetimKiracisi) await C.writeSyncLog('EBelgeDurumSorgulamaV2', 'mikroFaturalar', `GİB durum taraması: ${not}`, !basarisiz, null, basarisiz ? s.ilkHata : null, Date.now() - t0, actor, undefined, { denetimKiracisi });
+    else await C.writeSyncLog('EBelgeDurumSorgulamaV2', 'mikroFaturalar', `GİB durum taraması: ${not}`, !basarisiz, null, basarisiz ? s.ilkHata : null, Date.now() - t0, actor);
     return { s, not, basarisiz };
   }
   /** Tarama + e-Belge durum belgesinin `durumSorgu` bloğu (şartname «e-belge gece» EG4, 08.12.2026): Pano E-Belge kartı ve e-Belge
@@ -3016,9 +3021,9 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
    *    • aday var, hiçbiri yanıt almadı (`basarisiz`: syncLog ile aynı ölçüt) → başarısız;
    *    • ikisi de değilse (aday yok) blok YAZILMAZ: sorgu yapılmadan «GİB bağlı» denmez, önceki kayıt kendi zamanıyla kalır;
    *    • istisna → başarısız yazılır, istisna çağırana AYNEN ulaşır (gece adımının ve ucun `catch` davranışı değişmez). */
-  async function gibDurumCalistir(companyId: string, butceMs: number, actor: { uid: string; email: string }) {
+  async function gibDurumCalistir(companyId: string, butceMs: number, actor: { uid: string; email: string }, denetimKiracisi?: string) {
     try {
-      const r = await gibDurumTaramasi(companyId, butceMs, actor);
+      const r = await gibDurumTaramasi(companyId, butceMs, actor, denetimKiracisi);
       if (r.s.soruldu > 0) await eBelgeDurumYaz(companyId, 'durumSorgu', true, r.not);
       else if (r.basarisiz) await eBelgeDurumYaz(companyId, 'durumSorgu', false, r.not);
       return r;
@@ -3903,7 +3908,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
   //
   // Adımlar SIRAYLA koşar (paralel değil, aynı gerekçe). Bir adım patlarsa
   // durmaz; her adım syncLog'a kendi sonucunu yazar.
-  if (process.env.MIKRO_CRON_SYNC === 'true') {
+  if (etkinMi('gece-mikro')) {
     const sqlSenkronHedefTenant = async (): Promise<string> => {
       if (process.env.MIKRO_CRON_COMPANY_ID) return process.env.MIKRO_CRON_COMPANY_ID;
       if (!C.getAdminDb()) return '';
@@ -3943,10 +3948,15 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // tanım bir zaman aşımıyla düşer → 12 × 120 sn ≈ 24 dk (HEAD ≈ 6 dk; 600 sn'de ≈ 2 saat). Veri kaybı yok
     // (tanım syncLog'a false yazar, sıradakine geçer); kilit almadığı için bu sürede elle başlatılan arka
     // plan işi de aynı asılı servise gider. Değer parite testi (d)'de kilitli.
-    zamanla('20 3 * * *', async () => {
+    // YY-1.2 K3: gövdenin TAMAMI koşturucudadır (`isKosturucu.ts`); iki erken dönüş artık `atlandi` satırı bırakır. `adim` / `dusen`
+    // sayaçları yedi adımı sayar (SQL döngüsü, cari bakiye, banka / kasa, GİB, faturadan sipariş, e-belge, stok miktarı); adım bazlı
+    // syncLog satırları DEĞİŞMEDİ.
+    zamanla('20 3 * * *', kosturucu('gece-mikro', async (): Promise<GovdeDonusu> => {
       const companyId = await sqlSenkronHedefTenant();
-      if (!companyId) return;
-      if (!(await getMikroCreds())) { console.warn('Mikro SQL senkron: kimlik yok, atlandı.'); return; }
+      if (!companyId) return { sonuc: 'atlandi', neden: 'kiraci-belirsiz' };
+      if (!(await getMikroCreds())) { console.warn('Mikro SQL senkron: kimlik yok, atlandı.'); return { sonuc: 'atlandi', neden: 'mikro-kimligi-yok', kiraci: companyId }; }
+      let adim = 0, dusen = 0, gibDustu = 0;
+      const adimSay = (basarili: boolean): void => { adim++; if (!basarili) dusen++; };
       const actor = { uid: 'system', email: '' };
       // Yazıcı adımlarının (cari bakiye, banka / kasa bakiyesi, faturadan sipariş, stok miktarı) ORTAK günlüğü: adıma ulaşan her koşuda TAM BİR sistem
       // syncLog satırı; denetim satırı da TEK (writeSyncLog'un içindeki) ve HEDEF KİRACIYA yazılır (`'system'` kiracısı yok).
@@ -3976,6 +3986,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         } catch (e) { hata++; console.warn(`  ${opts.label} istisna:`, e instanceof Error ? e.message : String(e)); }
       }
       console.log(`Mikro SQL senkron bitti: ${ok} başarılı, ${hata} hatalı`);
+      adimSay(hata === 0);
       // CARİ BAKİYE (şartname «Mikro bağlantı A» A3 / AH6 / AH12, 2026-11-05). `cariBalances` + `leads.bakiye` yalnız elle «Bakiye
       // Çek» düğmesiyle tazeleniyordu (canlı son yazım 17.10.2026; Risk, Muhasebe AR/AP, Alacak Toplam 19 günlük bakiye
       // gösteriyordu). SIRA: SQL tanımlarından SONRA (cari hareket aynası taze), GİB taramasından ÖNCE; ayrı try. Mikro'dan yalnız
@@ -4008,6 +4019,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           satir = { ozet: GECE_ADIMI, basarili: false, hata: e instanceof Error ? e.message : String(e) };
         }
         if (satir) await geceGunlugu('SQL:CARI_HESAP_HAREKETLERI', 'cariBalances', 'Cari bakiye', satir, tB);
+        adimSay(satir === null || satir.basarili);
       }
       // BANKA / KASA BAKİYESİ (şartname «Mikro bağlantı B» B1 § 3.4–3.5 + BH2 / BH7 / BH17 / BH20, 05.11.2026). Kullanıcı kararı:
       // bakiye «Mikro'dan, her gece»; bugünkü ₺0 «—» olur. SIRA (A + B tek liste): SQL döngüsü (banka / kasa importu `mikroKod`
@@ -4029,14 +4041,19 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           satir = { ozet: GECE_ADIMI, basarili: false, hata: e instanceof Error ? e.message : String(e) };
         }
         await geceGunlugu(BANKA_KASA_ISLEM, 'bankAccounts', 'Banka / kasa bakiyesi', satir, tK);
+        adimSay(satir.basarili);
       }
       // GİB / alıcı durumu taraması — fatura-listesi İNDİKTEN SONRA (yeni faturalar aday olsun). Alıcının reddettiği e-Fatura
       // Mikro'da iptal bayrağı taşımaz (389, ölçüm 2026-10-02); durum yalnız buradan öğrenilir. Bütçe 10 dk: ilk dolum ~400
       // belge × ~0,4 sn; sonraki geceler yalnız son 45 günün kesinleşmemişleri.
       try {
-        const { not } = await gibDurumCalistir(companyId, 10 * 60_000, actor);
+        // `denetimKiracisi`: gece satırı hedef kiracının denetim kaydına düşer (YY-1.2 K4; elle uç vermez).
+        const { not, basarisiz } = await gibDurumCalistir(companyId, 10 * 60_000, actor, companyId);
         console.log(`  GİB durum taraması: ${not}`);
-      } catch (e) { console.warn('  GİB durum taraması istisna:', e instanceof Error ? e.message : String(e)); }
+        // Aday var, hiçbiri yanıt almadı: günlük satırı zaten başarısız; koşu kaydı da aynı ölçütü kullanır (D1-a).
+        adimSay(!basarisiz);
+        if (basarisiz) gibDustu = 1;
+      } catch (e) { console.warn('  GİB durum taraması istisna:', e instanceof Error ? e.message : String(e)); adimSay(false); gibDustu = 1; }
       // FATURADAN SİPARİŞ TÜRETME (şartname «fatura gövde + gece MF» G3 / G3a, § 3; 2026-10-18). Kullanıcı: «son evrak 16.10
       // görünüyor, otomatik olarak çalışmıyor demekki cron» — MF siparişleri yalnız panelin «Faturadan Sipariş Türet» / «Tümünü
       // Çek»iyle oluşuyordu. SIRA: 13 SQL tanımının (fatura aynası, iptal faturaları, stok hareketleri — kalemler
@@ -4064,6 +4081,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           satir = { ozet: GECE_ADIMI, basarili: false, hata: e instanceof Error ? e.message : String(e) };
         }
         await geceGunlugu('faturadan-siparis', 'orders', 'Faturadan sipariş', satir, t1);
+        adimSay(satir.basarili);
       }
       // E-BELGE ÇEKİMİ (şartname «e-belge gece» EG6, 08.12.2026; kullanıcı 20.11.2026: «e-Belge Merkezi her gece çeksin: çek»).
       // e-Belge Merkezi'nin çekme düğmeleriyle AYNI işlevler (`eBelgeGelenCek`, `eBelgeIrsaliyeCek`), AYNI kiracı. SIRA: faturadan
@@ -4115,6 +4133,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           : irsGiden.tur === 'kosmadi' && irsGelen.tur === 'kosmadi' ? { ozet: GECE_ADIMI, basarili: false, hata: irsGiden.mesaj }
           : { ozet: irsOzet, basarili: false, hata: dusen.join(' · ') };
         await geceGunlugu('EIrsaliyeListesiV2', 'eBelgeler', 'e-İrsaliye', irsSatiri, tE);
+        adimSay(gelen.tur === 'tamam' && irsSatiri.basarili);
       }
       // STOK MİKTAR / MALİYET: gecenin SON adımı (şartname «Mikro bağlantı A» A1 + AH1 / AH4, 2026-11-05). Eskiden ayrı 04:00
       // cron'uydu (crons.ts) ve `MIKRO_JUMP_SURUM < 17` bayrağıyla ilk satırda dönüyordu: canlıda sürüm 16 olduğu için 17.10'dan beri
@@ -4156,8 +4175,13 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
           neden = e instanceof Error ? e.message : String(e);
         }
         if (neden !== null) await geceGunlugu('GenelAmacliMaliyetListesiV2', 'inventory', 'Stok miktarı', { ozet: GECE_ADIMI, basarili: false, hata: neden }, tS);
+        adimSay(neden === null);
       }
-    });
+      // Hiçbir adım başarılı olmadıysa koşu `hata` (Mikro tamamen erişilemez); yalnız bazı adımlar düştüyse `tamam` + `dusen` sayısı.
+      const hicYok = adim > 0 && dusen === adim;
+      return { sonuc: hicYok ? 'hata' : 'tamam', ...(hicYok ? { neden: 'adim-hatasi' as const } : {}), kiraci: companyId,
+        ozet: { adim, dusen, ...(gibDustu ? { gibDustu } : {}) } };
+    }));
 
     // ── Ayda bir TAM senkron (ayın 1'i, 02:00) ────────────────────────────
     // Gecelik koşu son 90 günü tazeliyor; onun dışında kalan eski kayıtlar
@@ -4168,24 +4192,26 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     // 02:00 İstanbul: gecelik SQL senkronundan (03:20 İstanbul) ÖNCE biter. Yedek
     // görevi sunucu-yerel 03:30'dadır (yukarıdaki not), onunla sıra ilişkisi kurulmaz.
     // Ayda bir olduğu için yükü kabul edilebilir.
-    zamanla('0 2 1 * *', async () => {
+    zamanla('0 2 1 * *', kosturucu('aylik-tam-senkron', async (): Promise<GovdeDonusu> => {
       const companyId = await sqlSenkronHedefTenant();
-      if (!companyId) return;
-      if (!(await getMikroCreds())) { console.warn('Mikro TAM senkron: kimlik yok, atlandı.'); return; }
+      if (!companyId) return { sonuc: 'atlandi', neden: 'kiraci-belirsiz' };
+      if (!(await getMikroCreds())) { console.warn('Mikro TAM senkron: kimlik yok, atlandı.'); return { sonuc: 'atlandi', neden: 'mikro-kimligi-yok', kiraci: companyId }; }
       const actor = { uid: 'system', email: '' };
       const son = null;           // üst sınır yok (gece cron ile aynı gerekçe)
       const ilk = '2000-01-01';   // tüm geçmiş
       console.log(`Mikro TAM senkron başlıyor (${ilk} → sınırsız, ${SQL_IMPORT_TANIMLARI.length} adım)`);
-      let ok = 0, hata = 0;
+      let ok = 0, hata = 0, tavan = 0;
       for (const opts of SQL_IMPORT_TANIMLARI) {
         try {
           const r = await mikroSqlImportCalistir(opts, companyId, ilk, son, actor);
-          if (r.ok) { ok++; console.log(`  ${opts.label}: ${r.total} kayıt${r.truncated ? ' (TAVANA ÇARPTI)' : ''}`); }
+          if (r.ok) { ok++; if (r.truncated) tavan++; console.log(`  ${opts.label}: ${r.total} kayıt${r.truncated ? ' (TAVANA ÇARPTI)' : ''}`); }
           else { hata++; console.warn(`  ${opts.label}: ${r.error}`); }
         } catch (e) { hata++; console.warn(`  ${opts.label} istisna:`, e instanceof Error ? e.message : String(e)); }
       }
       console.log(`Mikro TAM senkron bitti: ${ok} başarılı, ${hata} hatalı`);
-    });
+      // Tavana takılan tanım bu adımda sonucu DEĞİŞTİRMEZ, yalnız sayılır (şartname açık soru S3); düşen tanım `hata`.
+      return { sonuc: hata > 0 ? 'hata' : 'tamam', ...(hata > 0 ? { neden: 'adim-hatasi' as const } : {}), kiraci: companyId, ozet: { tamam: ok, hata, tavan } };
+    }));
   }
 
 

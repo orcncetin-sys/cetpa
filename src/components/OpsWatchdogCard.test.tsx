@@ -16,6 +16,7 @@ const SONUC = {
   date: '2026-10-08', ok: false,
   checks: [
     { key: 'magaza_talep', ok: false, detail: 'SMTP yapılandırılmamış — eksik: SMTP_USER' },
+    { key: 'zamanli_isler', ok: true, detail: 'kur: sağlıklı' },
     { key: 'etiketsiz_kontrol', ok: true, detail: 'tamam' },
   ],
 };
@@ -34,6 +35,12 @@ describe('OpsWatchdogCard — kontrol etiketleri', () => {
     expect(screen.getByText('SMTP yapılandırılmamış — eksik: SMTP_USER')).toBeInTheDocument();
     expect(screen.queryByText('magaza_talep')).not.toBeInTheDocument();
     expect(screen.getByText('etiketsiz_kontrol')).toBeInTheDocument();
+  });
+
+  it('zamanli_isler Türkçe arayüzde «Zamanlanmış işler» diye çizilir (D1-d)', async () => {
+    render(<OpsWatchdogCard currentLanguage="tr" toast={() => {}} />);
+    expect(await screen.findByText('Zamanlanmış işler')).toBeInTheDocument();
+    expect(screen.queryByText('zamanli_isler')).not.toBeInTheDocument();
   });
 
   it('İngilizce arayüzde «Store request notification»', async () => {
