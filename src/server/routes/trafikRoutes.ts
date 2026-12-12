@@ -65,11 +65,15 @@ const IZINLI_YOLLAR: ReadonlySet<string> = new Set([
   ...Object.values(PUBLIC_PATHS),
 ]);
 
-function yolKovasi(ham: unknown): string {
+export function yolKovasi(ham: unknown): string {
   if (typeof ham !== 'string' || !ham) return 'diger';
   // Sorgu/parca at, sondaki egik cizgiyi normalize et.
   const yol = ham.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
-  return IZINLI_YOLLAR.has(yol) ? yol : 'diger';
+  if (IZINLI_YOLLAR.has(yol)) return yol;
+  // Alt sekme adresi (/muhasebe/mizan): yalniz TOP_LEVEL_TABS uyesi ilk parcada ust sekmeye in. Istemci zaten yalniz ilk parcayi
+  // gonderir (useRouteSync); bu, eski/ozel istemcilere karsi savunma. Genel sayfalar tam eslesme kalir (/privacy/x -> diger).
+  const ilk = yol.split('/')[1] ?? '';
+  return TOP_LEVEL_TABS.has(ilk) && yol.startsWith(`/${ilk}/`) ? `/${ilk}` : 'diger';
 }
 
 function kaynakKovasi(ham: unknown): string | null {

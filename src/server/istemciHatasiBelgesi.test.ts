@@ -70,6 +70,9 @@ describe('alan kuralları', () => {
 
   it('yol: yalnız pathname — sorgu ve parça atılır, tam adres pathname\'e iner, ≤ 200', () => {
     expect(belge({ ...gecerli, yol: '/muhasebe?invite=ABC123#x' }).yol).toBe('/muhasebe');
+    // YY-1.3: alt sekme parçası taşınır (Muhasebe'de menü kimliği).
+    expect(belge({ ...gecerli, yol: '/muhasebe/banka-mutabakat' }).yol).toBe('/muhasebe/banka-mutabakat');
+    expect(belge({ ...gecerli, yol: '/crm/musteriler?x=1' }).yol).toBe('/crm/musteriler');
     expect(belge({ ...gecerli, yol: 'https://app.cetpa.com.tr/orders?track=T1' }).yol).toBe('/orders');
     expect(belge({ ...gecerli, yol: '/' + 'a'.repeat(400) }).yol).toHaveLength(HATA_ALAN_SINIRLARI.yol);
     for (const y of ['', 'muhasebe', 5, null, undefined, '?x=1']) expect(belge({ ...gecerli, yol: y }).yol, String(y)).toBe('');

@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { join } from 'node:path';
 import { gorece, kaynakDosyalari, kodSatirlari, SRC_KOK } from '../test/kaynakTarama';
 import { MAGAZA_BAYI_BAGLAN_YOLU, MAGAZA_PANEL_BAGLAN_YOLU } from '../lib/magazaPanelBaglan';
+import { yoldanSekme } from '../lib/altSekmeler';
 
 const APP = kodSatirlari(join(SRC_KOK, 'App.tsx'));
 const KANCA = kodSatirlari(join(SRC_KOK, 'hooks', 'useRouteSync.ts'));
@@ -81,17 +82,36 @@ describe('onay sayfası App.tsx\'e bağlı — dört dokunuş (§ 5.3)', () => {
   }, 60_000);   // `src/`in tamamı tek testte taranır: yük altında 5 sn'lik varsayılan süre yetmez (depo kalıbı)
 });
 
-describe('useRouteSync onay sayfası yolunda adrese dokunmaz — koruma «durum → adres» efektinde, `navigate`ten ÖNCE', () => {
+describe('useRouteSync onay sayfası yolunda adrese dokunmaz — koruma «durum → adres» yolunda, adres yazımından ÖNCE', () => {
+  // YY-1.3: adresi değiştiren TEK yer `adresYaz` yardımcısıdır (içinde tek `navigate(`); durum kaynaklı yazım çağrısı korumaların ardında.
+  // Adres kaynaklı yolun (Geri / İleri) yazım çağrısı korumalardan ÖNCE gelir ama yalnız `yoldanSekme(...).ust !== null` iken koşar:
+  // genel sayfalar ve `/magaza-*` yolları için `ust === null` olduğundan oraya hiç girilmez (aşağıdaki ikinci sınama).
   it('sabit STATİK içe aktarılır; koruma genel sayfa korumasının hemen ardında ve sekme denetiminden önce', () => {
     tek(KANCA, /^import \{ MAGAZA_PANEL_BAGLAN_YOLU \} from '\.\.\/lib\/magazaPanelBaglan';$/);
     const genel = tek(KANCA, /^\s*if \(publicPageKey\(location\.pathname\)\) return;$/);
     const koruma = tek(KANCA, /^\s*if \(location\.pathname === MAGAZA_PANEL_BAGLAN_YOLU\) return;$/);
-    const sekme = tek(KANCA, /^\s*if \(!TOP_LEVEL_TABS\.has\(activeTab\)\) return;/);
-    const gezin = tek(KANCA, /^\s*navigate\(target, \{ replace: false \}\);$/);
+    const sekme = tek(KANCA, /^\s*if \(durumYolu === null\) return;/);
+    const yardimci = tek(KANCA, /^\s*const adresYaz = \(hedef: string, replace: boolean\): void => \{$/);
+    const gezin = tek(KANCA, /^\s*navigate\(\{ pathname: hedef, search \}, \{ replace \}\);$/);
+    const cagrilar = satirNo(KANCA, /\badresYaz\(/).filter(n => n !== yardimci);
+    expect(cagrilar).toHaveLength(2);
+    const [adresKaynakli, durumKaynakli] = cagrilar;
     expect(koruma).toBeGreaterThan(genel);
     expect(koruma).toBeLessThan(sekme);
-    expect(sekme).toBeLessThan(gezin);
-    expect(satirNo(KANCA, /\bnavigate\(/)).toEqual([gezin]);   // adresi değiştiren TEK çağrı korumanın arkasında
+    expect(sekme).toBeLessThan(durumKaynakli);
+    expect(gezin).toBeGreaterThan(yardimci);
+    expect(gezin).toBeLessThan(yardimci + 8);
+    expect(satirNo(KANCA, /\bnavigate\(/)).toEqual([gezin]);   // adresi değiştiren TEK çağrı, tek yardımcının içinde
+    // Adres kaynaklı çağrı yalnız tanınan üst sekmede koşar ve korumalardan önce, `yoldanSekme` denetiminin İÇİNDE.
+    expect(adresKaynakli).toBeLessThan(genel);
+    expect(satirNo(KANCA, /^\s*if \(c\.ust !== null\) \{$/)).toHaveLength(1);
+    expect(tek(KANCA, /^\s*if \(c\.ust !== null\) \{$/)).toBeLessThan(adresKaynakli);
+  });
+
+  it('korunan yollarda `yoldanSekme` üst sekme DÖNMEZ → adres kaynaklı yazım dalına girilmez', () => {
+    for (const yol of [MAGAZA_PANEL_BAGLAN_YOLU, MAGAZA_BAYI_BAGLAN_YOLU, '/privacy', '/terms', '/blog', '/careers', '/developers']) {
+      expect(yoldanSekme(yol).ust, yol).toBeNull();
+    }
   });
 });
 
@@ -136,7 +156,7 @@ describe('bayi onay sayfası App.tsx\'e bağlı (H16)', () => {
     tek(KANCA, /^import \{ MAGAZA_BAYI_BAGLAN_YOLU \} from '\.\.\/lib\/magazaPanelBaglan';$/);
     const panel = tek(KANCA, /^\s*if \(location\.pathname === MAGAZA_PANEL_BAGLAN_YOLU\) return;$/);
     const bayi = tek(KANCA, /^\s*if \(location\.pathname === MAGAZA_BAYI_BAGLAN_YOLU\) return;$/);
-    const sekme = tek(KANCA, /^\s*if \(!TOP_LEVEL_TABS\.has\(activeTab\)\) return;/);
+    const sekme = tek(KANCA, /^\s*if \(durumYolu === null\) return;/);
     expect(bayi).toBeGreaterThan(panel);
     expect(bayi).toBeLessThan(sekme);
   });

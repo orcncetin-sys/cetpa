@@ -218,6 +218,7 @@ describe('React hata sınırı → sunucuya bildirim (GERÇEK App)', () => {
 describe('D1-c: uygulama içi geçişte çöken sekmenin kimliği (adres henüz eski sekmeyi gösterirken)', () => {
   it('Pano açıkken kenar menüsünden Muhasebe\'ye TIKLA; Muhasebe ilk çiziminde fırlatır → bildirimde `sekme: muhasebe` (Pano DEĞİL) ve doğru alt sekme', async () => {
     const { container } = await ac('/dashboard');
+    expect(window.location.pathname).toBe('/');   // YY-1.3: `/dashboard` kurallı biçime (`/`) `replace` ile iner
     expect(hataEkrani(container)).toBe(false);
     expect(bildirimler()).toEqual([]);
     durum.firlatan = 'MuhasebePage';

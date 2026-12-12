@@ -4,12 +4,12 @@
  *
  *  • `sekmeKimligi`      — `location.pathname`in ilk parçası, `TOP_LEVEL_TABS` ile doğrulanmış (`/` = `dashboard`; bilinmeyen `diger`).
  *                          Üst `ErrorBoundary`, `TabErrorBoundary`, küresel yakalayıcılar ve sessiz yol AYNI işlevi kullanır.
- *  • `altSekmeKimligi`   — etkin üst sekmeye göre ilgili alt sekme durumu (Sidebar'ın `isChildActive` eşlemesiyle aynı). Muhasebe'de
- *                          `AccountingModule`ü barındıran alt sekmedeyken (`muhasebeTab === 'genel'`) iç sekmenin kimliği
- *                          (`muhasebeAccountingTab`), öbür alt sekmelerde `muhasebeTab`.
+ *  • `altSekmeKimligi`   — etkin üst sekmeye göre ilgili alt sekme durumu. Muhasebe'de adresteki MENÜ kimliği (`altSekmeler.ts`:
+ *                          iç sekme ya da rapor hedefi; menüde karşılığı olmayan durumda boş; YY-1.3 K5), öbür üst sekmelerde ham durum.
  */
 import { ALT_SEKME_DESENI } from './istemciHatasi';
 import { TOP_LEVEL_TABS } from './topLevelTabs';
+import { muhasebeKimliginiDurumdanBul } from './altSekmeler';
 
 export function sekmeKimligi(pathname: unknown): string {
   if (typeof pathname !== 'string' || pathname === '') return 'diger';
@@ -36,7 +36,7 @@ export function altSekmeKimligi(ustSekme: string, d: AltSekmeDurumlari): string 
     case 'admin': ham = d.adminTab; break;
     case 'satin-alma': ham = d.purchasingSubTab; break;
     case 'reports': ham = d.appReportsTab; break;
-    case 'muhasebe': ham = d.muhasebeTab === 'genel' ? d.muhasebeAccountingTab : d.muhasebeTab; break;
+    case 'muhasebe': ham = muhasebeKimliginiDurumdanBul(d.muhasebeTab, d.muhasebeAccountingTab); break;
     default: ham = '';
   }
   return ALT_SEKME_DESENI.test(ham) ? ham : '';

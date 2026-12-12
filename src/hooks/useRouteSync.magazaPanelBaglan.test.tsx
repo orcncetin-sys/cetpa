@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import { MAGAZA_BAYI_BAGLAN_YOLU, MAGAZA_PANEL_BAGLAN_YOLU } from '../lib/magazaPanelBaglan';
 
 const sayfaGoruntulendi = vi.hoisted(() => vi.fn());
@@ -24,7 +24,12 @@ function Sarmal({ sekme }: { sekme: string }) {
   const konum = useLocation();
   return <output data-testid="konum">{`${konum.pathname}${konum.search}${konum.hash}`}</output>;
 }
-const ciz = (giris: string, sekme: string) => render(<MemoryRouter initialEntries={[giris]}><Sarmal sekme={sekme} /></MemoryRouter>);
+// GERÇEK tarayıcı tarihçesi (jsdom `window.history` + `BrowserRouter`): kanca yazılacak adresi tarayıcının gerçek adresiyle karşılaştırır
+// (YY-1.3); bellek yönlendiricisinde gerçek adres hiç değişmez. Anlam aynı: koruma yolda adresi yerinde bırakır, korumasızda `/`a çevirir.
+const ciz = (giris: string, sekme: string) => {
+  window.history.replaceState(null, '', giris);
+  return render(<BrowserRouter><Sarmal sekme={sekme} /></BrowserRouter>);
+};
 const konum = (): string => screen.getByTestId('konum').textContent ?? '';
 
 describe('useRouteSync — `/magaza-panel-baglan` yolunda adrese DOKUNMAZ', () => {
@@ -41,7 +46,7 @@ describe('useRouteSync — `/magaza-panel-baglan` yolunda adrese DOKUNMAZ', () =
   it('girişten sonra sekme durumu değişse de (pano, siparişler) yol ve parça YERİNDE kalır', () => {
     const { rerender } = ciz(`${MAGAZA_PANEL_BAGLAN_YOLU}${PARCA}`, 'magaza-panel-baglan');
     for (const sekme of ['dashboard', 'orders', 'dashboard']) {
-      rerender(<MemoryRouter initialEntries={[`${MAGAZA_PANEL_BAGLAN_YOLU}${PARCA}`]}><Sarmal sekme={sekme} /></MemoryRouter>);
+      rerender(<BrowserRouter><Sarmal sekme={sekme} /></BrowserRouter>);
       expect(konum(), sekme).toBe(`/magaza-panel-baglan${PARCA}`);
     }
   });
@@ -72,7 +77,7 @@ describe('useRouteSync — `/magaza-bayi-baglan` yolunda da adrese DOKUNMAZ', ()
     expect(konum()).toBe(`/magaza-bayi-baglan${PARCA}`);
     expect(setActiveTab).not.toHaveBeenCalled();
     for (const sekme of ['orders', 'dashboard', 'admin']) {
-      rerender(<MemoryRouter initialEntries={[`${MAGAZA_BAYI_BAGLAN_YOLU}${PARCA}`]}><Sarmal sekme={sekme} /></MemoryRouter>);
+      rerender(<BrowserRouter><Sarmal sekme={sekme} /></BrowserRouter>);
       expect(konum(), sekme).toBe(`/magaza-bayi-baglan${PARCA}`);
     }
     expect(sayfaGoruntulendi.mock.calls[0]).toEqual(['/magaza-bayi-baglan']);

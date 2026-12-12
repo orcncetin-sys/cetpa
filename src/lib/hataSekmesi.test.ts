@@ -32,11 +32,18 @@ describe('altSekmeKimligi (YY-1.1 K4)', () => {
     expect(altSekmeKimligi('admin', DURUM)).toBe('system');
     expect(altSekmeKimligi('satin-alma', DURUM)).toBe('tedarikci-portal');
     expect(altSekmeKimligi('reports', DURUM)).toBe('analitik');
-    expect(altSekmeKimligi('muhasebe', DURUM)).toBe('kasa');
+    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'genel', muhasebeAccountingTab: 'faturalar' })).toBe('faturalar');
   });
-  it('Muhasebe: ERP sekmesindeyken (`genel`) iç sekmenin kimliği, öbür alt sekmelerde `muhasebeTab`', () => {
-    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'genel', muhasebeAccountingTab: 'banka-hareketleri' })).toBe('banka-hareketleri');
+  it('Muhasebe: ERP sekmesindeyken (`genel`) iç sekmenin MENÜ kimliği; rapor hedefinde o hedefin menü kimliği (YY-1.3 K5)', () => {
+    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'genel', muhasebeAccountingTab: 'banka_hareketleri' })).toBe('banka_hareketleri');
     expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'bilanco' })).toBe('bilanco');
+    // `banka` rapor durumunun menü kimliği `banka-mutabakat`tır (ERP iç sekmesi `banka` ile karışmaz).
+    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'banka' })).toBe('banka-mutabakat');
+    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'genel', muhasebeAccountingTab: 'banka' })).toBe('banka');
+  });
+  it('Muhasebe: menüde karşılığı olmayan durumda (`kasa`, `sabit-kiymet`, `maliyet`, listede olmayan iç sekme) boş', () => {
+    for (const t of ['kasa', 'sabit-kiymet', 'maliyet']) expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: t }), t).toBe('');
+    expect(altSekmeKimligi('muhasebe', { ...DURUM, muhasebeTab: 'genel', muhasebeAccountingTab: 'banka-hareketleri' })).toBe('');
   });
   it('alt sekmesi olmayan üst sekme ve bilinmeyen kimlik → boş', () => {
     for (const s of ['dashboard', 'orders', 'inventory', 'settings', 'diger']) expect(altSekmeKimligi(s, DURUM), s).toBe('');

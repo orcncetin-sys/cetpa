@@ -294,6 +294,10 @@ import {
 } from './types/subscription';
 import { useAppStore } from './store/appStore';
 import { useRouteSync } from './hooks/useRouteSync';
+import {
+  adminSekmesiMi, crmSekmesiMi, lojistikSekmesiMi, muhasebeDurumunuKimliktenBul, muhasebeKimliginiDurumdanBul,
+  raporSekmesiMi, satinAlmaSekmesiMi, yoldanSekme,
+} from './lib/altSekmeler';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isAllowed } from './lib/rbac';
 import { useKonumYayini } from './hooks/useKonumYayini';
@@ -512,12 +516,11 @@ import { mfKaynaksizMi } from './lib/mfKaynagi';
 // "Analitik" ust sekmesi kaldirilip Raporlar'in ALT SEKMESI yapildi (kullanici:
 // "Analitik ile raporlari birlestir, raporlar kalsin, analitik i kaldir").
 // Eski yer imleri ve dis linkler `/analytics` biçimindeydi; yonlendirilmezse
-// bilinmeyen yol olarak dashboard'a duserlerdi. Alt sekme secimi sessionStorage
-// ile tasinir — AppContent mount olurken okur.
+// bilinmeyen yol olarak dashboard'a duserlerdi. YY-1.3: alt sekme artik adreste —
+// dogrudan `/reports/analitik`e (sorgu korunur); AppContent alt sekmeyi adresten okur.
 (() => {
   if (window.location.pathname !== '/analytics') return;
-  try { sessionStorage.setItem('cetpa:raporSekmesi', 'analitik'); } catch { /* özel pencere */ }
-  history.replaceState(null, '', '/reports' + window.location.search);
+  history.replaceState(null, '', '/reports/analitik' + window.location.search);
 })();
 
 // ── Back to Top — sol altta, sayfa kaydırılınca görünür ───────────────────────
@@ -811,6 +814,9 @@ function AppContent() {
   };
 
   const [isAuthReady, setIsAuthReady] = useState(false);
+  // YY-1.3: açılış adresi (üst + alt sekme). Alt sekme durumlarının İLK değeri adresten okunur → rol çözüldüğü anda alt sekme de
+  // doğrudur; `/lojistik/depo` açılışta `sevkiyat`a düşüp adresi silmez. Kanca (`useRouteSync`) alt sekme durumlarından SONRA çağrılır.
+  const [ilkSekmeCifti] = useState(() => yoldanSekme(window.location.pathname));
   const [activeTab, setActiveTab] = useState(() => {
     // Prefer URL path (React Router), fall back to legacy hash
     const path = window.location.pathname.replace(/^\//, '').split('/')[0];
@@ -821,8 +827,7 @@ function AppContent() {
   // rolde BOŞ. Bu dinleyicilerin kendi oturum koşulu yok; `activeTab` doğrudan verilseydi rol okunmadan ÖNCE abone olurlardı.
   // Oturum veri kapısından (`veriOturumu`) gelir: kullanıcı açılış turunun başında yazılır, rol çözülmeden sekme açılmaz (R1′).
   const veriSekme = veriSekmesi({ oturumVar: !!veriOturumu, rol: userRole, sekme: activeTab });
-  // URL ↔ activeTab bidirectional sync (React Router)
-  useRouteSync({ activeTab, setActiveTab });
+  // URL ↔ activeTab bidirectional sync (React Router): `useRouteSync` alt sekme durumlarının bildiriminden SONRA çağrılır (aşağıda).
   const konum = useLocation();
   // İLK yol — useRouteSync '/dashboard'ı anında '/'a çevirdiği için (tabToPath)
   // landing kapısı güncel pathname'e bakamaz; mount anındaki yol saklanır.
@@ -852,28 +857,30 @@ function AppContent() {
   });
   const gezin = useNavigate();
 
-  const [lojistikTab, setLojistikTab] = useState('sevkiyat');
-  const [crmTab, setCrmTab] = useState('leads');
+  const adrestenAlt = <T extends string>(ust: string, gecerliMi: (s: unknown) => s is T, varsayilan: T): T =>
+    ilkSekmeCifti.ust === ust && gecerliMi(ilkSekmeCifti.alt) ? ilkSekmeCifti.alt : varsayilan;
+  const [lojistikTab, setLojistikTab] = useState<string>(() => adrestenAlt('lojistik', lojistikSekmesiMi, 'sevkiyat'));
+  const [crmTab, setCrmTab] = useState<string>(() => adrestenAlt('crm', crmSekmesiMi, 'leads'));
   // Rapor kartından Müşteriler'e inerken ada filtre taşı (2026-08-31).
   const [raporMusteriAra, setRaporMusteriAra] = useState('');
-  const [adminTab, setAdminTab] = useState<'overview'|'users'|'access'|'auditlog'|'system'|'company'|'evrak'|'tenants'>('overview');
+  const [adminTab, setAdminTab] = useState<'overview'|'users'|'access'|'auditlog'|'system'|'company'|'evrak'|'tenants'>(() => adrestenAlt('admin', adminSekmesiMi, 'overview'));
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-  const [muhasebeTab, setMuhasebeTab] = useState<'genel'|'sabit-kiymet'|'maliyet'|'tahsilat'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi'>('genel');
+  // K4: süper yönetici bilgisinin BİLİNİP bilinmediği (istek başarıyla dönünce true). `isSuperAdmin` `false` ile başlar ve hata yutulur:
+  // «bilinmiyor» ile «değil» ayrılmazsa `/admin/tenants` açılışta yanlışlıkla düşerdi.
+  const [superAdminBilindi, setSuperAdminBilindi] = useState(false);
+  // YY-1.3: adresten (`/muhasebe/<menü kimliği>`) okunan Muhasebe durumu; rapor kimliklerinde iç sekme varsayılan kalır.
+  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'tahsilat'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+  const ilkMuhasebe = ilkSekmeCifti.ust === 'muhasebe' ? muhasebeDurumunuKimliktenBul(ilkSekmeCifti.alt) : null;
+  const [muhasebeTab, setMuhasebeTab] = useState<MuhasebeRaporDurumu>(() => (ilkMuhasebe?.muhasebeTab ?? 'genel') as MuhasebeRaporDurumu);
   // Birleşik Muhasebe menüsü (2026-07-21): AccountingModule'ün hangi iç sekmesinde
   // olduğu App seviyesinde tutulur ki sidebar'dan doğrudan bir ERP sekmesi açılabilsin.
-  const [muhasebeAccountingTab, setMuhasebeAccountingTab] = useState<string>('faturalar');
+  const [muhasebeAccountingTab, setMuhasebeAccountingTab] = useState<string>(() => ilkMuhasebe?.muhasebeAccountingTab ?? 'faturalar');
   // Lifted from ReportsDashboard so sidebar can control it
   // 'analitik' 2026-09-04'te eklendi: ayri "Analitik" ust sekmesi Raporlar'in ALTINA
   // tasindi (kullanici: "Analitik ile raporlari birlestir, raporlar kalsin, analitik
   // kaldirilsin"). Iki ayri ust sekme ayni soruyu iki farkli yerde cevapliyordu.
-  const [appReportsTab, setAppReportsTab] = useState<'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik'>(() => {
-    // /analytics gocunden gelen alt sekme secimi (yukaridaki IIFE yazar).
-    try {
-      const g = sessionStorage.getItem('cetpa:raporSekmesi');
-      if (g === 'analitik') { sessionStorage.removeItem('cetpa:raporSekmesi'); return 'analitik'; }
-    } catch { /* özel pencere */ }
-    return 'genel';
-  });
+  // /analytics goc: artik adrese (`/reports/analitik`) yazilir; ilk deger adresten okunur (YY-1.3).
+  const [appReportsTab, setAppReportsTab] = useState<'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik'>(() => adrestenAlt('reports', raporSekmesiMi, 'genel'));
 
   // ── Dashboard summary (30-day KPI deltas) ─────────────────────────────────
   const [summaryData, setSummaryData] = useState<{
@@ -915,12 +922,13 @@ function AppContent() {
 
   // Süper-admin (SaaS operatörü) mü? — kiracı yönetimi sekmesinin görünürlüğü için
   useEffect(() => {
+    setSuperAdminBilindi(false);
     if (!user) { setIsSuperAdmin(false); return; }
     let cancelled = false;
     (async () => {
       try {
         const res = await authedFetch('/api/superadmin/me');
-        if (res.ok && !cancelled) { const d = await res.json() as { isSuperAdmin?: boolean }; setIsSuperAdmin(!!d.isSuperAdmin); }
+        if (res.ok && !cancelled) { const d = await res.json() as { isSuperAdmin?: boolean }; setIsSuperAdmin(!!d.isSuperAdmin); setSuperAdminBilindi(true); }
       } catch { /* ignore */ }
     })();
     return () => { cancelled = true; };
@@ -1101,7 +1109,55 @@ function AppContent() {
 
   // ── Phase 29: Supplier Directory ──────────────────────────────────────────
 
-  const [purchasingSubTab, setPurchasingSubTab] = useState<'pos' | 'suppliers' | 'scorecard' | 'odeme-takvimi' | 'tedarikci-portal' | 'satin-butce' | 'tedarik-risk' | 'fiyat-karsilastirma'>('pos');
+  const [purchasingSubTab, setPurchasingSubTab] = useState<'pos' | 'suppliers' | 'scorecard' | 'odeme-takvimi' | 'tedarikci-portal' | 'satin-butce' | 'tedarik-risk' | 'fiyat-karsilastirma'>(() => adrestenAlt('satin-alma', satinAlmaSekmesiMi, 'pos'));
+
+  // ── URL ↔ sekme eşitlemesi (YY-1.3) ───────────────────────────────────────
+  // Kanca TÜM alt sekme durumlarından SONRA çağrılır (kimlikleri okur). `kendiliginden()`: kullanıcı eylemi OLMAYAN her sekme
+  // değişiminden hemen önce çağrılır → sıradaki adres yazımı `replace` olur (Geri tuzağı yok). Bugün bu etkiler: rol kapısı (aşağıda),
+  // Admin → `tenants` düşüşü (aşağıda). Abonelik kapısı yalnız tıklamada çalışır (`handleTabClick`), kendiliğinden değişim yapmaz.
+  const altSekmeKimligiDurumdan = ((): string => {
+    switch (activeTab) {
+      case 'lojistik': return lojistikTab;
+      case 'crm': return crmTab;
+      case 'admin': return adminTab;
+      case 'satin-alma': return purchasingSubTab;
+      case 'reports': return appReportsTab;
+      case 'muhasebe': return muhasebeKimliginiDurumdanBul(muhasebeTab, muhasebeAccountingTab);
+      default: return '';
+    }
+  })();
+  const { kendiliginden } = useRouteSync({
+    activeTab, setActiveTab,
+    altSekme: {
+      kimlik: altSekmeKimligiDurumdan,
+      // Adres kaynaklı değişim (Geri / İleri / elle adres): kenar menü tıklamasının durum değişimleri + yan etkileri
+      // (seçili aday ve sipariş boşaltılır, mobil menü kapanır). Üst sekme kancada ayrıca ayarlanır.
+      uygula: (ust, alt) => {
+        setSelectedLead(null); setSelectedOrder(null);
+        setIsMobileMenuOpen(false);
+        if (ust === 'lojistik') setLojistikTab(alt);
+        else if (ust === 'crm') setCrmTab(alt);
+        else if (ust === 'admin' && adminSekmesiMi(alt)) setAdminTab(alt);
+        else if (ust === 'satin-alma' && satinAlmaSekmesiMi(alt)) setPurchasingSubTab(alt);
+        else if (ust === 'reports' && raporSekmesiMi(alt)) setAppReportsTab(alt);
+        else if (ust === 'muhasebe') {
+          const d = muhasebeDurumunuKimliktenBul(alt);
+          if (d) {
+            setMuhasebeTab(d.muhasebeTab as MuhasebeRaporDurumu);
+            if (d.muhasebeAccountingTab !== undefined) setMuhasebeAccountingTab(d.muhasebeAccountingTab);
+          }
+        }
+      },
+    },
+  });
+
+  // K4: Admin → Müşteri Yönetimi (`tenants`) yalnız süper yönetici içindir. Düşüş YALNIZ «bilindi ve süper yönetici değil» iken:
+  // bilinmiyorken (istek sürüyor ya da hata verdi) durum ve adres KORUNUR (ekran sekme içeriğini çizmez; AdminPage kapısı).
+  useEffect(() => {
+    if (activeTab !== 'admin' || adminTab !== 'tenants' || !superAdminBilindi || isSuperAdmin) return;
+    kendiliginden({ ust: 'admin', alt: 'overview' });
+    setAdminTab('overview');
+  }, [activeTab, adminTab, superAdminBilindi, isSuperAdmin, kendiliginden]);
 
   // YY-1.1 (K4): hata bildiriminin bağlamı. Alt sekme modül düzeyi tek kayda yazılır (`services/errorLogger`); hata sınırları ve küresel
   // yakalayıcılar oradan okur, sınırlara nitelik geçirilmez. DÜZEN etkisi: sınırın `componentDidCatch`i aynı işlemde koşsa bile bağlam
@@ -1472,6 +1528,7 @@ function AppContent() {
   useEffect(() => {
     if (!isAuthReady || !user || rolDurumu !== 'cozuldu') return;
     if (!canAccess(activeTab)) {
+      kendiliginden({ ust: 'dashboard' });   // kendiliğinden değişim: adres `replace` ile panoya iner (yetkisiz adrese Geri ile dönülüp tuzağa düşülmez)
       setActiveTab('dashboard');
     }
   }, [userRole, activeTab, isAuthReady, user, rolDurumu]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -5192,7 +5249,7 @@ function AppContent() {
                 { label: oc(tr).genel_bakis,    subId: 'a-overview', action: () => { setActiveTab('admin'); setAdminTab('overview'); } },
                 { label: oc(tr).kullanicilar,       subId: 'a-users',    action: () => { setActiveTab('admin'); setAdminTab('users'); } },
                 { label: tr ? 'Erişim Kontrolü' : 'Access',  subId: 'a-access',   action: () => { setActiveTab('admin'); setAdminTab('access'); } },
-                { label: 'Audit Log',                          subId: 'a-audit',    action: () => { setActiveTab('admin'); setAdminTab('auditlog'); } },
+                { label: 'Audit Log',                          subId: 'a-auditlog', action: () => { setActiveTab('admin'); setAdminTab('auditlog'); } },
                 { label: tr ? 'Şirket Bilgileri' : 'Company', subId: 'a-company',  action: () => { setActiveTab('admin'); setAdminTab('company'); } },
                 ...(isSuperAdmin ? [{ label: oc(tr).musteri_yonetimi, subId: 'a-tenants', action: () => { setActiveTab('admin'); setAdminTab('tenants'); } }] : []),
               ],
