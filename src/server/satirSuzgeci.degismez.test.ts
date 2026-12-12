@@ -281,6 +281,7 @@ describe('sunucuda `orders` okuyan / yazan yerlerin SAYISI sabit', () => {
     'src/server/routes/mikroRoutes.ts': 13,
     'src/server/mikro/faturaGonderimi.ts': 8,
     'src/server/routes/opsRoutes.ts': 1,
+    // Not (YY-2.5a): `/api/ops/alan-sayimi` ucu `orders`ı da sayar ama koleksiyon adı SQL parametresiyle gider; bu çitin deseni onu görmez, sayı değişmedi.
     'src/server/routes/paymentRoutes.ts': 2,
     'src/server/routes/reportsRoutes.ts': 1,
     'src/server/crons.ts': 1,

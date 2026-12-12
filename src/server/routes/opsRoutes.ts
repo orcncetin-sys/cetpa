@@ -25,7 +25,9 @@ import { opsJetonuGecerli } from '../opsJeton.js';
 import { auditSirSayimi, ayarOzeti } from '../sirTani.js';
 import { kullaniciSayimi } from '../kullaniciSayimi.js';
 import { kartFiyatDurumu, stokFiyatOzeti } from '../stokFiyatTani.js';
-import { geceOzeti, koleksiyonOlculeri, senkronSatiri, SAATLIK_ISLEM_ADI } from '../acilisTani.js';
+import { geceOzeti, hataSinifi, koleksiyonOlculeri, senkronSatiri, SAATLIK_ISLEM_ADI } from '../acilisTani.js';
+import { alanSayimOzeti, alanSayimSatiriniCevir, alanSayimSorgusu, type KoleksiyonSonucu } from '../alanSayimi.js';
+import { EKRAN_ALAN_VARSAYIMI } from '../../lib/ekranAlanVarsayimi.js';
 import { broadcastDocChange } from '../pgShim.js';
 import { smtpYapilandirmasi } from '../smtpPosta.js';
 import { magazaBildirimSayimi, MAGAZA_BILDIRIM_SAYIM_PENCERESI_GUN } from '../kanal/magazaBildirimSayim.js';
@@ -374,6 +376,35 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
       console.error('[/api/ops/mikro-gonderim-kipi]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Kip yazılamadı. Ayrıntı sunucu günlüğünde.' });
     }
+  });
+
+  /**
+   * GET /api/ops/alan-sayimi — ekranların koşulsuz kullandığı alanların KAPSAMA sayımı (YY-2.5a). SALT OKUNUR; alan DEĞERİ, kayıt
+   * kimliği ve kiracı kimliği DÖNMEZ — yalnız sayaç. İstekten bağımsız değişken okunmaz. Koleksiyon ve alan adları SQL metnine
+   * girmez, parametre olarak gider (saf çekirdek: alanSayimi.ts; tablo: lib/ekranAlanVarsayimi.ts). Koleksiyonlar sıralı sayılır;
+   * düşen koleksiyon `{ hata: true }` olur ve `ozet.hatali`da görünür (hata İLETİSİ ne yanıta ne günlüğe yazılır, yalnız sınıfı).
+   * Sayılar çökme sayısı DEĞİL, alan düzeyi kapsama sayısıdır (üst sınır): ekranların kendi süzgeçleri uygulanmaz.
+   * Token: X-Ops-Token (scripts/ops-istek.sh).
+   */
+  app.get('/api/ops/alan-sayimi', async (req: Request, res: Response) => {
+    if (!opsJetonuGecerli(req, res)) return;
+    const pool = C.getPgPool?.();
+    if (!pool) return res.status(503).json({ error: 'pg havuzu yok (lokal Firestore fallback)' });
+    const koleksiyonlar: Record<string, KoleksiyonSonucu> = {};
+    for (const [koleksiyon, alanlar] of Object.entries(EKRAN_ALAN_VARSAYIMI)) {
+      try {
+        const { sql, parametreler } = alanSayimSorgusu(koleksiyon, alanlar);
+        const r = await pool.query(sql, parametreler);
+        koleksiyonlar[koleksiyon] = alanSayimSatiriniCevir(alanlar, r.rows[0] as Record<string, unknown> | undefined);
+        if ('hata' in koleksiyonlar[koleksiyon]) console.error('[/api/ops/alan-sayimi]', koleksiyon, 'sayac');
+      } catch (e) {
+        koleksiyonlar[koleksiyon] = { hata: true };
+        console.error('[/api/ops/alan-sayimi]', koleksiyon, hataSinifi(e instanceof Error ? e.message : String(e)) ?? 'diger');
+      }
+    }
+    const ozet = alanSayimOzeti(koleksiyonlar);
+    if (ozet.olculen === 0) return res.status(500).json({ success: false, error: 'Ölçüm yapılamadı. Ayrıntı sunucu günlüğünde.' });
+    res.json({ success: true, uretim: new Date().toISOString(), koleksiyonlar, ozet });
   });
 
   /** GET /api/ops/summary — SALT-OKUNUR ops özeti, token korumalı (2026-07-28).
