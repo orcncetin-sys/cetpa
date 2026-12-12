@@ -5,7 +5,7 @@
  * Sonraki parçalar (B ve C sınıfı yerler) aynı dosyaya eklenir.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import AccountingModule from './AccountingModule';
 import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 import type { Employee } from '../types';
@@ -38,6 +38,9 @@ function basligaBas(etiket: string) {
 }
 async function ciz(sekme: string, ekstra: Record<string, unknown> = {}) {
   render(<AccountingModule orders={[]} currentLanguage="tr" isAuthenticated userRole="Admin" initialTab={sekme} {...ekstra} />);
+  // Dinleyicilerin ilk görüntüsü mikro görevde gelir: çizimden hemen sonra, araya bekleme girmeden `act` içinde işlenir
+  // (dışarıda işlenirse satırların çizimi zamanlamaya bağlı kalır).
+  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
   await screen.findAllByRole('table');
 }
 

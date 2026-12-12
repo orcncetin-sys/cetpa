@@ -7,7 +7,7 @@
  * sonucu kilitler; düzeltme değildir. Örnek veri uydurmadır. GERÇEK `AccountingModule` çizilir (düzenek: `AccountingModule.adsizDepo.test.tsx`).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import AccountingModule from './AccountingModule';
 import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 import type { Employee } from '../types';
@@ -44,6 +44,9 @@ function yaz(yerTutucu: string | RegExp, metin: string, sira = 0) {
 }
 async function ciz(sekme: string, ekstra: Record<string, unknown> = {}) {
   render(<AccountingModule orders={[]} currentLanguage="tr" isAuthenticated userRole="Admin" initialTab={sekme} {...ekstra} />);
+  // Dinleyicilerin ilk görüntüsü mikro görevde gelir: çizimden hemen sonra, araya bekleme girmeden `act` içinde işlenir
+  // (dışarıda işlenirse satırların çizimi zamanlamaya bağlı kalır).
+  await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
   await screen.findAllByRole('table');
 }
 

@@ -23,8 +23,10 @@
  *  6. Kendi yazdığını geri okumaz: yazımdan sonra router konumu gelince durum kurallı yol karşılaştırmasında EŞİT çıkar → dokunulmaz
  *     (Muhasebe'de menüde olmayan durum `/muhasebe` yazar; geri okunsa Faturalar'a sıfırlanırdı). Router konumu gecikmişse
  *     (`location.pathname` ≠ `window.location.pathname`) adres kaynaklı sayılmaz: art arda iki hızlı geçiş durumu geri SARMAZ.
+ *     Böyle bir turda durum da değişmediyse adrese hiçbir şey yazılmaz (tur yalnız yönlendiricinin yetişmesidir).
  *  7. Sorgu dizesi: aynı üst sekmenin içindeki yazımlarda tarayıcının GERÇEK adresinden korunur (router kopyası bayat olabilir);
  *     ÜST sekme değişiminde atılır. Parça (`#…`) taşınmaz.
+ *     Tarihçe gezintisinde (`popstate`) yönlendirici konumu gecikse bile durum, tarayıcının gerçek adresine ayrıca uydurulur (5. kural).
  *  8. Bir geçiş en çok BİR adres yazımı üretir (`StrictMode` dâhil); bütün yazım `adresYaz` yardımcısından geçer.
  *     Genel sayfalar ve `/magaza-*` yolları bugünkü sırayla, yazımdan ÖNCE denetlenir.
  *
@@ -82,6 +84,7 @@ export function useRouteSync({ activeTab, setActiveTab, altSekme }: RouteState):
   // Adres kaynaklı değişimde durum güncellemesi henüz çizilmedi: aynı çizimin yeniden koşan etkisi (StrictMode) eski durumun
   // yolunu adrese GERİ yazmasın. Yeni konum anahtarı ya da durumun değişmesiyle geçersiz olur.
   const bekleyenRef = useRef<{ yol: string; anahtar: string; activeTab: string; kimlik: string } | null>(null);
+  const sonDurumYoluRef = useRef<string | null>(null);    // bir önceki etki turunda durumun yolu (etkide güncellenir)
 
   const kendiliginden = useCallback(({ ust, alt }: KendiligindenHedef) => {
     const hedefYolu = sekmedenYol({ ust, alt: alt ?? '' });
@@ -110,6 +113,25 @@ export function useRouteSync({ activeTab, setActiveTab, altSekme }: RouteState):
     sayfaGoruntulendi(ilkParca);
   }, [ilkParca]);
 
+  // ── Tarihçe gezintisi ─────────────────────────────────────────────────────
+  // `popstate` anında durum, tarayıcının gerçek adresine uydurulur: yönlendirici konumu gecikmiş olsa bile eşitleme etkisi koşmayabilir.
+  // Son çizimin işlevleri ref'te tutulur (dinleyici bir kez kurulur); adrese yazılmaz, durum değişince etki durumu adresle uyumlu bulur.
+  const durumUygulaRef = useRef<{ setActiveTab: (tab: string) => void; uygula?: AltSekmeBaglantisi['uygula'] }>({ setActiveTab });
+  durumUygulaRef.current = { setActiveTab, uygula: altSekme?.uygula };
+  const altBagliRef = useRef(false);
+  altBagliRef.current = altSekme !== undefined;
+  useEffect(() => {
+    const gezintiyiDinle = (): void => {
+      const cozum = yoldanSekme(window.location.pathname);
+      if (cozum.ust === null) return;
+      if (sekmedenYol({ ust: cozum.ust, alt: altBagliRef.current ? cozum.alt : '' }) === durumYoluRef.current) return;
+      durumUygulaRef.current.setActiveTab(cozum.ust);
+      durumUygulaRef.current.uygula?.(cozum.ust, cozum.alt);
+    };
+    window.addEventListener('popstate', gezintiyiDinle);
+    return () => window.removeEventListener('popstate', gezintiyiDinle);
+  }, []);
+
   // ── Tek eşitleme etkisi: adres ↔ durum ────────────────────────────────────
   const altVar = altSekme !== undefined;
   const kimlik = altSekme?.kimlik ?? '';
@@ -120,6 +142,8 @@ export function useRouteSync({ activeTab, setActiveTab, altSekme }: RouteState):
     sonAnahtarRef.current = location.key;
     const gercekYol = window.location.pathname;
     const durumYolu = TOP_LEVEL_TABS.has(activeTab) ? sekmedenYol({ ust: activeTab, alt: kimlik }) : null;
+    const durumDegisti = sonDurumYoluRef.current !== durumYolu;
+    sonDurumYoluRef.current = durumYolu;
     // İşaret yalnız durumun yolu HEDEFE eşit olan turda geçerlidir ve o turda tüketilir; öteki turlar ona dokunmaz.
     const isaretli = isaretliRef.current !== null && isaretliRef.current === durumYolu;
     if (isaretli) isaretliRef.current = null;
@@ -158,6 +182,9 @@ export function useRouteSync({ activeTab, setActiveTab, altSekme }: RouteState):
       else bekleyenRef.current = null;
     }
     if (hedef === gercekYol) return;
+    // Yönlendirici konumu gecikmiş (tarayıcının adresi başka) ve durum bu turda değişmedi: tur yalnız yönlendiricinin yetişmesidir.
+    // Durum kaynaklı yazım durumun değiştiği turda yapılmıştır; bu tur adrese yazmaz (durumu adrese `popstate` işleyicisi uydurur).
+    if (anahtarDegisti && location.pathname !== gercekYol && !durumDegisti) return;
     // `replace`: kendiliğinden değişim (işaretli), açılış, ya da kurallı olmayan adresin indirgenmesi. Aksi hâlde yeni tarihçe kaydı.
     // Hedefe eşit olmayan yola KULLANICI kaynaklı yazım asılı kalmış işareti siler (sonraki tıklamaya taşınmaz).
     if (isaretliRef.current !== null && isaretliRef.current !== hedef) isaretliRef.current = null;
