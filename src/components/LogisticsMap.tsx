@@ -8,6 +8,7 @@ import L from 'leaflet';
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import type { Order, RouteStop } from '../types';
 import { teslimatAdresiMetni } from '../utils/siparisler/teslimatAdresi';
+import { alanMetni } from '../utils/eksikAlan';
 
 // Fix Leaflet default icon paths
 // @ts-expect-error Leaflet types don't include _getIconUrl
@@ -64,7 +65,7 @@ const LogisticsMap = ({ orders, routeStops, depot, currentT }: LogisticsMapProps
                 <div className="p-1">
                   <h4 className="font-bold text-sm text-[#1D2226]">{order.customerName}</h4>
                   <p className="text-xs text-gray-500 mt-1">{currentT.order}: {order.shopifyOrderId}</p>
-                  <p className="text-xs font-medium text-brand mt-1">{currentT.status}: {currentT[order.status.toLowerCase()] || order.status}</p>
+                  <p className="text-xs font-medium text-brand mt-1">{currentT.status}: {currentT[alanMetni(order.status).toLowerCase()] || alanMetni(order.status) || '—'}</p>
                   {routeStop && (
                     <p className="text-xs font-bold text-brand mt-1">
                       {currentT.stop} #{routeStop.sequence} — {currentT.eta}: {routeStop.estimatedMinutes} {currentT.min}

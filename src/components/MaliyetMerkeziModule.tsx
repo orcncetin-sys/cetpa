@@ -18,6 +18,7 @@ import {
 } from 'recharts';
 import { confirmAction } from '../lib/confirm';
 import { bugunAnahtari } from '../utils/zaman';
+import { alanMetni } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -445,8 +446,8 @@ export default function MaliyetMerkeziModule({ currentLanguage, isAuthenticated 
   const filteredKalemler = kalemler
     .filter(k => !filterMerkez || k.merkezId === filterMerkez)
     .filter(k => !filterKategori || k.kategori === filterKategori)
-    .filter(k => !filterAy || k.tarih.startsWith(filterAy))
-    .filter(k => !searchQuery || k.aciklama.toLowerCase().includes(searchQuery.toLowerCase()) || k.belgeNo.toLowerCase().includes(searchQuery.toLowerCase()))
+    .filter(k => !filterAy || alanMetni(k.tarih).startsWith(filterAy))
+    .filter(k => !searchQuery || alanMetni(k.aciklama).toLowerCase().includes(searchQuery.toLowerCase()) || alanMetni(k.belgeNo).toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => {
       const { key, direction } = kalemSort;
       if (key === 'onaylandi') {
@@ -470,7 +471,7 @@ export default function MaliyetMerkeziModule({ currentLanguage, isAuthenticated 
     });
 
   // ── Analysis helpers ──
-  const analizKalemler = analizAy ? kalemler.filter(k => k.tarih.startsWith(analizAy)) : kalemler;
+  const analizKalemler = analizAy ? kalemler.filter(k => alanMetni(k.tarih).startsWith(analizAy)) : kalemler;
 
   // Dept chart data
   const deptChartData = DEPARTMANLAR.map(dept => {
@@ -501,7 +502,7 @@ export default function MaliyetMerkeziModule({ currentLanguage, isAuthenticated 
   });
 
   // Month options for filter
-  const monthOptions = Array.from(new Set(kalemler.map(k => k.tarih.substring(0, 7)))).sort().reverse();
+  const monthOptions = Array.from(new Set(kalemler.map(k => alanMetni(k.tarih).substring(0, 7)).filter(Boolean))).sort().reverse();
 
   // ── CSV export ──
   const handleExportCSV = () => {

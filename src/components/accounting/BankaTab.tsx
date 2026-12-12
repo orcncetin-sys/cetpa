@@ -7,6 +7,7 @@ import { bilinenSayi, sayiSirala } from '../../utils/para';
 import { mikroHesabiMi } from '../../utils/muhasebe/bankaHesap';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
+import { alanMetni } from '../../utils/eksikAlan';
 
 type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
 type BankForm = {
@@ -304,7 +305,7 @@ export default function BankaTab({
                   const filtered = bankTransactions
                     .filter(tx =>
                       (bankTxFilter === 'all' || tx.type === bankTxFilter) &&
-                      (!bankTxSearch || tx.description.toLowerCase().includes(bankTxSearch.toLowerCase()) || tx.accountName.toLowerCase().includes(bankTxSearch.toLowerCase()) || (tx.reference ?? '').toLowerCase().includes(bankTxSearch.toLowerCase()))
+                      (!bankTxSearch || alanMetni(tx.description).toLowerCase().includes(bankTxSearch.toLowerCase()) || alanMetni(tx.accountName).toLowerCase().includes(bankTxSearch.toLowerCase()) || (tx.reference ?? '').toLowerCase().includes(bankTxSearch.toLowerCase()))
                     )
                     .sort((a, b) => {
                       // Sayısal sütunlarda bilinmeyen (bakiyesi olmayan hareket) 0 sayılmaz, her iki yönde de

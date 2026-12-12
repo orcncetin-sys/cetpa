@@ -54,6 +54,7 @@ const DealerCommissionPanel = React.lazy(() => import('../components/DealerCommi
 import B2BPortal from '../components/B2BPortal';
 import { oncelikEtiketi } from '../utils/durumEtiketi';
 import { oc } from '../i18n/ortak';
+import { alanMetni, metinSirala } from '../utils/eksikAlan';
 import type {
   Lead, Order, Employee, InventoryItem,
   LeadActivity, VoiceNote, Warehouse,
@@ -1163,14 +1164,14 @@ export default function CRMPage({
                               <th className="px-3 py-2 w-8"></th>
                             </tr></thead>
                             <tbody className="divide-y divide-gray-50">
-                              {[...p606Campaigns].sort((a,b)=>b.sentDate.localeCompare(a.sentDate)).map(c=>{
+                              {[...p606Campaigns].sort((a,b)=>metinSirala(a.sentDate,b.sentDate,true)).map(c=>{
                                 const or = c.recipients>0?((c.opens/c.recipients)*100).toFixed(1):'0';
                                 const cr = c.opens>0?((c.clicks/c.opens)*100).toFixed(1):'0';
                                 return (
                                   <tr key={c.id} className="hover:bg-gray-50/50">
                                     <td className="px-3 py-2.5 font-medium text-gray-800">{c.name}</td>
                                     <td className="px-3 py-2.5 text-gray-500">{tarihYaz(c.sentDate)}</td>
-                                    <td className="px-3 py-2.5 font-mono text-gray-600">{c.recipients.toLocaleString()}</td>
+                                    <td className="px-3 py-2.5 font-mono text-gray-600">{Number.isFinite(c.recipients)?c.recipients.toLocaleString():'—'}</td>
                                     <td className="px-3 py-2.5 font-bold text-emerald-600">%{or}</td>
                                     <td className="px-3 py-2.5 font-bold text-amber-600">%{cr}</td>
                                     <td className="px-3 py-2.5 font-bold text-purple-600">{c.conversions}</td>
@@ -2267,7 +2268,7 @@ export default function CRMPage({
                       const finalSorted = crmLeadSort === 'score'
                         ? [...sorted].sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
                         : crmLeadSort === 'name'
-                          ? [...sorted].sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+                          ? [...sorted].sort((a, b) => metinSirala(a.name, b.name, false, 'tr'))
                           : crmLeadSort === 'activity'
                             ? [...sorted].sort((a, b) => {
                                 const actTs = (acts: LeadActivity[]) => acts.length > 0
@@ -3776,7 +3777,7 @@ export default function CRMPage({
                               {/* Content card */}
                               <div className={`flex-1 bg-gray-50 p-3 rounded-xl border border-gray-100 ${idx < sorted.length - 1 ? 'mb-3' : ''}`}>
                                 <div className="flex justify-between items-start mb-1 gap-2">
-                                  <span className={`text-xs font-bold ${cfg.color}`}>{currentT[activity.type.toLowerCase()] ?? activity.type}</span>
+                                  <span className={`text-xs font-bold ${cfg.color}`}>{currentT[alanMetni(activity.type).toLowerCase()] ?? (alanMetni(activity.type) || '—')}</span>
                                   <span className="text-[9px] text-gray-400 whitespace-nowrap">{dateStr}</span>
                                 </div>
                                 <p className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{activity.description}</p>

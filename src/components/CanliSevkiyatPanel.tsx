@@ -109,6 +109,8 @@ export default function CanliSevkiyatPanel({
 
   const arac = secili?.vehicleId ? vehicles.find(v => v.id === secili.vehicleId) : undefined;
   const konum = arac ? aracKonumlari.find(k => k.vehicleId === arac.id) : undefined;
+  // Konum belgesi enlemsiz / boylamsız olabilir (şemasız kayıt): geçerli değilse koordinat «—», bağlantı yok
+  const koordinatGecerli = konum !== undefined && Number.isFinite(konum.lat) && Number.isFinite(konum.lng);
 
   const konumYasiSn = useMemo(() => {
     const d = zamanDate(konum?.updatedAt);
@@ -284,7 +286,7 @@ export default function CanliSevkiyatPanel({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-mono text-gray-600">
-                        {konum.lat.toFixed(5)}, {konum.lng.toFixed(5)}
+                        {koordinatGecerli ? `${konum.lat.toFixed(5)}, ${konum.lng.toFixed(5)}` : '—'}
                         {konum.accuracyM ? <span className="text-gray-400"> ±{konum.accuracyM}m</span> : null}
                       </span>
                       {konumBayat ? (
@@ -298,13 +300,15 @@ export default function CanliSevkiyatPanel({
                         </span>
                       )}
                     </div>
-                    <a
-                      href={`https://www.openstreetmap.org/?mlat=${konum.lat}&mlon=${konum.lng}#map=15/${konum.lat}/${konum.lng}`}
-                      target="_blank" rel="noopener noreferrer"
-                      className="text-xs text-brand hover:underline inline-flex items-center gap-1"
-                    >
-                      <MapPin className="w-3 h-3" /> {tr ? 'Haritada aç' : 'Open in map'}
-                    </a>
+                    {koordinatGecerli && (
+                      <a
+                        href={`https://www.openstreetmap.org/?mlat=${konum.lat}&mlon=${konum.lng}#map=15/${konum.lat}/${konum.lng}`}
+                        target="_blank" rel="noopener noreferrer"
+                        className="text-xs text-brand hover:underline inline-flex items-center gap-1"
+                      >
+                        <MapPin className="w-3 h-3" /> {tr ? 'Haritada aç' : 'Open in map'}
+                      </a>
+                    )}
                   </div>
                 )}
               </div>

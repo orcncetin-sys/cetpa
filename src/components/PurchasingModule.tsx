@@ -950,7 +950,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                         onClick={() => {
                           setNewOrder({
                             supplier: order.supplier ?? '',
-                            items: order.items,
+                            items: Array.isArray(order.items) ? order.items : [],
                             notes: order.notes || '',
                             expectedDate: typeof order.expectedDate === 'string' ? order.expectedDate : (order.expectedDate && typeof order.expectedDate === 'object' && 'toDate' in order.expectedDate && typeof order.expectedDate.toDate === 'function' ? format(order.expectedDate.toDate(), 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'))
                           });

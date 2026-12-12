@@ -220,7 +220,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
               let city: string;
               if (yapisalSehir !== null) city = yapisalSehir;
               else {
-                if (!o.shippingAddress) continue;
+                if (!o.shippingAddress || typeof o.shippingAddress !== 'string') continue; // adres metin değilse (tür bozulması) satır atlanır
                 // Extract city from address (last meaningful token or full address if short)
                 const parts = o.shippingAddress.split(/[,\/\n]/);
                 city = (parts[parts.length - 1] || parts[0] || '—').trim().slice(0, 20) || '—';

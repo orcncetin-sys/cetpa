@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { Calendar, CheckCircle2, AlertTriangle, Clock, RefreshCw, TrendingUp } from 'lucide-react';
 import { byField } from '../utils/fsSort';
 import { paraYaz } from '../utils/currency';
+import { alanMetni } from '../utils/eksikAlan';
 import { gunFarki, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { oc } from '../i18n/ortak';
 import { ayKdvOnerisi, type VTOrder } from '../utils/muhasebe/vergiTakvimiKdv';
@@ -230,12 +231,12 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
                     </div>
                   ) : (
                     <button disabled={!isAuthenticated}
-                      onClick={() => { setEditTutarId(d.id); setTutarDraft(String(d.tahminiTutar ?? (d.vergiTuru.includes('KDV') ? Math.round(ayKdvOner(beyanDonemi(d))) || '' : ''))); }}
+                      onClick={() => { setEditTutarId(d.id); setTutarDraft(String(d.tahminiTutar ?? (alanMetni(d.vergiTuru).includes('KDV') ? Math.round(ayKdvOner(beyanDonemi(d))) || '' : ''))); }}
                       className="text-xs text-right tabular-nums hover:bg-white rounded-lg px-2 py-1 transition-colors disabled:cursor-default"
                       title={tr ? 'Tutarı düzenle (mali müşavir / e-Beyanname)' : 'Edit amount'}>
                       {d.tahminiTutar
                         ? <span className="font-bold text-gray-900">{paraYaz(d.tahminiTutar, { ondalik: 0 })}</span>
-                        : (d.vergiTuru.includes('KDV') && ayKdvOner(beyanDonemi(d)) > 0)
+                        : (alanMetni(d.vergiTuru).includes('KDV') && ayKdvOner(beyanDonemi(d)) > 0)
                           ? <span className="text-blue-500" title={tr ? 'Faturalardan türetilen satış KDV önerisi' : 'Suggested from invoices'}>≈{paraYaz(ayKdvOner(beyanDonemi(d)), { ondalik: 0 })} <span className="text-[9px] opacity-70">öner</span></span>
                           : isAuthenticated ? <span className="text-gray-300">{tr ? '+ tutar' : '+ amount'}</span> : null}
                     </button>

@@ -1,6 +1,7 @@
 import { kartMaliyetiTL } from '../utils/cost';
 const CanliSevkiyatPanel = React.lazy(() => import('../components/CanliSevkiyatPanel'));
 import { eslesir } from '../utils/arama';
+import { alanMetni, metinSirala } from '../utils/eksikAlan';
 import { gorunenSiparisNo, siparisTarih, siparisTarihMs, odemeTakipli } from '../utils/siparis';
 import { irsaliyeIstegi, irsaliyeNedenMetni } from '../utils/siparisler/irsaliyeGonder';
 import { faturaKesilebilir, faturaSonucuCozulebilir, mikroFaturaDurumMetni, mikroFaturasiKesilmisOlabilir, mikroyaFaturaGonderilebilir } from '../utils/siparisler/faturaDurumu';
@@ -1886,7 +1887,7 @@ export default function OrdersPage({
                             order.status === 'Shipped' ? "bg-blue-50 text-blue-600" :
                               order.status === 'Delivered' ? "bg-emerald-50 text-emerald-600" : "bg-gray-50 text-gray-600"
                       )}>
-                        {currentT[order.status.toLowerCase()] || order.status}
+                        {currentT[alanMetni(order.status).toLowerCase()] || alanMetni(order.status) || '—'}
                       </span>
                     </div>
                     <div className="flex justify-between items-end">
@@ -3734,7 +3735,7 @@ export default function OrdersPage({
                             <th className="px-3 py-2 w-8"></th>
                           </tr></thead>
                           <tbody className="divide-y divide-gray-50">
-                            {[...p622Shipments].sort((a,b)=>b.exportDate.localeCompare(a.exportDate)).map(sh=>(
+                            {[...p622Shipments].sort((a,b)=>metinSirala(a.exportDate,b.exportDate,true)).map(sh=>(
                               <tr key={sh.id} className="hover:bg-gray-50/50">
                                 <td className="px-3 py-2.5 font-mono text-gray-700">{sh.orderRef}</td>
                                 <td className="px-3 py-2.5 font-medium text-gray-800">{sh.destination}</td>
@@ -4080,7 +4081,7 @@ export default function OrdersPage({
                                   stop.status === 'Shipped' ? "bg-blue-50 text-blue-600" :
                                     "bg-emerald-50 text-emerald-600"
                             )}>
-                              {currentT[stop.status.toLowerCase()] || stop.status}
+                              {currentT[alanMetni(stop.status).toLowerCase()] || alanMetni(stop.status) || '—'}
                             </span>
                             <p className="text-[10px] font-bold text-brand">
                               +{stop.estimatedMinutes >= 60
@@ -4151,7 +4152,7 @@ export default function OrdersPage({
                                     order.status === 'Shipped' ? "bg-blue-50 text-blue-600" :
                                       order.status === 'Delivered' ? "bg-emerald-50 text-emerald-600" : "bg-gray-50 text-gray-600"
                               )}>
-                                {currentT[order.status.toLowerCase()] || order.status}
+                                {currentT[alanMetni(order.status).toLowerCase()] || alanMetni(order.status) || '—'}
                               </span>
                             </div>
                             <p className="text-[10px] text-gray-500">ID: {gorunenSiparisNo(order)}</p>

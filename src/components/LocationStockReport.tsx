@@ -5,6 +5,9 @@
 import { Warehouse as WarehouseIcon, Truck, PackageSearch } from 'lucide-react';
 import type { LocationStock } from '../types';
 import { oc } from '../i18n/ortak';
+import { alanMetni, metinSirala } from '../utils/eksikAlan';
+
+const LOKASYONSUZ = '—'; // adı da kimliği de olmayan grubun başlığı; sıralamada sona gider
 
 interface Props {
   currentLanguage: 'tr' | 'en';
@@ -19,10 +22,10 @@ export default function LocationStockReport({ currentLanguage, locationStocks }:
   for (const s of locationStocks) {
     if ((s.quantity ?? 0) <= 0) continue;
     const key = `${s.locationType}:${s.locationId}`;
-    if (!groups.has(key)) groups.set(key, { type: s.locationType, name: s.locationName || s.locationId, items: [] });
+    if (!groups.has(key)) groups.set(key, { type: s.locationType, name: alanMetni(s.locationName) || alanMetni(s.locationId) || LOKASYONSUZ, items: [] });
     groups.get(key)!.items.push(s);
   }
-  const list = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const list = [...groups.entries()].sort(([, a], [, b]) => metinSirala(a.name === LOKASYONSUZ ? '' : a.name, b.name === LOKASYONSUZ ? '' : b.name));
 
   return (
     <div className="apple-card p-5">
@@ -34,10 +37,10 @@ export default function LocationStockReport({ currentLanguage, locationStocks }:
         <p className="text-xs text-gray-400">{tr ? 'Henüz lokasyon-bazlı stok kaydı yok. QR transfer ile stok bir lokasyona atandığında burada görünür.' : 'No location-based stock yet. It appears here once stock is moved to a location via QR transfer.'}</p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {list.map(g => {
+          {list.map(([anahtar, g]) => {
             const total = g.items.reduce((s, i) => s + (i.quantity || 0), 0);
             return (
-              <div key={g.name} className="border border-gray-100 rounded-xl overflow-hidden">
+              <div key={anahtar} className="border border-gray-100 rounded-xl overflow-hidden">
                 <div className="flex items-center justify-between gap-2 px-3 py-2 bg-gray-50">
                   <div className="flex items-center gap-2 min-w-0">
                     {g.type === 'warehouse' ? <WarehouseIcon className="w-3.5 h-3.5 text-brand shrink-0" /> : <Truck className="w-3.5 h-3.5 text-brand shrink-0" />}

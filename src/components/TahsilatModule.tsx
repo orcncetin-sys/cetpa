@@ -18,6 +18,7 @@ import { gunBasi, gunFarki, tarihYaz, bugunAnahtari } from '../utils/zaman';
 import { useMikroTahsilat } from '../hooks/useMikroTahsilat';
 import { useCariAdMap } from '../hooks/useMikroFaturalar';
 import { paraYaz } from '../utils/currency';
+import { alanMetni } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -466,9 +467,11 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
     const completed = kayitlar.filter((k) => k.durum === 'Tahsil Edildi');
     if (!completed.length) return 0;
     const daysArr = completed.map((k) => {
+      // «En son ödeme» seçimi: tarihsiz ödeme seçimden hariç (sıralamada sona düşüp «en son» sayılmasın)
       const kOdemeler = odemeler.filter((o) => o.kaydiId === k.id);
       if (!kOdemeler.length) return 0;
-      const lastOdeme = kOdemeler.sort((a, b) => a.tarih.localeCompare(b.tarih)).at(-1)!;
+      const tarihliOdemeler = kOdemeler.filter((o) => typeof o.tarih === 'string' && o.tarih !== '');
+      const lastOdeme = tarihliOdemeler.sort((a, b) => a.tarih.localeCompare(b.tarih)).at(-1) ?? kOdemeler.at(-1)!; // hiç tarihli yok: bugünkü davranış (tarih yok → fark null); kOdemeler boş değil
       const fark = gunFarki(lastOdeme.tarih, k.faturaTarihi);
       return fark === null ? 0 : Math.max(0, fark);
     });
@@ -505,7 +508,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
   const filtered = kayitlar
     .filter((k) => {
       const q = search.toLowerCase();
-      if (q && !k.musteriAdi.toLowerCase().includes(q) && !k.belgeNo.toLowerCase().includes(q)) return false;
+      if (q && !alanMetni(k.musteriAdi).toLowerCase().includes(q) && !alanMetni(k.belgeNo).toLowerCase().includes(q)) return false;
       if (durumFilter !== 'all' && k.durum !== durumFilter) return false;
       return true;
     })

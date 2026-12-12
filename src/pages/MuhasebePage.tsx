@@ -44,6 +44,7 @@ import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizD
 import { oc } from '../i18n/ortak';
 import { mc } from '../i18n/muhasebe';
 import { EsikNotlari } from '../components/EsikNotlari';
+import { metinSirala } from '../utils/eksikAlan';
 
 const SabitKiymetModule    = React.lazy(() => import('../components/SabitKiymetModule'));
 const MaliyetMerkeziModule = React.lazy(() => import('../components/MaliyetMerkeziModule'));
@@ -923,7 +924,7 @@ export default function MuhasebePage(props: Props) {
                               <div className="overflow-x-auto"><table className="w-full text-xs">
                                 <thead><tr className="border-b border-gray-100 bg-gray-50">{[oc(tr623).banka,oc(tr623).lehtar,'Ref',oc(tr623).tutar,mc(tr623).vade,oc(tr623).durum].map(h=><th key={h} className="px-3 py-2 text-left text-[10px] font-bold text-gray-400 uppercase">{h}</th>)}</tr></thead>
                                 <tbody className="divide-y divide-gray-50">
-                                  {[...p623LCs].sort((a,b)=>a.expiryDate.localeCompare(b.expiryDate)).map(lc=>(
+                                  {[...p623LCs].sort((a,b)=>metinSirala(a.expiryDate,b.expiryDate)).map(lc=>(
                                     <tr key={lc.id} className="hover:bg-gray-50/50">
                                       <td className="px-3 py-2.5 font-medium text-gray-800">{lc.bank}</td>
                                       <td className="px-3 py-2.5 text-gray-600">{lc.beneficiary}</td>

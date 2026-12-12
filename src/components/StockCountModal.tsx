@@ -7,6 +7,7 @@ import type { InventoryItem } from '../types';
 import type { Language } from '../translations';
 import { cn } from '../lib/utils';
 import { oc } from '../i18n/ortak';
+import { alanMetni } from '../utils/eksikAlan';
 
 interface StockCountModalProps {
   isOpen: boolean;
@@ -76,7 +77,7 @@ export default function StockCountModal({
           {/* Items */}
           <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
             {inventory
-              .filter(i => !stockCountSearch || i.name.toLowerCase().includes(stockCountSearch.toLowerCase()) || (i.sku || '').toLowerCase().includes(stockCountSearch.toLowerCase()))
+              .filter(i => !stockCountSearch || alanMetni(i.name).toLowerCase().includes(stockCountSearch.toLowerCase()) || (i.sku || '').toLowerCase().includes(stockCountSearch.toLowerCase()))
               .map(item => {
                 const current = item.stockLevel ?? 0;
                 const draft = stockCountDraft[item.id] ?? current;

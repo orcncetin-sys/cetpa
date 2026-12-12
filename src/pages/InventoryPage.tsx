@@ -19,6 +19,7 @@ import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { LabelItem } from '../components/LabelSheetModal';
 import type { InventoryItem, Order, Warehouse, InventoryMovement, Consignment, StockDiscrepancy } from '../types';
 import { oc } from '../i18n/ortak';
+import { alanMetni, metinSirala } from '../utils/eksikAlan';
 import { satilanMiktarlari, hareketSayim, normalizeHareket, urunHaritasi } from '../lib/stokHareket';
 
 const InventoryView = React.lazy(() => import('../components/InventoryView'));
@@ -636,7 +637,7 @@ export default function InventoryPage(props: Props) {
                   .sort((a,b) => {
                     if (p568SortBy === 'margin') return a.margin - b.margin;
                     if (p568SortBy === 'cost') return b.totalCost - a.totalCost;
-                    return a.name.localeCompare(b.name);
+                    return metinSirala(a.name, b.name);
                   });
 
                 if (itemsWithCost.length === 0) return null;
@@ -801,7 +802,7 @@ export default function InventoryPage(props: Props) {
               {(() => {
                 const tr579 = currentLanguage === 'tr';
                 const filteredBatches = p579Batches.filter(b =>
-                  !p579Search || b.productName.toLowerCase().includes(p579Search.toLowerCase()) || b.batchNo.toLowerCase().includes(p579Search.toLowerCase()) || b.sku.toLowerCase().includes(p579Search.toLowerCase())
+                  !p579Search || alanMetni(b.productName).toLowerCase().includes(p579Search.toLowerCase()) || alanMetni(b.batchNo).toLowerCase().includes(p579Search.toLowerCase()) || alanMetni(b.sku).toLowerCase().includes(p579Search.toLowerCase())
                 );
                 const statusColors579: Record<string,string> = { 'Aktif': 'bg-green-100 text-green-700', 'Karantina': 'bg-red-100 text-red-700', 'Kullanıldı': 'bg-gray-100 text-gray-500' };
                 const today579 = bugunAnahtari();

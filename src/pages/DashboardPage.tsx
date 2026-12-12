@@ -51,6 +51,7 @@ import type { Order, Lead, InventoryItem, Shipment, OrderLineItem } from '../typ
 import { useMikroFaturalar } from '../hooks/useMikroFaturalar';
 import { useMikroSiparisler } from '../hooks/useMikroSiparisler';
 import { oc } from '../i18n/ortak';
+import { metinSirala } from '../utils/eksikAlan';
 import { dc } from '../i18n/dashboard';
 
 // KUR YEDEGI KALDIRILDI (2026-08-26) — burada `const FX_FALLBACK = { USD: 38,
@@ -2587,9 +2588,10 @@ export default function DashboardPage(props: Props) {
                   <div className="space-y-2">
                     {p595Tasks.filter(t=>!t.done).sort((a,b)=>{
                       const pOrder = {Kritik:0,Yüksek:1,Orta:2,Düşük:3};
-                      return (pOrder[a.priority]||3)-(pOrder[b.priority]||3) || a.dueDate.localeCompare(b.dueDate);
+                      const sira = (p: unknown) => pOrder[p as keyof typeof pOrder] ?? 4;
+                      return sira(a.priority)-sira(b.priority) || metinSirala(a.dueDate, b.dueDate);
                     }).map(t=>(
-                      <div key={t.id} className={`flex items-center gap-3 p-3 rounded-xl border border-l-4 ${prioColors595[t.priority]}`}>
+                      <div key={t.id} className={`flex items-center gap-3 p-3 rounded-xl border border-l-4 ${prioColors595[t.priority] ?? ''}`}>
                         <button onClick={async ()=>{try{await updateDoc(doc(db,'workflowTasks',t.id),{done:true});}catch(e){console.error("[firestore]", e);}}} className="w-5 h-5 rounded border-2 border-gray-300 hover:border-emerald-500 flex-shrink-0 transition-colors" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-gray-800 truncate">{t.title}</p>
