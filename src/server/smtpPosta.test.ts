@@ -298,17 +298,21 @@ describe('bağlantı seçenekleri', () => {
     expect(s.debug).toBeUndefined();
   });
 
-  it('bağlantı / karşılama / soket süre sınırları 10–15 sn; DNS de sınırlı', async () => {
+  // Bilinçli güncelleme (13.12.2026, nodemailer 10.6): kitaplığın bağlantı sınırı kurulumun tamamını kapsar; adımların toplamı verilir.
+  it('karşılama / soket süre sınırları 10–15 sn; kurulum sınırı = DNS + bağlantı + karşılama (30 sn); DNS de sınırlı', async () => {
     ortamKur({ ...TAM });
     sahteTasiyici();
     await smtpGonder(ILETI);
     const s = secenekler();
-    for (const ad of ['connectionTimeout', 'greetingTimeout', 'socketTimeout'] as const) {
+    for (const ad of ['greetingTimeout', 'socketTimeout'] as const) {
       expect(s[ad], ad).toBeGreaterThanOrEqual(10_000);
       expect(s[ad], ad).toBeLessThanOrEqual(15_000);
     }
     expect(s.dnsTimeout).toBeGreaterThanOrEqual(1_000);
     expect(s.dnsTimeout).toBeLessThanOrEqual(15_000);
+    expect(s.connectionTimeout).toBe(30_000);
+    // Karşılama payı kurulum sınırının İÇİNDE kalır: kurulum sınırı karşılama sınırından büyük olmalı.
+    expect(Number(s.connectionTimeout)).toBeGreaterThan(Number(s.greetingTimeout));
   });
 
   it('ileti: gönderici SMTP_FROM, alıcı TEK adres (nesne biçimi), konu / metin / HTML aynen; kopya alıcı ve ek yok', async () => {
@@ -653,8 +657,9 @@ interface SahteSunucu {
   kapat: () => Promise<void>;
 }
 
-/** `mailYaniti(satir)`: MAIL FROM satırına verilecek yanıt (varsayılan `250 OK`); `rcptYaniti`: RCPT TO yanıtı. */
-function sahteSmtpSunucusu(o: { starttls?: { key: string; cert: string }; mailYaniti?: (satir: string) => string; rcptYaniti?: string } = {}): Promise<SahteSunucu> {
+/** `mailYaniti(satir)`: MAIL FROM satırına verilecek yanıt (varsayılan `250 OK`); `rcptYaniti`: RCPT TO yanıtı;
+ *  `karsilamaGecikmeMs`: bağlantı kurulduktan sonra karşılama satırından önce beklenen süre. */
+function sahteSmtpSunucusu(o: { starttls?: { key: string; cert: string }; mailYaniti?: (satir: string) => string; rcptYaniti?: string; karsilamaGecikmeMs?: number } = {}): Promise<SahteSunucu> {
   const gordu: string[] = [];
   const soketler = new Set<net.Socket>();
 
@@ -663,7 +668,10 @@ function sahteSmtpSunucusu(o: { starttls?: { key: string; cert: string }; mailYa
     let tampon = '';
     const yaz = (satir: string): void => { sok.write(satir + '\r\n'); };
     sok.on('error', () => {});
-    if (karsila) yaz('220 sahte ESMTP');
+    if (karsila) {
+      if (o.karsilamaGecikmeMs === undefined) yaz('220 sahte ESMTP');
+      else setTimeout(() => { if (!sok.destroyed) yaz('220 sahte ESMTP'); }, o.karsilamaGecikmeMs);
+    }
     sok.on('data', (parca: Buffer) => {
       tampon += parca.toString('utf8');
       for (let i = tampon.indexOf('\r\n'); i >= 0; i = tampon.indexOf('\r\n')) {
@@ -812,7 +820,7 @@ describe('YEREL kip — seçenekler (sahte taşıyıcı)', () => {
     const s = secenekler();
     expect(s).toEqual({
       host: '127.0.0.1', port: 25, secure: false, ignoreTLS: true,
-      connectionTimeout: 3_000, greetingTimeout: 5_000, socketTimeout: 15_000, dnsTimeout: 10_000,
+      connectionTimeout: 8_000, greetingTimeout: 5_000, socketTimeout: 15_000, dnsTimeout: 10_000,   // kurulum = bağlantı 3 + karşılama 5
       disableFileAccess: true, disableUrlAccess: true,
     });
     for (const yok of ['auth', 'tls', 'requireTLS', 'opportunisticTLS', 'logger', 'debug'] as const) expect(s[yok], yok).toBeUndefined();
@@ -1022,6 +1030,28 @@ describe('GERÇEK soket — YEREL kip, gerçek nodemailer', () => {
       uyari.mockRestore();
     }
   });
+
+  // Kitaplığın bağlantı sınırı kurulumun TAMAMINI kapsar (bağlantı + karşılama). Karşılama sınırı 5 sn'dir: bağlantı anında
+  // kurulup karşılaması 3,6 sn süren sunucuya teslim BAŞARILI olmalı; karşılama sınırını aşan sunucu ise reddedilir.
+  it('karşılaması 3,6 sn geciken yerel sunucu: teslim başarılı (karşılama sınırı 5 sn; bağlantı sınırı karşılamayı erken kesmez)', async () => {
+    sunucu = await sahteSmtpSunucusu({ karsilamaGecikmeMs: 3_600 });
+    ortamKur({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(sunucu.kapi) });
+    const baslangic = Date.now();
+    expect(await smtpGonder(ILETI)).toEqual({ ok: true });
+    expect(Date.now() - baslangic).toBeGreaterThanOrEqual(3_500);
+    expect(komutlar(sunucu)).toEqual(['EHLO', 'MAIL', 'RCPT', 'DATA']);
+  }, 20_000);
+
+  it('karşılaması 6 sn geciken yerel sunucu: karşılama sınırında (5 sn) kesilir, sınıf baglanti; sunucu komut görmez', async () => {
+    sunucu = await sahteSmtpSunucusu({ karsilamaGecikmeMs: 6_000 });
+    ortamKur({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(sunucu.kapi) });
+    const baslangic = Date.now();
+    expect(await smtpGonder(ILETI)).toEqual({ ok: false, sinif: 'baglanti' });
+    const sure = Date.now() - baslangic;
+    expect(sure).toBeGreaterThanOrEqual(4_800);
+    expect(sure).toBeLessThan(5_900);
+    expect(komutlar(sunucu)).toEqual([]);
+  }, 20_000);
 
   it('dinleyen yoksa baglanti (tek adayda sonda yok, gönderim doğrudan dener)', async () => {
     const gecici = await sahteSmtpSunucusu();

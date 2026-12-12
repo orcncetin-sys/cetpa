@@ -110,10 +110,22 @@ const BAGLANTI_SINIRI_MS = 10_000;
 const KARSILAMA_SINIRI_MS = 10_000;
 const SOKET_SINIRI_MS = 15_000;
 const DNS_SINIRI_MS = 10_000;
+// nodemailer 10.1'den beri `connectionTimeout` yalnız bağlantıyı değil KURULUMUN TAMAMINI sınırlar: DNS sorgusu, denenen her
+// adres, karşılama ve STARTTLS yükseltmesi tek son tarihe sayılır; `greetingTimeout` karşılamayı (ve yükseltmeyi) ayrıca
+// sınırlar ama kalan süreyle kesilir. Bağlantı sınırı tek başına verilseydi karşılama payı kalmazdı (ölçüm 13.12.2026: yerel
+// kipte karşılaması 3,6 sn süren sunucu 3 sn'de kesildi). Bu yüzden kitaplığa adımların TOPLAMI verilir.
+// SONUÇ: kurulum sınırı TOPLAMDIR, adım başına değildir. Bağlantı adımının artık ayrı payı YOK: SYN'i yanıtlamayan sunucuda
+// bağlantı kurulum süresinin tamamını (30 sn; yerelde 8 sn) kullanabilir (eskiden 10 sn ve 3 sn'de kesilirdi); bağlantı uzarsa
+// karşılamaya ve yükseltmeye kalan süre o kadar kısalır. Karşılama, DNS ve soket sınırları adım başına kalır. Yukarıdaki
+// toplam üst sınır hesabı (kurulum 30 sn + sekiz gidiş-dönüş) değişmez.
+const KURULUM_SINIRI_MS = DNS_SINIRI_MS + BAGLANTI_SINIRI_MS + KARSILAMA_SINIRI_MS;
 // Yerel kip: geri döngüde bağlantı ya anında kurulur ya anında RST alır (ölçüm 0–1 ms); 3 sn yalnız SYN'i yanıtlanmayan
-// adaya harcanır. En kötü durum 3 aday × (3 + 5) + 5 gidiş-dönüş × 15 = 99 sn < 120 sn iş sınırı.
+// adaya harcanır (ham sonda; kitaplık değil). En kötü durum: sonda 3 aday × (3 + 5) = 24 sn + gönderimin kendi kurulumu 8 sn +
+// 5 gidiş-dönüş × 15 = 75 sn, toplam 107 sn < 120 sn iş sınırı.
 const YEREL_BAGLANTI_SINIRI_MS = 3_000;
 const YEREL_KARSILAMA_SINIRI_MS = 5_000;
+/** Yerel kipte kitaplığa verilen kurulum sınırı (bağlantı + karşılama; ad çözümü yok, aday hep IP literali). */
+const YEREL_KURULUM_SINIRI_MS = YEREL_BAGLANTI_SINIRI_MS + YEREL_KARSILAMA_SINIRI_MS;
 /** Ham sondada komut başına yanıt bekleme. */
 const SONDA_YANIT_SINIRI_MS = 5_000;
 
@@ -258,7 +270,7 @@ function kimlikliSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
     auth: { user: a.user, pass: a.pass },
     // `SMTP_HOST` sertifikadaki adla aynı olmalı (ad doğrulaması da açık kalır).
     tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
-    connectionTimeout: BAGLANTI_SINIRI_MS,
+    connectionTimeout: KURULUM_SINIRI_MS,
     greetingTimeout: KARSILAMA_SINIRI_MS,
     socketTimeout: SOKET_SINIRI_MS,
     dnsTimeout: DNS_SINIRI_MS,
@@ -280,7 +292,7 @@ function yerelSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
     port: a.port,
     secure: false,
     ignoreTLS: true,
-    connectionTimeout: YEREL_BAGLANTI_SINIRI_MS,
+    connectionTimeout: YEREL_KURULUM_SINIRI_MS,
     greetingTimeout: YEREL_KARSILAMA_SINIRI_MS,
     socketTimeout: SOKET_SINIRI_MS,
     dnsTimeout: DNS_SINIRI_MS,
