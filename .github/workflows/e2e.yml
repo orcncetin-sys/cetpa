@@ -1,0 +1,77 @@
+name: E2E (gerçek tarayıcı)
+
+# Ayrı iş akışı: `ci.yml` ve dağıtım zinciri (`scripts/verify-deploy.sh`) etkilenmez; bu iş dağıtımı ENGELLEMEZ.
+# Engelleyici yapma kararı en az 10 ardışık yeşil koşudan sonra ayrıca verilir.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Kendi eşzamanlılık grubu; koşan işi yarıda kesmez, yeni koşu sırada bekler.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Uçtan uca testler
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Projeye özel, mutlak tarayıcı önbelleği (kurulum ve koşum aynı değeri görür; ortak ms-playwright'a dokunulmaz).
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/cetpa-playwright
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Süre başlangıcı
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Süre (kurulum)
+        run: echo "T1=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: npm run build
+
+      - name: Süre (derleme)
+        run: echo "T2=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Tarayıcı önbelleği
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/cetpa-playwright
+          key: cetpa-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # Önbellek isabetinde indirme atlanır; sistem kitaplıkları (`--with-deps`) her koşuda denetlenir.
+      - name: Tarayıcı kurulumu
+        run: npm run test:e2e:kur -- --with-deps
+
+      - name: Süre (tarayıcı)
+        run: echo "T3=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Uçtan uca koşu
+        run: npm run test:e2e
+
+      - name: Süreleri özete yaz
+        if: always()
+        run: |
+          T4=$(date +%s)
+          {
+            echo "### Süreler (sn)"
+            echo "| Adım | Süre |"
+            echo "| --- | --- |"
+            [ -n "$T1" ] && echo "| Kurulum | $((T1 - T0)) |"
+            [ -n "$T2" ] && echo "| Derleme | $((T2 - T1)) |"
+            [ -n "$T3" ] && echo "| Tarayıcı kurulumu | $((T3 - T2)) |"
+            [ -n "$T3" ] && echo "| Uçtan uca koşu | $((T4 - T3)) |"
+            echo "| Toplam | $((T4 - T0)) |"
+          } >> "$GITHUB_STEP_SUMMARY"
