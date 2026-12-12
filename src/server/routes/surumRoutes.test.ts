@@ -32,7 +32,7 @@ beforeAll(async () => {
 async function kur(tavan: number): Promise<{ srv: http.Server; kapi: number }> {
   const app = express();
   surumRoutes(app, { surumLimiter: rateLimit({ windowMs: 60_000, max: tavan, standardHeaders: true, legacyHeaders: false }), surumDosyasi: dosya });
-  const s = app.listen(0);
+  const s = app.listen(0, '127.0.0.1');   // adres açık: adressiz dinleme `::` üzerinde port alır; aynı numarayı IPv4'te başka süreç tutuyorsa istek ona gider (12.12.2026, iki kez «not found» yanıtı)
   await new Promise<void>(r => s.once('listening', () => r()));
   return { srv: s, kapi: (s.address() as AddressInfo).port };
 }

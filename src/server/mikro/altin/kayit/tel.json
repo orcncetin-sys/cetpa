@@ -1,0 +1,381 @@
+{
+  "bulut-http-hata": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/StokListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"Size\":\"5\"}",
+      "signal": false
+    }
+  ],
+  "bulut-mikroKolonlar": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CARI_HESAP_HAREKETLERI' ORDER BY ORDINAL_POSITION\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'STOKLAR' ORDER BY ORDINAL_POSITION\"}",
+      "signal": false
+    }
+  ],
+  "bulut-mikroPost-secenek": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/CariListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"Size\":\"5\"}",
+      "signal": true
+    },
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/CariListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"Size\":\"5\"}",
+      "signal": true
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/CariListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"Size\":\"5\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/CariListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"Size\":\"5\"}",
+      "signal": false
+    }
+  ],
+  "bulut-mikroPost-zarf": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/StokListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"StokKod\":\"\",\"TarihTipi\":2,\"Size\":\"5\",\"Index\":0}",
+      "signal": false
+    },
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/StokListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"StokKod\":\"\",\"TarihTipi\":2,\"Size\":\"5\",\"Index\":0}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/StokListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"StokKod\":\"\",\"TarihTipi\":2,\"Size\":\"5\",\"Index\":0}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/GelenFaturalarV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0,\"IlkTarih\":\"2026-01-01\",\"SonTarih\":\"2026-07-15\",\"Size\":100,\"Index\":0}}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/X",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"FirmaKodu\":\"EZ\",\"Ek\":\"e\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/X",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"EZ\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0,\"Ek\":\"e\"}}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/HealthCheck",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0}}",
+      "signal": false
+    }
+  ],
+  "bulut-mikroSql": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 1 AS a\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 'ş' AS ad\"}",
+      "signal": true
+    }
+  ],
+  "bulut-mikroVergiOranlari": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/VergiListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0}}",
+      "signal": false
+    }
+  ],
+  "bulut-okuyan-stub": [
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 1\"}",
+      "signal": false
+    },
+    {
+      "url": "https://onlinekullanici.mikro.com.tr/auth/realms/Mikro/protocol/openid-connect/token",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "govde": "client_id=mikro-rjf&username=srv%40example.test&password=sinama-idm&grant_type=password",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 1\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer sahte-belirtec",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 2\"}",
+      "signal": false
+    }
+  ],
+  "lokal-genel": [
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/SqlVeriOkuV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0},\"SQLSorgu\":\"SELECT 1\"}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/VergiListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0}}",
+      "signal": false
+    },
+    {
+      "url": "https://mikro.ornek.test:8094/Api/APIMethods/EIrsaliyeListesiV2",
+      "metot": "POST",
+      "basliklar": {
+        "Content-Type": "application/json",
+        "User-Agent": "Cetpa-ERP/1.0 (+https://app.cetpa.com.tr)",
+        "Accept": "application/json"
+      },
+      "govde": "{\"Mikro\":{\"Alias\":\"takma\",\"FirmaKodu\":\"01\",\"CalismaYili\":\"2026\",\"ApiKey\":\"sinama-anahtar\",\"KullaniciKodu\":\"SRV\",\"Sifre\":\"bb7085b56242d3a7a765644fd3434a8c\",\"FirmaNo\":1,\"SubeNo\":0,\"IlkTarih\":\"2026-01-01\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}}",
+      "signal": false
+    }
+  ]
+}

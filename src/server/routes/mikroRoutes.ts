@@ -43,6 +43,12 @@ import {
   mikroSatirlar, mikroSql, mikroStokMiktari, listeZamanAsimiMs,
   mikroVergiOranlari, sqlTarih, kolonBul, sqlTanimlayici,
 } from '../mikroClient.js';
+// Mikro'dan OKUYAN yöntemlerin tipli istemcisi (YY-2.2a K4): okuyan yöntem adıyla ham `mikroPost` çağrısı yazılmaz (çit: yazimSecenegi.degismez.test.ts).
+import {
+  healthCheck, stokListesi, cariListesi, sqlVeriOku, genelAmacliMaliyetListesi, gelenFaturalar, eIrsaliyeListesi,
+  eBelgeDurumSorgulama, eBelgeXml, eMukellefSorgulama, gelenFaturaPdf, faturaPdf,
+  type GelenFaturalarGovdesi, type EIrsaliyeListesiGovdesi,
+} from '../mikro/okuyanIstemci.js';
 // Yazan her `mikroPost` çağrısının 4. argümanı + stub iletisi (şartname yeniden-deneme v3 K0a; çit: yazimSecenegi.degismez.test.ts).
 import { MIKRO_YAZIM_SECENEGI, MIKRO_STUB_METNI, mikroStubMu, yazimHataMetni } from '../mikro/yazimSecenegi.js';
 // Gönderim defterinin ölçüm parçası (Dilim 0; evrak işleyicisi). Modül düzeyindeki kip önbelleği ve uçuş kümesi server.ts ile
@@ -294,10 +300,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       // Bağlantı testi için HealthCheck kullanılır — StokListesiV2 ile 5 kayıt
       // çekmek gereksiz iş ve stok tablosu boşsa yanıltıcı (2026-07-30).
       // HealthCheck yoksa/eski sürümse StokListesiV2'ye düşülür.
-      let { ok, data } = await mikroPost('HealthCheck', {});
+      let { ok, data } = await healthCheck();
       const r0h = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0h || r0h.IsError) {
-        ({ ok, data } = await mikroPost('StokListesiV2', {
+        ({ ok, data } = await stokListesi({
           StokKod: '', TarihTipi: 2,
           IlkTarih: '2000-01-01', SonTarih: mikroBugun(),
           Sort: 'sto_kod', Size: '5', Index: 0,
@@ -407,7 +413,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const t0 = Date.now();
 
     try {
-      const { ok, data, status } = await mikroPost('StokListesiV2', {
+      const { ok, data, status } = await stokListesi({
         StokKod:   stokKod,
         TarihTipi: 2,
         IlkTarih:  ilkTarih,
@@ -554,7 +560,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       const cariler: Record<string, unknown>[] = [];
       let tavanaCarpti = false;
       for (let index = 0; index < MAKS_SAYFA; index++) {
-        const { ok, data, status } = await mikroPost('CariListesiV2', {
+        const { ok, data, status } = await cariListesi({
           FieldName: 'cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi',
           WhereStr:  whereStr,
           Sort:      'cari_kod',
@@ -684,13 +690,13 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     try {
       // Süre kapısı çağrıya özel 20 sn (seri-ozet'in `mikroOku`'su paylaşılan bir kapı değil — § 7); Mikro bağlamı gövdenin
       // KÖKÜNDE (liste metodu kalıbı, `inMikro = false`).
-      const { ok, data } = await mikroPost('CariListesiV2', {
+      const { ok, data } = await cariListesi({
         FieldName: CARI_ARAMA_KOLONLARI.join(','),
         WhereStr:  cariAramaKosulu(govde.data.metin),
         Sort:      'cari_unvan1',
         Size:      String(CARI_ARAMA_SINIRI + 1),
         Index:     0,
-      }, false, { zamanAsimiMs: 20000 });
+      }, { zamanAsimiMs: 20000 });
       // Başarı ölçütü tam import kalıbı (`import/cari` getir): HTTP hatası / düz metin → ret; zarf yok ya da `IsError` → ret.
       if (!ok || typeof data === 'string') return res.status(502).json({ success: false, error: mikroHata(data) });
       const r0 = ((data as Record<string, unknown> | null)?.result as Record<string, unknown>[] | undefined)?.[0];
@@ -928,12 +934,12 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       // `MikroVeriVermiyorHatasi` → iş error ile biter, kilit açılır).
       // Index = offset / size (Mikro Index sayfa numarasıdır).
       const fetchRange = async (offset: number, size: number): Promise<Record<string, unknown>[] | null> => {
-        const { ok, data } = await mikroPost('StokListesiV2', {
+        const { ok, data } = await stokListesi({
           StokKod: '', TarihTipi: 2,
           IlkTarih: '2000-01-01',
           SonTarih: `${new Date().getFullYear() + 1}-12-31`,
           Sort: 'sto_kod', Size: String(size), Index: offset / size,
-        }, false, { zamanAsimiMs: listeZamanAsimiMs() });
+        }, { zamanAsimiMs: listeZamanAsimiMs() });
         if (!ok || typeof data === 'string') return null; // "Api Server Error" vb.
         const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
         if (!r0 || r0.IsError) return null;
@@ -1185,11 +1191,11 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       // adaptifSayfalama.ts; eskiden 63.100 çağrı + "50000 bozuk atlandı" success:true). Gövde (FieldName/WhereStr/Sort) BİREBİR;
       // Index = offset / size (500'lük ilk seviyede eski `index`e eşit).
       const getir = async (offset: number, size: number): Promise<Record<string, unknown>[] | null> => {
-        const { ok, data } = await mikroPost('CariListesiV2', {
+        const { ok, data } = await cariListesi({
           FieldName: 'cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod',
           WhereStr: "cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'",
           Sort: 'cari_kod', Size: String(size), Index: offset / size,
-        }, false, { zamanAsimiMs: listeZamanAsimiMs() });
+        }, { zamanAsimiMs: listeZamanAsimiMs() });
         if (!ok || typeof data === 'string') return null;   // "Api Server Error" vb. → daralt
         const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
         if (!r0 || r0.IsError) return null;
@@ -1566,10 +1572,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
             supurgeHata = `${anaTablo}.${iptalKol} şemada yok — iptal süpürgesi atlandı`;
           } else {
             // Aynı pencere (tarihKosulu) — sayfa sorgusuyla İKİ AYRI koşul üreticisi olmasın (hakem 7).
-            const { ok: sOk, data: sData } = await mikroPost('SqlVeriOkuV2', {
+            const { ok: sOk, data: sData } = await sqlVeriOku({
               SQLSorgu: `SELECT ${guidKolon} FROM ${anaTablo} WHERE ISNULL(${iptalKol}, 0) <> 0 `
                 + `AND ${tarihKosulu(tarihKol, ilkTarih, sonTarih)}`,
-            }, false, { zamanAsimiMs: listeZamanAsimiMs() });
+            }, { zamanAsimiMs: listeZamanAsimiMs() });
             const sr0 = ((sData as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
             if (!sOk || !sr0 || sr0.IsError) {
               supurgeHata = String(sr0?.ErrorMessage || 'Mikro iptal sorgusu başarısız');
@@ -2602,7 +2608,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
               if (kalan() < CAGRI_MS) { atlanan.push({ eBelgeTipi, neden: 'süre bütçesi doldu' }); continue; }
               const c0 = Date.now();
               try {
-                const sonuc = await mikroPost('EBelgeDurumSorgulamaV2', { EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, true, { zamanAsimiMs: Math.min(CAGRI_MS, kalan()) });
+                const sonuc = await eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, { zamanAsimiMs: Math.min(CAGRI_MS, kalan()) });
                 denemeler.push({ ...durumDenemesiOzeti(eBelgeTipi, sonuc), sureMs: Date.now() - c0 });
               } catch (e) {
                 denemeler.push({ eBelgeTipi, httpOk: false, httpDurum: 0, zarfTuru: 'bos', isError: null,
@@ -2984,7 +2990,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const faturalar = (await C.loadCompanyDocs('mikroFaturalar', companyId)) as unknown as TaramaFaturasi[];
     const s = await gibDurumTara({
       faturalar, simdi: () => Date.now(), butceMs,
-      sorgula: (ettn, eBelgeTipi, ms) => mikroPost('EBelgeDurumSorgulamaV2', { EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, true, { zamanAsimiMs: ms }),
+      sorgula: (ettn, eBelgeTipi, ms) => eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, { zamanAsimiMs: ms }),
       yaz: async (id, alanlar) => { await C.getAdminDb().collection('mikroFaturalar').doc(id).update(alanlar); },
     });
     let not = taramaNotu(s);
@@ -3186,7 +3192,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
             if (kalan() < 15000) break;
             const c0 = Date.now();
             try {
-              const sonuc = await mikroPost('EBelgeDurumSorgulamaV2', { EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, true, { zamanAsimiMs: Math.min(15000, kalan()) });
+              const sonuc = await eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: ettn } }, { zamanAsimiMs: Math.min(15000, kalan()) });
               denemeler.push({ ...durumDenemesiOzeti(eBelgeTipi, sonuc), sureMs: Date.now() - c0 });
             } catch (e) {
               denemeler.push({ eBelgeTipi, httpOk: false, httpDurum: 0, zarfTuru: 'bos', isError: null,
@@ -4242,7 +4248,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         .map(v => ((v.sku as string) || '').trim())
         .find(sku => sku !== '');
       if (!probeSku) return false;
-      const { ok, data } = await mikroPost('GenelAmacliMaliyetListesiV2', {
+      const { ok, data } = await genelAmacliMaliyetListesi({
         StokKod: probeSku, IlkTarih: '2000-01-01',
         SonTarih: new Date().toISOString().slice(0, 10), Depolar: '1',
       });
@@ -4366,7 +4372,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
                           devirli: false, bilinmeyen: [] as string[], okunamadi: true, firlatti: false };
             try {
               // 1) Toplam (tüm depolar) — stockLevel + maliyet. AUTHORITATIVE, değişmez.
-              const { ok, data } = await mikroPost('GenelAmacliMaliyetListesiV2', {
+              const { ok, data } = await genelAmacliMaliyetListesi({
                 StokKod: it.sku, IlkTarih: '2000-01-01', SonTarih: sonTarih, Depolar: depoNos.join(','),
               });
               const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
@@ -4832,7 +4838,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         "SELECT TOP 2000 cha_Guid, cha_evrakno_seri, cha_evrakno_sira, cha_tarihi, cha_tip, cha_cinsi, " +
         "cha_kod, cha_aciklama, cha_meblag, cha_aratoplam, cha_ebelge_turu, cha_belge_no, cha_kasa_hizkod, cha_kasa_hizmet " +
         "FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 AND ISNULL(cha_iptal, 0) = 0 ORDER BY cha_tarihi DESC";
-      const { ok, data, status } = await mikroPost('SqlVeriOkuV2', { SQLSorgu: sql });
+      const { ok, data, status } = await sqlVeriOku({ SQLSorgu: sql });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) {
         return res.status(502).json({ success: false, error: (r0?.ErrorMessage as string) || `HTTP ${status}` });
@@ -5775,9 +5781,9 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
   const EBELGE_SAYFA = 100;
   const EBELGE_SAYFA_TAVANI = 50;
   async function eBelgeListeCek(p: {
-    yontem: 'GelenFaturalarV2' | 'EIrsaliyeListesiV2'; govde: Record<string, unknown>; tur: 'e-fatura' | 'e-irsaliye'; yon: 'gelen' | 'giden';
+    tur: 'e-fatura' | 'e-irsaliye'; yon: 'gelen' | 'giden';
     companyId: string; blok: EBelgeDurumBlogu; hataOneki: string; etiket: string; sonZaman?: number;
-  }): Promise<EBelgeCekimSonucu> {
+  } & ({ yontem: 'GelenFaturalarV2'; govde: GelenFaturalarGovdesi } | { yontem: 'EIrsaliyeListesiV2'; govde: EIrsaliyeListesiGovdesi })): Promise<EBelgeCekimSonucu> {
     const bitir = async (s: EBelgeCekimSonucu): Promise<EBelgeCekimSonucu> => {
       await eBelgeDurumYaz(p.companyId, p.blok, s.tur === 'tamam', s.tur === 'tamam' ? `${s.yazilan} kayıt${s.not ? ` — ${s.not}` : ''}` : s.mesaj);
       return s;
@@ -5790,7 +5796,8 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
         // ZARF İÇİ (EG12, 08.12.2026): Mikro API belgesinde bu iki liste yönteminin parametreleri (IlkTarih, SonTarih, Size, Index …)
         // `Mikro` nesnesinin İÇİNDEDİR. 30.07.2026'dan beri zarfın DIŞINDA gönderiliyordu: Mikro tarih aralığını görmüyor, her
         // çağrıya «İstenilen aralıktaki kayıtlar getirilirken hata oluştu» diyordu (e-Belge Merkezi «Gelen» hiç çalışmadı).
-        const { ok, data } = await mikroPost(p.yontem, { ...p.govde, Size: EBELGE_SAYFA, Index: index }, true);
+        const sayfa = { Size: EBELGE_SAYFA, Index: index };
+        const { ok, data } = p.yontem === 'GelenFaturalarV2' ? await gelenFaturalar(p.govde, sayfa) : await eIrsaliyeListesi(p.govde, sayfa);
         const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
         // Hiçbir şey yazma — yarım liste "tam liste" gibi görünmesin.
         if (!ok || !r0 || r0.IsError) return await bitir({ tur: 'mikroHata', mesaj: `${p.hataOneki}: ${mikroHata(data)}` });
@@ -5918,13 +5925,13 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     const uuid = String(req.body?.uuid ?? '').trim();
     if (!/^[0-9a-fA-F-]{36}$/.test(uuid)) return res.status(400).json({ success: false, error: 'Geçerli bir UUID gerekli.' });
     try {
-      const { ok, data } = await mikroPost('EBelgeDurumSorgulamaV2', {
+      const { ok, data } = await eBelgeDurumSorgulama({
         EBelge: {
           EFaturaTipi: req.body?.yon === 'gelen' ? 1 : 0,   // 0 gönderilen, 1 gelen
           EBelgeTipi:  req.body?.tur === 'e-arsiv' ? 1 : 0, // 0 e-fatura, 1 e-arşiv
           UUID: uuid,
         },
-      }, true);
+      });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
       const d = (r0.Data ?? {}) as Record<string, unknown>;
@@ -5965,7 +5972,7 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
       return res.status(400).json({ success: false, error: 'VKN 10, TCKN 11 haneli olmalı.' });
     }
     try {
-      const { ok, data } = await mikroPost('EMukellefSorgulamaV2', { EMukellef: { VKN_TCKN: vkn } }, true);
+      const { ok, data } = await eMukellefSorgulama({ EMukellef: { VKN_TCKN: vkn } });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
       res.json({ success: true, vkn, data: r0.Data ?? {} });
@@ -6014,8 +6021,8 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     }
     try {
       const { ok, data } = gecerli(uuid)
-        ? await mikroPost('GelenFaturaPdfV2', { UUID: uuid }, true)
-        : await mikroPost('FaturaPdfV2', { Fatura_Guid: guid }, true);
+        ? await gelenFaturaPdf({ UUID: uuid })
+        : await faturaPdf({ Fatura_Guid: guid });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
       if (!ebelgeGovdesi(r0.Data, 500)) return res.status(502).json({ success: false, error: EBELGE_BOS_HATA });
@@ -6042,13 +6049,13 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     if (!/^[0-9a-fA-F-]{36}$/.test(uuid)) return res.status(400).json({ success: false, error: 'Geçerli bir UUID gerekli.' });
     const belgeTipi = req.body?.tur === 'e-arsiv' ? 1 : req.body?.tur === 'e-irsaliye' ? 2 : 0;
     try {
-      const { ok, data } = await mikroPost('EBelgeXMLV2', {
+      const { ok, data } = await eBelgeXml({
         EBelge: {
           EFaturaTipi: req.body?.yon === 'gelen' ? 1 : 0,
           EBelgeTipi:  belgeTipi,
           UUID: uuid,
         },
-      }, true);
+      });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
       if (!ebelgeGovdesi(r0.Data, 200)) return res.status(502).json({ success: false, error: EBELGE_BOS_HATA });
@@ -6682,7 +6689,7 @@ type BakiyeCekSonucu =
  *  sistem aktörlü gece koşusunda verilir: syncLog satırı hedef kiracıya düşer, ayrı `'Mikro Bakiye Çekme'` denetimi YAZILMAZ. */
 async function bakiyeCekCalistir(companyId: string, actor: Aktor, secenek: { denetimKiracisi?: string } = {}): Promise<BakiyeCekSonucu> {
     const t0 = Date.now();
-    const { ok, data } = await mikroPost('SqlVeriOkuV2', {
+    const { ok, data } = await sqlVeriOku({
       SQLSorgu:
         'SELECT cha_kod, ' +
         'SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye ' +

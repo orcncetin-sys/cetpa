@@ -1,0 +1,44 @@
+{
+  "saatlik-iki-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"500\",\"Index\":1}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "saatlik-stok-hata": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  }
+}

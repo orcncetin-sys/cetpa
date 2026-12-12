@@ -1,0 +1,647 @@
+{
+  "aylik-tam-senkron": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_Guid FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) <> 0 AND cha_tarihi >= '2000-01-01'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_Guid FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) <> 0 AND cha_tarihi >= '2000-01-01'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT sth_Guid FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) <> 0 AND sth_tarih >= '2000-01-01'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2000-01-01' ORDER BY sip_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.*, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN b.bm ELSE COALESCE(b.bm, sat.matrahNet) END AS matrah, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 OR sat.kdv IS NULL THEN cha.cha_meblag - CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN b.bm ELSE COALESCE(b.bm, sat.matrahNet) END ELSE sat.kdv END AS kdvTutari, sat.vergiPntr, sat.oranSayisi, sat.satirSayisi, CASE WHEN b.bm IS NOT NULL THEN 'baslik' WHEN sat.matrahNet IS NOT NULL AND COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) = 1 THEN 'satir' END AS matrahKaynagi, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN 1 ELSE 0 END AS ortakAnahtar FROM CARI_HESAP_HAREKETLERI cha LEFT JOIN (SELECT sth_evrakno_seri, sth_evrakno_sira, sth_evraktip, SUM(sth_vergi) AS kdv, CAST(NULL AS FLOAT) AS matrahNet, COUNT(*) AS satirSayisi, MIN(sth_vergi_pntr) AS vergiPntr, COUNT(DISTINCT ISNULL(CAST(sth_vergi_pntr AS INT), -1)) AS oranSayisi FROM STOK_HAREKETLERI WHERE sth_evraktip IN (3, 4) AND ISNULL(sth_iptal, 0) = 0 GROUP BY sth_evrakno_seri, sth_evrakno_sira, sth_evraktip) sat ON sat.sth_evrakno_seri = cha.cha_evrakno_seri AND sat.sth_evrakno_sira = cha.cha_evrakno_sira AND sat.sth_evraktip = CASE WHEN cha.cha_tip = 0 THEN 4 ELSE 3 END CROSS APPLY (SELECT CAST(NULL AS FLOAT) AS bm) b WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) <> 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha_Guid, cha_tarihi FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND cha_tarihi >= '2000-01-01' ORDER BY cha_tarihi DESC, cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 AND sth_tarih >= '2000-01-01' ORDER BY sth_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BANKALAR ORDER BY ban_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM KASALAR ORDER BY kas_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM ODEME_PLANLARI ORDER BY odp_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEPOLAR ORDER BY dep_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BARKOD_TANIMLARI ORDER BY bar_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_SATIS_FIYAT_LISTELERI ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEMIRBASLAR ORDER BY dem_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SORUMLULUK_MERKEZLERI ORDER BY som_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroKolonlar": [
+      "SIPARISLER",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "BANKALAR",
+      "KASALAR",
+      "ODEME_PLANLARI",
+      "DEPOLAR",
+      "BARKOD_TANIMLARI",
+      "STOK_SATIS_FIYAT_LISTELERI",
+      "DEMIRBASLAR",
+      "SORUMLULUK_MERKEZLERI"
+    ]
+  },
+  "cari-kod-tani": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":1}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT cari_kod FROM CARI_HESAPLAR",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": []
+  },
+  "gece-ebelge-iki-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_kod, SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_kod\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":1}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":1,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-2\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2026-04-16' ORDER BY sip_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) <> 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND cha_tarihi >= '2000-01-01' ORDER BY cha_tarihi DESC, cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 AND sth_tarih >= '2026-04-16' ORDER BY sth_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BANKALAR ORDER BY ban_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM KASALAR ORDER BY kas_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM ODEME_PLANLARI ORDER BY odp_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEPOLAR ORDER BY dep_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BARKOD_TANIMLARI ORDER BY bar_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_SATIS_FIYAT_LISTELERI ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEMIRBASLAR ORDER BY dem_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SORUMLULUK_MERKEZLERI ORDER BY som_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": [
+      "SIPARISLER",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "BANKALAR",
+      "KASALAR",
+      "ODEME_PLANLARI",
+      "DEPOLAR",
+      "BARKOD_TANIMLARI",
+      "STOK_SATIS_FIYAT_LISTELERI",
+      "DEMIRBASLAR",
+      "SORUMLULUK_MERKEZLERI"
+    ]
+  },
+  "gece-sema-biliniyor-supurge": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_Guid FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) <> 0 AND cha_tarihi >= '2000-01-01'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_Guid FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) <> 0 AND cha_tarihi >= '2000-01-01'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT sth_Guid FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) <> 0 AND sth_tarih >= '2026-04-16'\"}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_kod, SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_kod\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000389\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":1,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-2\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2026-04-16' ORDER BY sip_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.*, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN b.bm ELSE COALESCE(b.bm, sat.matrahNet) END AS matrah, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 OR sat.kdv IS NULL THEN cha.cha_meblag - CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN b.bm ELSE COALESCE(b.bm, sat.matrahNet) END ELSE sat.kdv END AS kdvTutari, sat.vergiPntr, sat.oranSayisi, sat.satirSayisi, CASE WHEN b.bm IS NOT NULL THEN 'baslik' WHEN sat.matrahNet IS NOT NULL AND COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) = 1 THEN 'satir' END AS matrahKaynagi, CASE WHEN COUNT(*) OVER (PARTITION BY cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira) > 1 THEN 1 ELSE 0 END AS ortakAnahtar FROM CARI_HESAP_HAREKETLERI cha LEFT JOIN (SELECT sth_evrakno_seri, sth_evrakno_sira, sth_evraktip, SUM(sth_vergi) AS kdv, CAST(NULL AS FLOAT) AS matrahNet, COUNT(*) AS satirSayisi, MIN(sth_vergi_pntr) AS vergiPntr, COUNT(DISTINCT ISNULL(CAST(sth_vergi_pntr AS INT), -1)) AS oranSayisi FROM STOK_HAREKETLERI WHERE sth_evraktip IN (3, 4) AND ISNULL(sth_iptal, 0) = 0 GROUP BY sth_evrakno_seri, sth_evrakno_sira, sth_evraktip) sat ON sat.sth_evrakno_seri = cha.cha_evrakno_seri AND sat.sth_evrakno_sira = cha.cha_evrakno_sira AND sat.sth_evraktip = CASE WHEN cha.cha_tip = 0 THEN 4 ELSE 3 END CROSS APPLY (SELECT CAST(NULL AS FLOAT) AS bm) b WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) <> 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha_Guid, cha_tarihi FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND cha_tarihi >= '2000-01-01' ORDER BY cha_tarihi DESC, cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 AND sth_tarih >= '2026-04-16' ORDER BY sth_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BANKALAR ORDER BY ban_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM KASALAR ORDER BY kas_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM ODEME_PLANLARI ORDER BY odp_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEPOLAR ORDER BY dep_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BARKOD_TANIMLARI ORDER BY bar_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_SATIS_FIYAT_LISTELERI ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEMIRBASLAR ORDER BY dem_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SORUMLULUK_MERKEZLERI ORDER BY som_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": [
+      "SIPARISLER",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "BANKALAR",
+      "KASALAR",
+      "ODEME_PLANLARI",
+      "DEPOLAR",
+      "BARKOD_TANIMLARI",
+      "STOK_SATIS_FIYAT_LISTELERI",
+      "DEMIRBASLAR",
+      "SORUMLULUK_MERKEZLERI"
+    ]
+  },
+  "gece-sema-yok": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_kod, SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_kod\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000389\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":1,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-2\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2026-04-16' ORDER BY sip_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) <> 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND cha_tarihi >= '2000-01-01' ORDER BY cha_tarihi DESC, cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 AND sth_tarih >= '2026-04-16' ORDER BY sth_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BANKALAR ORDER BY ban_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM KASALAR ORDER BY kas_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM ODEME_PLANLARI ORDER BY odp_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEPOLAR ORDER BY dep_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BARKOD_TANIMLARI ORDER BY bar_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_SATIS_FIYAT_LISTELERI ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEMIRBASLAR ORDER BY dem_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SORUMLULUK_MERKEZLERI ORDER BY som_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": [
+      "SIPARISLER",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "BANKALAR",
+      "KASALAR",
+      "ODEME_PLANLARI",
+      "DEPOLAR",
+      "BARKOD_TANIMLARI",
+      "STOK_SATIS_FIYAT_LISTELERI",
+      "DEMIRBASLAR",
+      "SORUMLULUK_MERKEZLERI"
+    ]
+  },
+  "gece-sql-sayfalama": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_kod, SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_kod\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-04-16\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":1,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-2\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2026-04-16' ORDER BY sip_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SIPARISLER WHERE sip_tarih >= '2026-04-16' ORDER BY sip_Guid OFFSET 500 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.* FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND ISNULL(cha.cha_iptal, 0) <> 0 AND cha.cha_tarihi >= '2000-01-01' ORDER BY cha.cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND cha_tarihi >= '2000-01-01' ORDER BY cha_tarihi DESC, cha_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 AND sth_tarih >= '2026-04-16' ORDER BY sth_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BANKALAR ORDER BY ban_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM KASALAR ORDER BY kas_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM ODEME_PLANLARI ORDER BY odp_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEPOLAR ORDER BY dep_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM BARKOD_TANIMLARI ORDER BY bar_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM STOK_SATIS_FIYAT_LISTELERI ORDER BY sfiyat_stokkod, sfiyat_listesirano, sfiyat_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM DEMIRBASLAR ORDER BY dem_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT * FROM SORUMLULUK_MERKEZLERI ORDER BY som_Guid OFFSET 0 ROWS FETCH NEXT 500 ROWS ONLY",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": [
+      "SIPARISLER",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "BANKALAR",
+      "KASALAR",
+      "ODEME_PLANLARI",
+      "DEPOLAR",
+      "BARKOD_TANIMLARI",
+      "STOK_SATIS_FIYAT_LISTELERI",
+      "DEMIRBASLAR",
+      "SORUMLULUK_MERKEZLERI"
+    ]
+  }
+}

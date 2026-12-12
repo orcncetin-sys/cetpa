@@ -1,0 +1,756 @@
+{
+  "cari-ara": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_EMail,cari_CepTel\",\"WhereStr\":\"(cari_unvan1 LIKE '%şirin yapı%' OR cari_unvan2 LIKE '%şirin yapı%' OR cari_kod LIKE '%şirin yapı%')\",\"Sort\":\"cari_unvan1\",\"Size\":\"21\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "cari-hareket-okuma": {
+    "mikroPost": [],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT cha_evrak_tip, cha_cinsi, cha_tip, COUNT(*) AS adet, MIN(cha_evrakno_seri) AS ornekSeri, MIN(cha_cari_cins) AS ornekCariCins, MIN(cha_d_cins) AS ornekDovizCins FROM CARI_HESAP_HAREKETLERI GROUP BY cha_evrak_tip, cha_cinsi, cha_tip ORDER BY COUNT(*) DESC",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": []
+  },
+  "cari-listesi-arama": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_unvan1 LIKE '%Şirin ''Yapı%'\",\"Sort\":\"cari_kod\",\"Size\":\"200\",\"Index\":0}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "cari-listesi-tam-iki-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"200\",\"Index\":0}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"200\",\"Index\":1}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-durum": {
+    "mikroPost": [
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000021\"}}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":1,\"EBelgeTipi\":1,\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000022\"}}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-durum-tani": {
+    "mikroPost": [
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000101\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":1,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000101\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000102\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":1,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000102\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT COUNT(*) AS adet FROM EBELGE_GONDERIM_KUYRUK_LOG",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      },
+      {
+        "sorgu": "SELECT TOP 10 * FROM EBELGE_GONDERIM_KUYRUK_LOG ORDER BY kyr_create_date DESC",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      },
+      {
+        "sorgu": "SELECT cha.cha_tip, cha.cha_ebelge_turu AS cha_ebelge_turu, cha.cha_efatura_belge_tipi AS cha_efatura_belge_tipi, cha.cha_ebelge_Islemturu AS cha_ebelge_Islemturu, CASE WHEN ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') = '' THEN 0 ELSE 1 END AS ettnVar, ISNULL(cha.cha_iptal, 0) AS iptal, COUNT(*) AS adet, SUM(cha.cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) GROUP BY cha.cha_tip, cha.cha_ebelge_turu, cha.cha_efatura_belge_tipi, cha.cha_ebelge_Islemturu, CASE WHEN ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') = '' THEN 0 ELSE 1 END, ISNULL(cha.cha_iptal, 0) ORDER BY cha.cha_tip, cha.cha_ebelge_turu, cha.cha_efatura_belge_tipi, cha.cha_ebelge_Islemturu, CASE WHEN ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') = '' THEN 0 ELSE 1 END, ISNULL(cha.cha_iptal, 0)",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      },
+      {
+        "sorgu": "SELECT TOP 8 * FROM (SELECT cha.cha_evrakno_seri, cha.cha_evrakno_sira, cha.cha_tarihi, cha.cha_kod, cha.cha_meblag, cha.cha_ebelge_turu AS cha_ebelge_turu, cha.cha_efatura_belge_tipi AS cha_efatura_belge_tipi, cha.cha_ebelge_Islemturu AS cha_ebelge_Islemturu, ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') AS ettn, ROW_NUMBER() OVER (PARTITION BY cha.cha_ebelge_turu, cha.cha_efatura_belge_tipi, cha.cha_ebelge_Islemturu ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC) AS sn FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND cha.cha_tip = 0 AND ISNULL(cha.cha_iptal, 0) = 0 AND ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') <> '') t WHERE t.sn <= 2 ORDER BY t.sn, t.cha_tarihi DESC",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      }
+    ],
+    "mikroKolonlar": [
+      "CARI_HESAP_HAREKETLERI",
+      "EBELGE_GONDERIM_KUYRUK_LOG"
+    ]
+  },
+  "ebelge-eirsaliye-gelen": {
+    "mikroPost": [
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-05-01\",\"SonTarih\":\"2026-05-31\",\"EIrsaliyeTipi\":1,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-eirsaliye-giden": {
+    "mikroPost": [
+      {
+        "yontem": "EIrsaliyeListesiV2",
+        "govde": "{\"IlkTarih\":\"2026-01-01\",\"SonTarih\":\"2026-07-15\",\"EIrsaliyeTipi\":0,\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-gelen-govdeli-iki-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-06-01\",\"SonTarih\":\"2026-06-30\",\"GIBFaturaNo\":\"\",\"VKNo\":\"1234567890\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-06-01\",\"SonTarih\":\"2026-06-30\",\"GIBFaturaNo\":\"\",\"VKNo\":\"1234567890\",\"Size\":100,\"Index\":1}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-gelen-varsayilan": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturalarV2",
+        "govde": "{\"IlkTarih\":\"2026-01-01\",\"SonTarih\":\"2026-07-15\",\"GIBFaturaNo\":\"\",\"VKNo\":\"\",\"Size\":100,\"Index\":0}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-mukellef": {
+    "mikroPost": [
+      {
+        "yontem": "EMukellefSorgulamaV2",
+        "govde": "{\"EMukellef\":{\"VKN_TCKN\":\"1234567890\"}}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-pdf": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturaPdfV2",
+        "govde": "{\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000031\"}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "FaturaPdfV2",
+        "govde": "{\"Fatura_Guid\":\"AAAAAAAA-0000-4000-8000-000000000032\"}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "ebelge-xml": {
+    "mikroPost": [
+      {
+        "yontem": "EBelgeXMLV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000041\"}}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EBelgeXMLV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":1,\"EBelgeTipi\":1,\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000042\"}}",
+        "zarf": true,
+        "secenek": null
+      },
+      {
+        "yontem": "EBelgeXMLV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":2,\"UUID\":\"AAAAAAAA-0000-4000-8000-000000000043\"}}",
+        "zarf": true,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "fatura-kalemler": {
+    "mikroPost": [],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT sth.sth_stok_kod, sth.sth_miktar, sth.sth_birim_pntr, sth.sth_tutar, sth.sth_vergi, sth.sth_vergi_pntr, sth.sth_iskonto1, sth.sth_aciklama, sth.sth_evrakno_seri, sth.sth_evrakno_sira, sth.sth_tarih, sth.sth_satir_no FROM STOK_HAREKETLERI sth WHERE sth.sth_evraktip = 4 AND sth.sth_evrakno_sira = 389 AND ISNULL(sth.sth_evrakno_seri, '') = 'A' ORDER BY sth.sth_stok_kod",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": [
+      "STOK_HAREKETLERI",
+      "STOKLAR"
+    ]
+  },
+  "fatura-tani-sira": {
+    "mikroPost": [
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000389\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":1,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000389\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT cha.CHA_GUID AS guid, ISNULL(cha.cha_iptal, 0) AS iptal FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6))",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      },
+      {
+        "sorgu": "SELECT TOP 20 cha.CHA_GUID AS guid, cha.cha_tip, cha.cha_evrak_tip, cha.cha_cinsi, cha.cha_evrakno_seri, cha.cha_evrakno_sira, cha.cha_tarihi, cha.cha_kod, cha.cha_meblag, ISNULL(cha.cha_iptal, 0) AS iptal, CASE WHEN (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) THEN 1 ELSE 0 END AS faturaKosulu, cha.cha_ebelge_turu AS cha_ebelge_turu, cha.cha_ebelge_Islemturu AS cha_ebelge_Islemturu, ISNULL(CAST(cha.cha_uuid AS nvarchar(40)), '') AS ettn FROM CARI_HESAP_HAREKETLERI cha WHERE cha.cha_evrakno_sira = 389 ORDER BY cha.cha_tarihi DESC",
+        "secenek": "{\"zamanAsimiMs\":20000}"
+      }
+    ],
+    "mikroKolonlar": [
+      "CARI_HESAP_HAREKETLERI"
+    ]
+  },
+  "import-cari-daraltma": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"100\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"100\",\"Index\":1}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"100\",\"Index\":2}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"100\",\"Index\":3}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"100\",\"Index\":4}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "import-cari-tek-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "CariListesiV2",
+        "govde": "{\"FieldName\":\"cari_kod,cari_unvan1,cari_unvan2,cari_vdaire_no,cari_vdaire_adi,cari_EMail,cari_CepTel,cari_efatura_fl,cari_hareket_tipi,cari_baglanti_tipi,cari_muh_kod\",\"WhereStr\":\"cari_baglanti_tipi=0 and cari_lastup_date > '2000/01/01'\",\"Sort\":\"cari_kod\",\"Size\":\"500\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "import-faturalar-ham-sql": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT TOP 2000 cha_Guid, cha_evrakno_seri, cha_evrakno_sira, cha_tarihi, cha_tip, cha_cinsi, cha_kod, cha_aciklama, cha_meblag, cha_aratoplam, cha_ebelge_turu, cha_belge_no, cha_kasa_hizkod, cha_kasa_hizmet FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 AND ISNULL(cha_iptal, 0) = 0 ORDER BY cha_tarihi DESC\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT TOP 1 1 AS deneme",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": []
+  },
+  "import-gib-durum": {
+    "mikroPost": [
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000389\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      },
+      {
+        "yontem": "EBelgeDurumSorgulamaV2",
+        "govde": "{\"EBelge\":{\"EFaturaTipi\":0,\"EBelgeTipi\":0,\"UUID\":\"BBBBBBBB-1111-2222-3333-000000000396\"}}",
+        "zarf": true,
+        "secenek": "{\"zamanAsimiMs\":15000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "import-stok-daraltma": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"100\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"20\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"20\",\"Index\":1}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"20\",\"Index\":2}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"20\",\"Index\":3}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"20\",\"Index\":4}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "import-stok-iki-sayfa": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"100\",\"Index\":0}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"100\",\"Index\":1}",
+        "zarf": false,
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "import-stok-miktar": {
+    "mikroPost": [
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-1\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "GenelAmacliMaliyetListesiV2",
+        "govde": "{\"StokKod\":\"CMT-2\",\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Depolar\":\"1,2,3,4,5\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": []
+  },
+  "iskonto-birim-matrah-tani": {
+    "mikroPost": [],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT TOP 50000 s.sth_evraktip, s.sth_evrakno_seri, s.sth_evrakno_sira, s.sth_tarih, s.sth_stok_kod, s.sth_tip, s.sth_miktar, s.sth_tutar, s.sth_vergi, s.sth_vergi_pntr, s.sth_iptal, s.sth_iskonto1, s.sth_iskonto2, s.sth_masraf1, s.sth_masraf2 FROM STOK_HAREKETLERI s WHERE s.sth_evraktip IN (3, 4) AND ISNULL(s.sth_iptal, 0) = 0 AND EXISTS (SELECT 1 FROM STOK_HAREKETLERI x WHERE x.sth_evraktip = s.sth_evraktip AND x.sth_evrakno_seri = s.sth_evrakno_seri AND x.sth_evrakno_sira = s.sth_evrakno_sira AND ISNULL(x.sth_iptal, 0) = 0 AND (ISNULL(x.sth_iskonto1, 0) <> 0 OR ISNULL(x.sth_iskonto2, 0) <> 0)) ORDER BY s.sth_tarih DESC",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.cha_evrakno_seri, cha.cha_evrakno_sira, cha.cha_tip, cha.cha_meblag, cha.cha_iptal, cha.cha_tarihi, cha.cha_kod FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6)) AND EXISTS (SELECT 1 FROM STOK_HAREKETLERI x WHERE x.sth_evrakno_seri = cha.cha_evrakno_seri AND x.sth_evrakno_sira = cha.cha_evrakno_sira AND x.sth_evraktip = CASE WHEN cha.cha_tip = 0 THEN 4 ELSE 3 END AND ISNULL(x.sth_iptal, 0) = 0 AND (ISNULL(x.sth_iskonto1, 0) <> 0 OR ISNULL(x.sth_iskonto2, 0) <> 0))",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT TOP 50000 sth_evraktip, sth_evrakno_seri, sth_evrakno_sira, sth_tarih, sth_stok_kod, sth_tip, sth_miktar, sth_tutar, sth_vergi, sth_vergi_pntr, sth_iptal, sth_iskonto1, sth_iskonto2, sth_masraf1, sth_masraf2 FROM STOK_HAREKETLERI WHERE sth_evraktip IN (3, 4) AND ISNULL(sth_iptal, 0) = 0 ORDER BY sth_tarih DESC, sth_evrakno_seri, sth_evrakno_sira DESC",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.cha_evrakno_seri, cha.cha_evrakno_sira, cha.cha_tip, cha.cha_meblag, cha.cha_iptal, cha.cha_tarihi, cha.cha_kod FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6))",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT sth_evraktip, sth_evrakno_seri, sth_evrakno_sira, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN 1 ELSE 0 END) AS n, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN sth_tutar END) AS tutar, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN (ISNULL(sth_iskonto1, 0) + ISNULL(sth_iskonto2, 0)) ELSE 0 END) AS isk, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN (ISNULL(sth_masraf1, 0) + ISNULL(sth_masraf2, 0)) ELSE 0 END) AS masraf, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN sth_vergi END) AS vergi, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 AND (sth_tutar IS NULL OR sth_vergi IS NULL) THEN 1 ELSE 0 END) AS bilinmeyen, SUM(CASE WHEN ISNULL(sth_iptal, 0) <> 0 THEN 1 ELSE 0 END) AS iptalSatir, SUM(CASE WHEN ISNULL(sth_iptal, 0) <> 0 THEN ISNULL(sth_tutar, 0) ELSE 0 END) AS iptalTutar, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 AND (ISNULL(sth_iskonto1, 0) < 0 OR ISNULL(sth_iskonto2, 0) < 0) THEN 1 ELSE 0 END) AS negatifIsk, SUM(CASE WHEN ISNULL(sth_iptal, 0) = 0 THEN ISNULL(sth_masraf_vergi, 0) ELSE 0 END) AS masrafVergi FROM STOK_HAREKETLERI WHERE sth_evraktip IN (3, 4) GROUP BY sth_evraktip, sth_evrakno_seri, sth_evrakno_sira",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      },
+      {
+        "sorgu": "SELECT cha.cha_tip, cha.cha_evrakno_seri, cha.cha_evrakno_sira, cha.cha_tarihi, cha.cha_kod, cha.cha_meblag, cha.cha_aratoplam AS aratoplam, (ISNULL(cha.cha_ft_iskonto1, 0) + ISNULL(cha.cha_ft_iskonto2, 0)) AS ftIsk, ISNULL(cha.cha_iptal, 0) AS iptal FROM CARI_HESAP_HAREKETLERI cha WHERE (cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6))",
+        "secenek": "{\"zamanAsimiMs\":120000}"
+      }
+    ],
+    "mikroKolonlar": [
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "STOK_HAREKETLERI",
+      "CARI_HESAP_HAREKETLERI"
+    ]
+  },
+  "pull-bakiye-ham-sql": {
+    "mikroPost": [
+      {
+        "yontem": "SqlVeriOkuV2",
+        "govde": "{\"SQLSorgu\":\"SELECT cha_kod, SUM(CASE WHEN cha_tip = 0 THEN cha_meblag ELSE -cha_meblag END) AS bakiye FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_kod\"}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "pull-sql-uclari": {
+    "mikroPost": [],
+    "mikroSql": [],
+    "mikroKolonlar": [
+      "STOK_HAREKETLERI",
+      "PERSONEL_TANIMLARI",
+      "STOK_URETIM_RECETELERI",
+      "CARI_HESAP_ADRESLERI",
+      "MUHASEBE_FISLERI"
+    ]
+  },
+  "sema-kesif": {
+    "mikroPost": [],
+    "mikroSql": [
+      {
+        "sorgu": "SELECT TOP 3 cha_evrakno_seri, cha_evrakno_sira, cha_evrak_tip, cha_meblag, cha_tarihi FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 ORDER BY cha_tarihi DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sth_evraktip, COUNT(*) AS adet FROM STOK_HAREKETLERI GROUP BY sth_evraktip ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 5 sth_evrakno_seri, sth_evrakno_sira, sth_evraktip, sth_vergi, sth_tutar, sth_vergi_pntr, sth_stok_kod FROM STOK_HAREKETLERI ORDER BY sth_tarih DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT dep_no, dep_adi FROM DEPOLAR ORDER BY dep_no",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sto_yer_kod, COUNT(*) AS adet FROM STOKLAR GROUP BY sto_yer_kod ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 5 sth_stok_kod, sth_tip, sth_miktar, sth_giris_depo_no, sth_cikis_depo_no, sth_iptal FROM STOK_HAREKETLERI ORDER BY sth_tarih DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TABLE_NAME, (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_NAME = t.TABLE_NAME) AS kolonSayisi FROM INFORMATION_SCHEMA.TABLES t WHERE t.TABLE_NAME LIKE '%DEMIRBAS%' OR t.TABLE_NAME LIKE '%SABIT%' OR t.TABLE_NAME LIKE '%AMORTISMAN%' OR t.TABLE_NAME LIKE '%KIYMET%' ORDER BY TABLE_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TABLE_NAME, (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_NAME = t.TABLE_NAME) AS kolonSayisi FROM INFORMATION_SCHEMA.TABLES t WHERE t.TABLE_NAME LIKE '%MASRAF%' OR t.TABLE_NAME LIKE '%MALIYET%' OR t.TABLE_NAME LIKE '%MERKEZ%' OR t.TABLE_NAME LIKE '%PROJE%' ORDER BY TABLE_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COUNT(*) AS satir, COUNT(DISTINCT sfiyat_stokkod) AS urun, MIN(sfiyat_listesirano) AS minListe, MAX(sfiyat_listesirano) AS maxListe FROM STOK_SATIS_FIYAT_LISTELERI",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 10 sfiyat_stokkod, sfiyat_listesirano, sfiyat_fiyati FROM STOK_SATIS_FIYAT_LISTELERI WHERE sfiyat_fiyati > 0 ORDER BY sfiyat_stokkod",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COUNT(*) AS toplamUrun, SUM(CASE WHEN ISNULL(sto_satis_fiyat1,0) > 0 THEN 1 ELSE 0 END) AS fiyat1Dolu, SUM(CASE WHEN ISNULL(sto_satis_fiyat2,0) > 0 THEN 1 ELSE 0 END) AS fiyat2Dolu, SUM(CASE WHEN ISNULL(sto_satis_fiyat3,0) > 0 THEN 1 ELSE 0 END) AS fiyat3Dolu, SUM(CASE WHEN ISNULL(sto_satis_fiyat4,0) > 0 THEN 1 ELSE 0 END) AS fiyat4Dolu FROM STOKLAR",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sth_tip, ISNULL(CAST(sth_giris_depo_no AS VARCHAR(10)),'NULL') AS giris, ISNULL(CAST(sth_cikis_depo_no AS VARCHAR(10)),'NULL') AS cikis, COUNT(*) AS adet, SUM(sth_miktar) AS miktar FROM STOK_HAREKETLERI WHERE sth_stok_kod IN ('YPR-4160','VITRA-800-2030') AND ISNULL(sth_iptal,0)=0 GROUP BY sth_tip, sth_giris_depo_no, sth_cikis_depo_no ORDER BY sth_tip",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sth_stok_kod, sth_tip, COUNT(*) AS adet, SUM(sth_miktar) AS miktar FROM STOK_HAREKETLERI WHERE sth_stok_kod IN ('YPR-4160','VITRA-800-2030') AND ISNULL(sth_iptal,0)=0 GROUP BY sth_stok_kod, sth_tip ORDER BY sth_stok_kod, sth_tip",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 40 sth_stok_kod, depo, SUM(net) AS bakiye FROM (SELECT sth_stok_kod, sth_giris_depo_no AS depo, sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 0 AND ISNULL(sth_iptal, 0) = 0 UNION ALL SELECT sth_stok_kod, sth_cikis_depo_no AS depo, -sth_miktar AS net FROM STOK_HAREKETLERI WHERE sth_tip = 1 AND ISNULL(sth_iptal, 0) = 0) t GROUP BY sth_stok_kod, depo HAVING SUM(net) <> 0 ORDER BY sth_stok_kod",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'STOK_HAREKETLERI' AND (COLUMN_NAME LIKE 'sth[_]isk%' OR COLUMN_NAME LIKE 'sth[_]masraf%') ORDER BY COLUMN_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CARI_HESAP_HAREKETLERI' AND (COLUMN_NAME LIKE '%isk%' OR COLUMN_NAME LIKE '%aratoplam%') ORDER BY COLUMN_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 8 sth_evrakno_seri, sth_evrakno_sira, sth_stok_kod, sth_miktar, sth_tutar, sth_vergi, sth_iskonto1, sth_iskonto2, sth_iskonto3, sth_iskonto4, sth_iskonto5, sth_iskonto6 FROM STOK_HAREKETLERI WHERE sth_evraktip = 3 AND ISNULL(sth_iptal, 0) = 0 AND (sth_iskonto1 <> 0 OR sth_iskonto2 <> 0 OR sth_iskonto3 <> 0 OR sth_iskonto4 <> 0 OR sth_iskonto5 <> 0 OR sth_iskonto6 <> 0) ORDER BY sth_tarih DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 5 cha_evrakno_seri, cha_evrakno_sira, cha_aratoplam, cha_meblag, cha_ft_iskonto1, cha_ft_iskonto2, cha_ft_iskonto3, cha_ft_iskonto4, cha_ft_iskonto5, cha_ft_iskonto6 FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 AND cha_tip = 1 AND ISNULL(cha_iptal, 0) = 0 AND (cha_ft_iskonto1 <> 0 OR cha_ft_iskonto2 <> 0 OR cha_ft_iskonto3 <> 0 OR cha_ft_iskonto4 <> 0 OR cha_ft_iskonto5 <> 0 OR cha_ft_iskonto6 <> 0) ORDER BY cha_tarihi DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 3 cha_evrakno_seri, cha_evrakno_sira, cha_tip, cha_meblag, cha_tarihi FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 AND cha_tip = 1 ORDER BY cha_tarihi DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 5 sth_evrakno_seri, sth_evrakno_sira, sth_evraktip, sth_vergi, sth_tutar, sth_vergi_pntr FROM STOK_HAREKETLERI WHERE sth_evraktip = 3 ORDER BY sth_tarih DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_evrak_tip, cha_tip, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI GROUP BY cha_evrak_tip, cha_tip ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_evrak_tip, cha_tip, cha_evrakno_sira, cha_kod, cha_meblag FROM CARI_HESAP_HAREKETLERI WHERE cha_evrakno_sira IN (377, 378, 380) ORDER BY cha_evrakno_sira",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT CASE WHEN sat.sth_evrakno_sira IS NULL THEN 0 ELSE 1 END AS satiriVar, COUNT(*) AS adet, SUM(cha.cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI cha LEFT JOIN (SELECT DISTINCT sth_evrakno_seri, sth_evrakno_sira FROM STOK_HAREKETLERI WHERE sth_evraktip = 3) sat ON sat.sth_evrakno_seri = cha.cha_evrakno_seri AND sat.sth_evrakno_sira = cha.cha_evrakno_sira WHERE cha.cha_evrak_tip = 0 AND cha.cha_tip = 1 GROUP BY CASE WHEN sat.sth_evrakno_sira IS NULL THEN 0 ELSE 1 END",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_cinsi, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 0 AND cha_tip = 1 GROUP BY cha_cinsi ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_tip, COUNT(*) AS adet FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 GROUP BY cha_tip",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COUNT(*) AS adet, SUM(cha_meblag) AS toplam, MIN(cha_evrakno_sira) AS ilkSira, MAX(cha_evrakno_sira) AS sonSira FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 63 AND cha_tarihi >= '20260101' AND cha_tarihi < '20270101'",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_cinsi, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 0 AND cha_tip = 1 AND cha_tarihi >= '20260101' AND cha_tarihi < '20270101' GROUP BY cha_cinsi ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 5 cha_evrakno_seri, cha_evrakno_sira, cha_kod, cha_meblag, cha_tarihi, cha_ebelge_turu, cha_aciklama FROM CARI_HESAP_HAREKETLERI WHERE cha_evrak_tip = 0 AND cha_tip = 1 AND cha_cinsi = 6 AND cha_tarihi >= '20260101' AND cha_tarihi < '20270101' ORDER BY cha_meblag DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_evrak_tip, cha_tip, cha_ebelge_turu, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI WHERE cha_tarihi >= '20260101' AND cha_tarihi < '20270101' AND (cha_evrak_tip = 63 OR (cha_evrak_tip = 0 AND cha_cinsi = 6)) GROUP BY cha_evrak_tip, cha_tip, cha_ebelge_turu ORDER BY COUNT(*) DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT 'CARI_HESAP_HAREKETLERI' t, COUNT(*) n FROM CARI_HESAP_HAREKETLERI UNION ALL SELECT 'STOK_HAREKETLERI', COUNT(*) FROM STOK_HAREKETLERI UNION ALL SELECT 'CARI_HESAPLAR', COUNT(*) FROM CARI_HESAPLAR UNION ALL SELECT 'STOKLAR', COUNT(*) FROM STOKLAR UNION ALL SELECT 'EBELGE_EVRAK_HAREKETLERI', COUNT(*) FROM EBELGE_EVRAK_HAREKETLERI",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT 'SIPARISLER' t, COUNT(*) n FROM SIPARISLER",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TABLE_NAME, (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_NAME = t.TABLE_NAME) AS kolonSayisi FROM INFORMATION_SCHEMA.TABLES t WHERE t.TABLE_NAME LIKE '%EBELGE%' OR t.TABLE_NAME LIKE '%EFATURA%' OR t.TABLE_NAME LIKE '%EARSIV%' OR t.TABLE_NAME LIKE '%GIB%' OR t.TABLE_NAME LIKE '%ZARF%' ORDER BY TABLE_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EBELGE_EVRAK_HAREKETLERI' ORDER BY ORDINAL_POSITION",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 3 * FROM EBELGE_EVRAK_HAREKETLERI",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CARI_HESAP_HAREKETLERI' ORDER BY ORDINAL_POSITION",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT ISNULL(cha_iptal, 0) AS iptal, cha_tip, cha_ebelge_turu, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI WHERE (cha_evrak_tip = 63 OR (cha_evrak_tip = 0 AND cha_cinsi = 6)) GROUP BY ISNULL(cha_iptal, 0), cha_tip, cha_ebelge_turu ORDER BY 1, 2, 3",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TOP 10 cha_evrakno_seri, cha_evrakno_sira, cha_evrak_tip, cha_tip, cha_tarihi, cha_meblag, cha_ebelge_turu, cha_kod, cha_aciklama FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) <> 0 AND (cha_evrak_tip = 63 OR (cha_evrak_tip = 0 AND cha_cinsi = 6)) ORDER BY cha_tarihi DESC",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sth_evraktip, ISNULL(sth_iptal, 0) AS iptal, COUNT(*) AS adet FROM STOK_HAREKETLERI WHERE sth_evraktip IN (3, 4) GROUP BY sth_evraktip, ISNULL(sth_iptal, 0) ORDER BY 1, 2",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT sth_evraktip, sth_tip, sth_cins, sth_normal_iade, CASE WHEN sth_giris_depo_no = sth_cikis_depo_no THEN 0 WHEN sth_giris_depo_no <> sth_cikis_depo_no THEN 1 END AS depoFarkli, COUNT(*) AS adet, SUM(sth_miktar) AS miktar FROM STOK_HAREKETLERI WHERE ISNULL(sth_iptal, 0) = 0 GROUP BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade, CASE WHEN sth_giris_depo_no = sth_cikis_depo_no THEN 0 WHEN sth_giris_depo_no <> sth_cikis_depo_no THEN 1 END ORDER BY sth_evraktip, sth_tip, sth_cins, sth_normal_iade",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN ('BANKALAR', 'KASALAR') ORDER BY TABLE_NAME, ORDINAL_POSITION",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT TABLE_NAME, (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_NAME = t.TABLE_NAME) AS kolonSayisi FROM INFORMATION_SCHEMA.TABLES t WHERE t.TABLE_NAME LIKE '%BANKA%' OR t.TABLE_NAME LIKE '%KASA%' ORDER BY TABLE_NAME",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_cari_cins, cha_kasa_hizmet, cha_d_cins, cha_karsidcinsi, cha_evrak_tip, cha_cinsi, cha_normal_Iade, cha_tip, COUNT(*) AS adet, SUM(cha_meblag) AS toplam, MIN(cha_tarihi) AS ilkTarih, MAX(cha_tarihi) AS sonTarih FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 GROUP BY cha_cari_cins, cha_kasa_hizmet, cha_d_cins, cha_karsidcinsi, cha_evrak_tip, cha_cinsi, cha_normal_Iade, cha_tip ORDER BY cha_cari_cins, cha_kasa_hizmet, cha_evrak_tip, cha_cinsi, cha_tip",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_kasa_hizmet, cha_kasa_hizkod, cha_evrak_tip, cha_cinsi, cha_normal_Iade, cha_tip, cha_d_cins, cha_karsidcinsi, COUNT(*) AS adet, SUM(cha_meblag) AS toplam, MIN(cha_tarihi) AS ilkTarih, MAX(cha_tarihi) AS sonTarih FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND ISNULL(cha_kasa_hizkod, '') <> '' GROUP BY cha_kasa_hizmet, cha_kasa_hizkod, cha_evrak_tip, cha_cinsi, cha_normal_Iade, cha_tip, cha_d_cins, cha_karsidcinsi ORDER BY cha_kasa_hizmet, cha_kasa_hizkod, cha_evrak_tip, cha_cinsi, cha_tip",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_cari_cins, cha_kod, cha_evrak_tip, cha_cinsi, cha_tip, cha_d_cins, COUNT(*) AS adet, SUM(cha_meblag) AS toplam, MIN(cha_tarihi) AS ilkTarih FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND ISNULL(cha_cari_cins, 0) <> 0 GROUP BY cha_cari_cins, cha_kod, cha_evrak_tip, cha_cinsi, cha_tip, cha_d_cins ORDER BY cha_cari_cins, cha_kod",
+        "secenek": null
+      },
+      {
+        "sorgu": "SELECT cha_kasa_hizmet, cha_evrak_tip, cha_cinsi, COUNT(*) AS adet, SUM(cha_meblag) AS toplam FROM CARI_HESAP_HAREKETLERI WHERE ISNULL(cha_iptal, 0) = 0 AND ISNULL(cha_kasa_hizmet, 0) <> 0 AND ISNULL(cha_kasa_hizkod, '') = '' GROUP BY cha_kasa_hizmet, cha_evrak_tip, cha_cinsi ORDER BY cha_kasa_hizmet, cha_evrak_tip, cha_cinsi",
+        "secenek": null
+      }
+    ],
+    "mikroKolonlar": []
+  },
+  "seri-ozet": {
+    "mikroPost": [],
+    "mikroSql": [],
+    "mikroKolonlar": [
+      "CARI_HESAP_HAREKETLERI",
+      "STOK_HAREKETLERI"
+    ]
+  },
+  "status-healthcheck-tamam": {
+    "mikroPost": [
+      {
+        "yontem": "HealthCheck",
+        "govde": "{}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "status-healthcheck-yedek": {
+    "mikroPost": [
+      {
+        "yontem": "HealthCheck",
+        "govde": "{}",
+        "zarf": false,
+        "secenek": null
+      },
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2000-01-01\",\"SonTarih\":\"2026-07-15\",\"Sort\":\"sto_kod\",\"Size\":\"5\",\"Index\":0}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "stok-listesi-govdeli": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"CMT-001\",\"TarihTipi\":2,\"IlkTarih\":\"2025-03-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"25\",\"Index\":3}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  },
+  "stok-listesi-varsayilan": {
+    "mikroPost": [
+      {
+        "yontem": "StokListesiV2",
+        "govde": "{\"StokKod\":\"\",\"TarihTipi\":2,\"IlkTarih\":\"2020-01-01\",\"SonTarih\":\"2027-12-31\",\"Sort\":\"sto_kod\",\"Size\":\"100\",\"Index\":0}",
+        "zarf": false,
+        "secenek": null
+      }
+    ],
+    "mikroSql": [],
+    "mikroKolonlar": []
+  }
+}

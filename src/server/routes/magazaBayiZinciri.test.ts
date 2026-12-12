@@ -78,7 +78,7 @@ async function kur(o: { anahtar?: Buffer | null; kimlik?: Buffer | null } = {}):
     getPgPool: () => ({ query: async () => ({ rows: [] }) }), serverTenantId: async () => d.kiraci,
     writeAuditLog: async () => undefined, izinliKokenler: () => [KOKEN], simdi,
   }));
-  const s = app.listen(0);
+  const s = app.listen(0, '127.0.0.1');   // adres açık: adressiz dinleme `::` üzerinde port alır; aynı numarayı IPv4'te başka süreç tutuyorsa istek ona gider (12.12.2026, iki kez «not found» yanıtı)
   await new Promise<void>(r => s.once('listening', () => r()));
   sunucu = s;
   taban = `http://127.0.0.1:${(s.address() as AddressInfo).port}/bayi`;

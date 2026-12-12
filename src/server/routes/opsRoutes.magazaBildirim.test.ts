@@ -25,7 +25,8 @@ async function ozet(pool: { query: (sql: string, p: unknown[]) => Promise<{ rows
     requireAuth: (_q: unknown, _s: unknown, n: () => void) => n(), requireSuperAdmin: (_q: unknown, _s: unknown, n: () => void) => n(), requireMfaVerified: (_q: unknown, _s: unknown, n: () => void) => n(),
     getAdminDb: () => null, getPgPool: () => pool,
   } as unknown as Parameters<typeof opsRoutes>[1]);
-  const sunucu = app.listen(0);
+  const sunucu = app.listen(0, '127.0.0.1');   // adres açık: adressiz dinleme `::` üzerinde port alır; aynı numarayı IPv4'te başka süreç tutuyorsa istek ona gider (12.12.2026, iki kez «not found» yanıtı)
+  await new Promise<void>(r => sunucu.once('listening', () => r()));   // adresli dinleme eşzamansız başlar
   try {
     const { port } = sunucu.address() as AddressInfo;
     const yanit = await fetch(`http://127.0.0.1:${port}/api/ops/summary`, { headers: { 'X-Ops-Token': 'x' } });
