@@ -39,7 +39,7 @@ export function faturaTuruEvraktan(evrakTip: unknown, cinsi: unknown): 'satis' |
  * Anahtar katlaması — YALNIZ kod kimliği karşılaştırması (ekran metni değil): uyumluluk biçimi (NFKC; ör. Kelvin «K», uzun «ſ»),
  * Türkçe `İ` / `ı` → `i`, ASCII küçük harf, birleşik nokta (U+0307) ayıklanır.
  */
-const anahtarKatla = (k: string): string => k.normalize('NFKC').replace(/[İı]/g, 'i').toLowerCase().replace(/\u0307/g, '');
+export const anahtarKatla = (k: string): string => k.normalize('NFKC').replace(/[İı]/g, 'i').toLowerCase().replace(/\u0307/g, '');
 const EVRAK_ANAHTARLARI: ReadonlySet<string> = new Set(['cha_evrak_tip', 'cha_cinsi']);
 
 /**

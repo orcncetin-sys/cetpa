@@ -66,6 +66,7 @@ import { FATURA_GONDERIM_ALANI } from '../../lib/faturaGonderimi.js';
 import { MF_KAYNAGI, MF_KIMLIK_ONEKI, mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { faturasizSeriMi } from '../../lib/faturasizSeri.js';
 import { dekontGovdesiFaturaHatasi } from '../../lib/faturaEvrakKosulu.js';
+import { ayrilmisGovdeAnahtari } from '../mikro/govdeAnahtarKapisi.js';
 import { mikroGovdeHatasiMi } from '../mikro/govdeHatasi.js';
 import { stokGovdesi, cariGovdesi } from '../mikro/govdeStokCari.js';
 import { siparisGovdesi } from '../mikro/govdeSiparis.js';
@@ -4687,6 +4688,10 @@ export function mikroRoutes(app: Express, C: MikroRouteCtx): void {
     if (!payload || typeof payload !== 'object') {
       return res.status(400).json({ success: false, error: 'payload zorunlu.' });
     }
+    // Gövdenin ÜST düzeyinde ayrılmış alan adı (katlanmış yazımlar dâhil) ve dizi gövde reddedilir: ölçüm defterinden ve Mikro'dan ÖNCE.
+    if (Array.isArray(payload)) return res.status(400).json({ success: false, error: 'payload nesne olmalı.' });
+    const ayrilmis = ayrilmisGovdeAnahtari(payload);
+    if (ayrilmis) return res.status(400).json({ success: false, error: `payload şu alanı içeremez: ${ayrilmis}` });
     // Dekont yolu FATURA evrakı yazamaz (şartname q-serisi v3 Q13 / QH9, 2026-11-05): HER `evraklar[i].satirlar[j]` satırı
     // denetlenir (lib/faturaEvrakKosulu); dizi olmayan gövde de reddedilir. 400 denetimlerinin İÇİNDE, ölçüm defterinden ÖNCE:
     // reddedilen gövde ölçüm kaydı açmaz, Mikro'ya gitmez (yeniden deneme kuyruğu da bu uçtan geçer).
