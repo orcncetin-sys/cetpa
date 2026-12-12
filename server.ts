@@ -54,7 +54,7 @@ import {
 } from "./src/server/opsWatchdog.js";
 import {
   type AppRole, type DbOp, ADMIN_ROLES, STAFF_ROLES, APPEND_ONLY_COLLECTIONS, PUBLIC_WRITE_COLLECTIONS,
-  isAllowed, isSelfDocAccess, blocksRoleEscalation, APP_ROLES, yoneticiRoluneDokunabilir, YONETICI_GEREKLI_YANITI,
+  isAllowed, isSelfDocAccess, blocksRoleEscalation, APP_ROLES, yoneticiRoluneDokunabilir, yalnizYoneticiMi, YONETICI_GEREKLI_YANITI,
   EXTERNAL_ROLES, disRolHesabinaDokunabilir, DIS_ROL_YONETICI_GEREKLI_YANITI } from "./src/lib/rbac.js";
 import {
   TENANT_COLLECTIONS as TENANT_COLLECTION_LIST,
@@ -66,6 +66,7 @@ import {
   SUNUCU_TURETILEN_ALANLAR,
 } from "./src/lib/collections.js";
 import { kiraciWhere, kiraciDamgala, sunucuAlanKorumaSql, sunucuKorumaVar, sunucuTuretilenAlanlar, baskasininSahipKaydiMi, dokumanSahibiMi, sahiplikDenetimli, akisSatiriGorunur, akisKovalari, ayarSahibi, ayarAnahtari, ayarSatirlari, AYAR_AYRACI, satirAlani, ayrilmisKimlikMi, ayrilmisKimlikAdayi, sahipsizDurumKodu, akisOlayKarari, type KiraciKimligi } from './src/lib/tenantErisim.js';
+import { esikBelgesiMi, onayLimitiDegisti } from './src/lib/muhasebeEsikleri.js';
 import { rolIcinMaskele, maskeyiGeriYukle, farkDegeriMaskele, ayarAdresAlaniDegisti } from './src/lib/sirMaske.js';
 import { kimlikYuzeyiKarari, KIMLIK_YUZEYI_RETLERI, ROL_OKUNAMADI_YANITI } from './src/lib/kimlikYuzeyi.js';
 import { izinliTaban, genelHttpsTaban, genelAdresMi, TabanAdresHatasi, LUCA_TABAN, IYZICO_TABAN } from './src/lib/guvenliTaban.js';
@@ -2191,6 +2192,18 @@ async function startServer() {
       res.status(403).json({ error: `Bağlantı adresi (${alan}) yalnız Yönetici tarafından değiştirilebilir.` });
       return true;
     };
+    // ONAY LİMİTİ YALNIZ YÖNETİCİ'NİN (13.12.2026): `settings` yazma hakkı Yönetici + Müdür'dedir; ama `muhasebeEsikleri` belgesinde
+    // `onayLimiti` DEĞERİNİ değiştiren yazma (PUT / PATCH: SONUÇ belgedeki değer öncekinden farklı; alanın düşmesi dâhil) ve belgeyi
+    // SİLME (limit varsayılana döner) Yönetici ya da süper yönetici ister. `hatirlatmaGunleri` ve limitin aynı kaldığı yazma Müdür'e
+    // açık kalır. Belge GERÇEK (çözülmüş) kimlikle tanınır: kiracıya özel `<kiracı>__muhasebeEsikleri`. Çağrı yeri: kiracı / maske /
+    // adres kapılarından SONRA, yazma ya da silmeden ÖNCE. Karşılaştırmanın tabanı belgenin KENDİSİDİR (okuma ucunun baktığı belge);
+    // belge henüz yoksa taban boştur: birleştirme tabanı olarak okunan eski ortak belgedeki limit «değişmedi» sayılmaz.
+    const onayLimitiEngeli = async (req: Request, res: Response, coll: string, realId: string, degisiyor: boolean): Promise<boolean> => {
+      if (coll !== 'settings' || !esikBelgesiMi(realId) || !degisiyor) return false;
+      if (yalnizYoneticiMi(await getUserRole((req as Request & { uid?: string }).uid || ''), isSuperAdmin(req))) return false;
+      res.status(403).json({ error: 'Onay limiti yalnız Yönetici tarafından değiştirilebilir.' });
+      return true;
+    };
     // YÖNETİCİ KAYDI (şartname «dış rol kapanışı» D11 — «Yönetici rolüne yalnız Yönetici dokunur»): hedef `users` belgesinin ÖNCEKİ
     // rolü `Admin` ise yazma ve silme yalnız Yönetici'ye ya da süper yöneticiye açık; aksi hâlde `YONETICI_GEREKLI_YANITI` (403 —
     // `/api/admin/users` ve davet uçlarıyla AYNI gövde). `users` yazabilen tek Yönetici-dışı iç rol Müdür'dür (`ADMIN_ONLY_COLLECTIONS`):
@@ -2347,6 +2360,7 @@ async function startServer() {
         // Sahiplik: kapsamlı/audit/merge için mevcut kaydı çek. settings HER ZAMAN (maskeli alanın geri yüklenmesi öncekine bakar).
         if (req.query.merge === '1' || audited || scoped || coll === 'settings') {
           let { rows } = await docsDb.query('SELECT data FROM docs WHERE coll = $1 AND id = $2', [coll, realId]);
+          const kendiBelgesiVar = rows.length > 0;   // onay limiti karşılaştırmasının tabanı (aşağıda): eski ortak belge DEĞİL
           if (!rows.length && perCompany) ({ rows } = await docsDb.query('SELECT data FROM docs WHERE coll = $1 AND id = $2', [coll, id])); // merge tabanı: legacy global
           before = (rows[0]?.data as Record<string, unknown>) ?? {};
           const gorunur = rows.length > 0 && await ownsDoc(req, coll, before, realId);
@@ -2360,6 +2374,7 @@ async function startServer() {
           incoming = maskeyiGeriYukle(coll, ham, before);
           if (await ayarYazimiEngeli(req, res, coll, incoming, before)) return;
           data = req.query.merge === '1' ? mergeDocData(before, incoming) : incoming;
+          if (await onayLimitiEngeli(req, res, coll, realId, onayLimitiDegisti(kendiBelgesiVar ? before : {}, data))) return;
         }
         data = await injectTenant(req, coll, data, before); // companyId/userId enjekte; dış rolün yazamadığı alanlar öncekinden korunur
         if (perCompany) data = { ...data, companyId: cid }; // firma-bazlı ayar damgası (sahiplik KİMLİKTEN okunur — bkz. tenantErisim.ayarSahibi)
@@ -2401,6 +2416,7 @@ async function startServer() {
       try {
         const { realId, perCompany, cid } = await settingsRealId(req, coll, id);
         let { rows } = await docsDb.query('SELECT data FROM docs WHERE coll = $1 AND id = $2', [coll, realId]);
+        const kendiBelgesiVar = rows.length > 0;   // onay limiti karşılaştırmasının tabanı (aşağıda): eski ortak belge DEĞİL
         if (!rows.length && perCompany) ({ rows } = await docsDb.query('SELECT data FROM docs WHERE coll = $1 AND id = $2', [coll, id])); // merge tabanı: legacy global
         const before = (rows[0]?.data as Record<string, unknown>) ?? {};
         const gorunur = rows.length > 0 && await ownsDoc(req, coll, before, realId);
@@ -2412,6 +2428,7 @@ async function startServer() {
         const patch = maskeyiGeriYukle(coll, resolveSentinels(req.body ?? {}) as Record<string, unknown>, before);
         if (await ayarYazimiEngeli(req, res, coll, patch, before)) return;
         let data = mergeDocData(before, patch);
+        if (await onayLimitiEngeli(req, res, coll, realId, onayLimitiDegisti(kendiBelgesiVar ? before : {}, data))) return;
         data = await injectTenant(req, coll, data, before); // companyId/userId enjekte; dış rolün yazamadığı alanlar öncekinden korunur
         if (perCompany) data = { ...data, companyId: cid }; // firma-bazlı ayar damgası (sahiplik KİMLİKTEN okunur)
         if (coll === 'users') data = await pinProtectedUserFields((req as Request & { uid?: string }).uid || '', data, before, isSuperAdmin(req)); // companyId/role/status escalation engeli
@@ -2454,6 +2471,7 @@ async function startServer() {
         // SONRA: başka kiracıdaki belgenin rolü bu yanıttan sızmaz. İstemcinin toplu yazımı (`writeBatch`) sunucuda ayrı bir uç
         // değildir — her silme bu rotadan geçer.
         if (await yoneticiKaydiYazimEngeli(req, res, coll, realId, prevData, 'delete')) return;
+        if (await onayLimitiEngeli(req, res, coll, realId, true)) return;   // belge silinince limit varsayılana döner
         await docsDb.query('DELETE FROM docs WHERE coll = $1 AND id = $2', [coll, realId]);
         { const a = await settingsRealId(req, coll, id);
           broadcastDocChange(coll, 'delete', id, prevData, ayarKapsami(coll, a.perCompany, a.cid)); }   // kiracı/kullanıcı ETİKETİ için; içerik olaya iliştirilmez

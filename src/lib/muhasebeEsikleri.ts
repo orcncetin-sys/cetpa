@@ -8,6 +8,14 @@ export const HATIRLATMA_GUNLERI_VARSAYILAN: readonly number[] = [7, 14, 30];
 /** `settings` belgesinin düz anahtarı (sunucuda `<kiracı>__muhasebeEsikleri`; `PER_COMPANY_SETTINGS`). */
 export const ESIK_AYAR_ANAHTARI = 'muhasebeEsikleri';
 
+/** Çözülmüş GERÇEK `settings` belge kimliği eşik belgesi mi (düz `muhasebeEsikleri` ya da kiracıya özel `<kiracı>__muhasebeEsikleri`). */
+export const esikBelgesiMi = (gercekKimlik: string): boolean =>
+  gercekKimlik === ESIK_AYAR_ANAHTARI || gercekKimlik.endsWith(`__${ESIK_AYAR_ANAHTARI}`);
+
+/** Yazmanın sonucu `onayLimiti` değerini öncekinden farklı bırakıyor mu (alanın düşmesi ya da ilk kez gelmesi dâhil). Yalnız bu alana bakar. */
+export const onayLimitiDegisti = (onceki: Record<string, unknown>, sonraki: Record<string, unknown>): boolean =>
+  !Object.is(onceki.onayLimiti, sonraki.onayLimiti);
+
 export const esikSayisiGecerli = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 export const esikGunleriGecerli = (g: unknown): g is number[] => Array.isArray(g) && g.length > 0 && g.every(esikSayisiGecerli);
 

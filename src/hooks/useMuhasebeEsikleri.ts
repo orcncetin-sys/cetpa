@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { doc, setDoc, serverTimestamp } from '../lib/dbClient';
 import { db } from '../firebase';
 import { authFetch } from '../services/authFetch';
-import { isAllowed, type AppRole } from '../lib/rbac';
+import { isAllowed, yalnizYoneticiMi, type AppRole } from '../lib/rbac';
 import {
   ONAY_LIMITI_VARSAYILAN, HATIRLATMA_GUNLERI_VARSAYILAN, ESIK_AYAR_ANAHTARI,
   esikSayisiGecerli as sayiGecerli, esikGunleriGecerli as gunlerGecerli, esikleriCoz,
@@ -23,8 +23,9 @@ export { ONAY_LIMITI_VARSAYILAN, HATIRLATMA_GUNLERI_VARSAYILAN };
  * sekmesinin tam yetkili rolü Muhasebe ise kayıtlı eşiği göremiyordu. Bu yüzden okuma BÜTÜN roller için tek yoldan, rol kapılı salt
  * okuma ucundan yapılır: `GET /api/muhasebe/esikler` (istemci dinleyicisi YOK). Uç düşerse varsayılanlar kalır VE `okunamadi` true
  * olur (ekran notu gösterir; sessiz varsayılan yok). Kapıdan geçmeyen rolde istek hiç atılmaz.
- * YAZMA kuralı DEĞİŞMEDİ: `settings`'e yalnız `isAllowed(rol, 'settings', 'write')` olan rol yazar. Yazamayan rolde `yazabilir`
- * false, ayarlayıcılar hiçbir şey yapmaz (istek atılmaz, ekran değişmez); ekran kutuları devre dışı çizer. Yazım reddedilirse
+ * YAZMA: `settings`'e yalnız `isAllowed(rol, 'settings', 'write')` olan rol yazar. Yazamayan rolde `yazabilir`
+ * false, ayarlayıcılar hiçbir şey yapmaz (istek atılmaz, ekran değişmez); ekran kutuları devre dışı çizer. ONAY LİMİTİ ayrıca yalnız Yönetici'ye
+ * açıktır (`limitYazabilir`; Müdür yalnız hatırlatma günlerini yazar). Yazım reddedilirse
  * bildirim görünür ve ekran eski değere döner.
  *
  * Geçersiz değer (sayı değil, eksi, boş / bozuk liste) hem yazılmaz hem de uçtan okunurken yok sayılır (kural: lib/muhasebeEsikleri).
@@ -37,6 +38,7 @@ const YAZIM_GECIKMESI_MS = 600;
 export function useMuhasebeEsikleri(enabled: boolean, dil: string, bildir: (mesaj: string, tur?: string) => void, rol: AppRole | null) {
   const okuyabilir = isAllowed(rol, 'mikroFaturalar', 'read');   // sunucu ucunun kapısıyla AYNI soru
   const yazabilir = isAllowed(rol, 'settings', 'write');
+  const limitYazabilir = yalnizYoneticiMi(rol, false);   // onay limitini yalnız Yönetici değiştirir (sunucu: onayLimitiEngeli); hatırlatma günleri `yazabilir`'de
   const [okunamadi, setOkunamadi] = useState(false);
   const [onayLimiti, setOnayLimiti] = useState<number>(ONAY_LIMITI_VARSAYILAN);
   const [hatirlatmaGunleri, setHatirlatmaGunleri] = useState<number[]>([...HATIRLATMA_GUNLERI_VARSAYILAN]);
@@ -91,10 +93,10 @@ export function useMuhasebeEsikleri(enabled: boolean, dil: string, bildir: (mesa
   }, []);
 
   const onayLimitiAyarla = useCallback((n: number) => {
-    if (!yazabilir || !sayiGecerli(n)) return;
+    if (!limitYazabilir || !sayiGecerli(n)) return;
     setOnayLimiti(n);
     yaz('onayLimiti', n, setOnayLimiti);
-  }, [yaz, yazabilir]);
+  }, [yaz, limitYazabilir]);
 
   const hatirlatmaGunleriAyarla = useCallback((g: number[]) => {
     if (!yazabilir || !gunlerGecerli(g)) return;
@@ -102,5 +104,5 @@ export function useMuhasebeEsikleri(enabled: boolean, dil: string, bildir: (mesa
     yaz('hatirlatmaGunleri', g, setHatirlatmaGunleri);
   }, [yaz, yazabilir]);
 
-  return { onayLimiti, hatirlatmaGunleri, onayLimitiAyarla, hatirlatmaGunleriAyarla, yazabilir, okunamadi };
+  return { onayLimiti, hatirlatmaGunleri, onayLimitiAyarla, hatirlatmaGunleriAyarla, yazabilir, limitYazabilir, okunamadi };
 }

@@ -184,3 +184,36 @@ describe('useMuhasebeEsikleri — D1: okuma uçtan, yazma yetkisi rbac\'tan', ()
     expect(result.current.okunamadi).toBe(false);
   });
 });
+
+describe('useMuhasebeEsikleri — onay limitini yalnız Yönetici değiştirir', () => {
+  it('limitYazabilir yalnız Yönetici için true; Müdür hatırlatma günlerini yine yazabilir', () => {
+    expect(ac('Admin').result.current.limitYazabilir).toBe(true);
+    expect(ac('Manager').result.current.limitYazabilir).toBe(false);
+    expect(ac('Accounting').result.current.limitYazabilir).toBe(false);
+    expect(ac('Sales').result.current.limitYazabilir).toBe(false);
+    expect(ac('Manager').result.current.yazabilir).toBe(true);
+  });
+
+  it('Müdür: limit ayarlayıcısı istek GÖNDERMEZ ve ekran değişmez; hatırlatma günleri yazılır', async () => {
+    kayitli({ onayLimiti: 100000, hatirlatmaGunleri: [4, 8, 16] });
+    const { result } = ac('Manager');
+    await okumayiBekle();
+    act(() => result.current.onayLimitiAyarla(1));
+    act(() => result.current.hatirlatmaGunleriAyarla([5, 9, 17]));
+    await bekle();
+    expect(db.yazilan).toHaveLength(1);
+    expect(db.yazilan[0].veri).toMatchObject({ hatirlatmaGunleri: [5, 9, 17] });
+    expect(db.yazilan[0].veri.onayLimiti).toBeUndefined();
+    expect(result.current.onayLimiti).toBe(100000);
+    expect(result.current.hatirlatmaGunleri).toEqual([5, 9, 17]);
+  });
+
+  it('Yönetici: ikisi de yazılır', async () => {
+    const { result } = ac('Admin');
+    await okumayiBekle();
+    act(() => result.current.onayLimitiAyarla(70000));
+    act(() => result.current.hatirlatmaGunleriAyarla([2, 4, 8]));
+    await bekle();
+    expect(db.yazilan).toHaveLength(2);
+  });
+});

@@ -6,7 +6,7 @@ export function EsikNotlari({ yazabilir, okunamadi, dil }: { yazabilir: boolean;
   return (
     <>
       {okunamadi && <span role="status" className="text-[10px] text-amber-600">{s.esik_kayitli_deger_okunamadi}</span>}
-      {!yazabilir && <span className="text-[10px] text-gray-500">{s.esik_yalniz_yonetici_ve_mudur_degistirir}</span>}
+      {!yazabilir && <span className="text-[10px] text-gray-500">{s.esik_yetki_notu}</span>}
     </>
   );
 }

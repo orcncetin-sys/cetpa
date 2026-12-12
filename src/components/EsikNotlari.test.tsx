@@ -11,7 +11,7 @@ import { EsikNotlari } from './EsikNotlari';
 describe('EsikNotlari', () => {
   it('yazamayan rol: değiştirebilecek roller yazar; okuma başarılıysa okuma notu yok', () => {
     render(<EsikNotlari yazabilir={false} okunamadi={false} dil="tr" />);
-    expect(screen.getByText('Bu eşikleri Yönetici ve Müdür değiştirebilir.')).toBeTruthy();
+    expect(screen.getByText('Onay limitini yalnız Yönetici, hatırlatma günlerini Yönetici ve Müdür değiştirebilir.')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
   it('okuma düştü: «kayıtlı değer okunamadı, varsayılan kullanılıyor» görünür', () => {
@@ -28,7 +28,14 @@ describe('EsikNotlari', () => {
 describe('MuhasebePage — eşik kutuları kaynak çiti (D1)', () => {
   const kod = fs.readFileSync(path.resolve(__dirname, '../pages/MuhasebePage.tsx'), 'utf8');
   it('iki eşiğin giriş kutusu yazma yetkisi yoksa devre dışı; not iki yerde', () => {
-    expect(kod.match(/disabled=\{!esikYazabilir\}/g)).toHaveLength(2);
+    expect(kod.match(/disabled=\{!esikYazabilir\}/g)).toHaveLength(1);   // hatırlatma günleri: Yönetici + Müdür
+    expect(kod.match(/disabled=\{!limitYazabilir\}/g)).toHaveLength(1);   // onay limiti: yalnız Yönetici
     expect(kod.match(/<EsikNotlari /g)).toHaveLength(2);
+  });
+  it('onay limiti kutusu ve notu limitYazabilir bayrağına bağlı; App bayrağı kancadan sayfaya geçirir', () => {
+    expect(kod).toMatch(/<EsikNotlari yazabilir=\{limitYazabilir\}/);
+    const app = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf8');
+    expect(app).toMatch(/limitYazabilir: esikLimitYazabilir/);
+    expect(app).toMatch(/limitYazabilir=\{esikLimitYazabilir\}/);
   });
 });

@@ -126,6 +126,7 @@ interface Props {
   setP607ReminderDays: (gunler: number[]) => void;
   /** D1: eşiği değiştirme yetkisi (rbac `settings` yazma) ve «kayıtlı değer okunamadı» durumu (useMuhasebeEsikleri). */
   esikYazabilir: boolean;
+  limitYazabilir: boolean;
   esikOkunamadi: boolean;
 
   bankBalance: number;
@@ -250,7 +251,7 @@ export default function MuhasebePage(props: Props) {
     muhasebeTab, setMuhasebeTab, muhasebeAccountingTab, setMuhasebeAccountingTab,
     budgets, setBudgets, allBudgetsFirestore, setAllBudgetsFirestore, budgetDraft, setBudgetDraft, budgetMonth, setBudgetMonth, butceCurrency, setButceCurrency,
     apPurchaseOrders, setApPurchaseOrders, apCurrency, setApCurrency,
-    p607ReminderDays, setP607ReminderDays, esikYazabilir, esikOkunamadi,
+    p607ReminderDays, setP607ReminderDays, esikYazabilir, limitYazabilir, esikOkunamadi,
     bankBalance, setBankBalance, bankBalanceDraft, setBankBalanceDraft, bankBalanceEditing, setBankBalanceEditing, reconMonth, setReconMonth,
     p547BankAccounts, setP547BankAccounts, p547FixedAssets, setP547FixedAssets,
     p548Masraflar, setP548Masraflar, p548Form, setP548Form, p548Draft, setP548Draft,
@@ -2488,8 +2489,8 @@ export default function MuhasebePage(props: Props) {
                           <div className="flex items-center gap-2 text-xs text-gray-500">
                             <label>{mc(tr560).limit}</label>
                             <input type="number" className="apple-input text-xs px-2 py-1 w-24 disabled:opacity-60" value={p560ApprovalThreshold}
-                              disabled={!esikYazabilir} onChange={e => setP560ApprovalThreshold(Number(e.target.value))} />
-                            <EsikNotlari yazabilir={esikYazabilir} okunamadi={esikOkunamadi} dil={currentLanguage} />
+                              disabled={!limitYazabilir} onChange={e => setP560ApprovalThreshold(Number(e.target.value))} />
+                            <EsikNotlari yazabilir={limitYazabilir} okunamadi={esikOkunamadi} dil={currentLanguage} />
                           </div>
                         </div>
                         <div className="space-y-2">

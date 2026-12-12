@@ -53,7 +53,7 @@ vi.mock('pg', async () => {
   return { default: { Pool, Client }, Pool, Client };
 });
 
-vi.setConfig({ testTimeout: 120_000 });
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 240_000 });
 
 interface Pg { query: (sql: string, p?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> }
 const pg = (): Pg => (globalThis as Record<string, unknown>).__esikPg as Pg;
@@ -112,6 +112,7 @@ beforeAll(async () => {
   for (const ad of Object.keys(process.env)) {
     if (/^(STRIPE|RESEND|LUCA|SHOPIFY|SMTP|GEMINI|ANTHROPIC|MIKRO|IYZICO|TRENDYOL|HEPSIBURADA|DHL|UPS|FEDEX|YURTICI|MNG|ARAS|WHATSAPP|FIREBASE|GOOGLE_APPLICATION|OPS_|SERVER_TENANT_|SUPER_ADMIN)/.test(ad)) delete process.env[ad];
   }
+  process.env.SUPER_ADMIN_EMAILS = eposta('esik-sup');   // süper yönetici denetimi için (yukarıdaki temizlikten SONRA)
   globalThis.fetch = (async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
   const casus = vi.spyOn(http, 'createServer');
   await import('../../server.ts');
@@ -131,6 +132,11 @@ beforeAll(async () => {
   await belgeKoy('users', 'esik-muh-a', { email: eposta('esik-muh-a'), role: 'Accounting', companyId: 'FIRMA-A' });
   await belgeKoy('users', 'esik-mud-a', { email: eposta('esik-mud-a'), role: 'Manager', companyId: 'FIRMA-A' });
   await belgeKoy('users', 'esik-muh-c', { email: eposta('esik-muh-c'), role: 'Accounting', companyId: 'FIRMA-C' });
+  await belgeKoy('users', 'esik-adm-e', { email: eposta('esik-adm-e'), role: 'Admin', companyId: 'FIRMA-E' });
+  await belgeKoy('users', 'esik-mud-e', { email: eposta('esik-mud-e'), role: 'Manager', companyId: 'FIRMA-E' });
+  await belgeKoy('users', 'esik-muh-e', { email: eposta('esik-muh-e'), role: 'Accounting', companyId: 'FIRMA-E' });
+  await belgeKoy('users', 'esik-satis-e', { email: eposta('esik-satis-e'), role: 'Sales', companyId: 'FIRMA-E' });
+  await belgeKoy('users', 'esik-sup', { email: eposta('esik-sup'), role: 'Manager', companyId: 'FIRMA-E' });
   await belgeKoy('users', 'esik-muh-d', { email: eposta('esik-muh-d'), role: 'Accounting', companyId: 'FIRMA-D' });
 });
 afterAll(async () => {
@@ -219,5 +225,148 @@ describe('GET /api/muhasebe/esikler — salt okuma ucu (D1)', () => {
     expect(w.s, w.metin).toBe(403);
     const r = await istek('GET', YOL, kimlik('esik-muh-a'));
     expect(r.j.onayLimiti).toBe(100000);
+  });
+});
+
+/**
+ * ONAY LİMİTİNİ YALNIZ YÖNETİCİ DEĞİŞTİRİR (13.12.2026): `settings` yazma hakkı Yönetici + Müdür'dedir (değişmedi); ama belgedeki
+ * `onayLimiti` DEĞERİNİ değiştiren yazma (PUT / PATCH) ve belgeyi silme (limit varsayılana döner) yalnız Yönetici / süper yönetici.
+ * `hatirlatmaGunleri` ve limitin aynı kaldığı yazmalar Müdür'e açık. Hepsi kiracıya özel gerçek anahtar (`FIRMA-E__…`) üstünde.
+ */
+describe('onay limiti — yalnız Yönetici değiştirir', () => {
+  const YOL = '/api/db/settings/muhasebeEsikleri';
+  const GERCEK = 'FIRMA-E__muhasebeEsikleri';
+  const MESAJ = 'Onay limiti yalnız Yönetici tarafından değiştirilebilir.';
+  const belge = async (): Promise<Record<string, unknown> | undefined> =>
+    (await pg().query("SELECT data FROM docs WHERE coll = 'settings' AND id = $1", [GERCEK])).rows[0]?.data as Record<string, unknown> | undefined;
+  const sifirla = (): Promise<unknown> => belgeKoy('settings', GERCEK, { onayLimiti: 60000, hatirlatmaGunleri: [7, 14, 30], companyId: 'FIRMA-E' });
+
+  it('Müdür PATCH ile limiti değiştiremez: 403, ileti açık, değer yerinde', async () => {
+    await sifirla();
+    const r = await istek('PATCH', YOL, kimlik('esik-mud-e'), { onayLimiti: 1 });
+    expect(r.s, r.metin).toBe(403);
+    expect(r.j.error).toBe(MESAJ);
+    expect((await belge())?.onayLimiti).toBe(60000);
+  });
+
+  it('Müdür PUT (birleştirmeli ve birleştirmesiz) ile limiti değiştiremez', async () => {
+    await sifirla();
+    const a = await istek('PUT', `${YOL}?merge=1`, kimlik('esik-mud-e'), { onayLimiti: 1 });
+    expect(a.s, a.metin).toBe(403);
+    const b = await istek('PUT', YOL, kimlik('esik-mud-e'), { onayLimiti: 1, hatirlatmaGunleri: [7, 14, 30] });
+    expect(b.s, b.metin).toBe(403);
+    expect(await belge()).toMatchObject({ onayLimiti: 60000, hatirlatmaGunleri: [7, 14, 30] });
+  });
+
+  it('Müdür PUT ile limit alanını DÜŞÜREMEZ (birleştirmesiz yazım alanı siler)', async () => {
+    await sifirla();
+    const r = await istek('PUT', YOL, kimlik('esik-mud-e'), { hatirlatmaGunleri: [1, 2, 3] });
+    expect(r.s, r.metin).toBe(403);
+    expect((await belge())?.onayLimiti).toBe(60000);
+  });
+
+  it('Müdür limiti aynı bırakıp hatırlatma günlerini değiştirir (PATCH, PUT, iki alan birlikte aynı limitle): 200', async () => {
+    await sifirla();
+    const a = await istek('PATCH', YOL, kimlik('esik-mud-e'), { hatirlatmaGunleri: [3, 6, 9] });
+    expect(a.s, a.metin).toBe(200);
+    const b = await istek('PUT', `${YOL}?merge=1`, kimlik('esik-mud-e'), { hatirlatmaGunleri: [4, 8, 12] });
+    expect(b.s, b.metin).toBe(200);
+    const c = await istek('PATCH', YOL, kimlik('esik-mud-e'), { onayLimiti: 60000, hatirlatmaGunleri: [5, 10, 15] });
+    expect(c.s, c.metin).toBe(200);
+    const d = await istek('PUT', YOL, kimlik('esik-mud-e'), { onayLimiti: 60000, hatirlatmaGunleri: [6, 12, 18] });
+    expect(d.s, d.metin).toBe(200);
+    expect(await belge()).toMatchObject({ onayLimiti: 60000, hatirlatmaGunleri: [6, 12, 18] });
+  });
+
+  it('Müdür limiti METİN olarak yollayamaz (tür değişimi de değişikliktir): 403, değer yerinde', async () => {
+    await sifirla();
+    const a = await istek('PATCH', YOL, kimlik('esik-mud-e'), { onayLimiti: '60000' });
+    expect(a.s, a.metin).toBe(403);
+    const b = await istek('PUT', `${YOL}?merge=1`, kimlik('esik-mud-e'), { onayLimiti: '60000' });
+    expect(b.s, b.metin).toBe(403);
+    expect((await belge())?.onayLimiti).toBe(60000);
+  });
+
+  // Karşılaştırmanın tabanı kiracının KENDİ belgesidir (okuma ucunun baktığı belge). Belge yokken birleştirme tabanı eski ortak
+  // belgeden okunur; oradaki limit kiracıya Müdür yazımıyla taşınırsa etkin limit Yönetici olmadan değişmiş olurdu.
+  it('kiracının kendi belgesi yokken eski ortak belgedeki limit Müdür yazımıyla kiracıya TAŞINMAZ: 403, belge doğmaz; Yönetici yazar', async () => {
+    await pg().query("DELETE FROM docs WHERE coll = 'settings' AND id = $1", [GERCEK]);
+    await belgeKoy('settings', 'muhasebeEsikleri', { onayLimiti: 999999, hatirlatmaGunleri: [1, 2, 3] });
+    const a = await istek('PATCH', YOL, kimlik('esik-mud-e'), { hatirlatmaGunleri: [3, 6, 9] });
+    expect(a.s, a.metin).toBe(403);
+    expect(a.j.error).toBe(MESAJ);
+    const b = await istek('PUT', `${YOL}?merge=1`, kimlik('esik-mud-e'), { hatirlatmaGunleri: [3, 6, 9] });
+    expect(b.s, b.metin).toBe(403);
+    expect(await belge()).toBeUndefined();
+    const oku = await istek('GET', '/api/muhasebe/esikler', kimlik('esik-mud-e'));
+    expect(oku.j).toMatchObject({ onayLimiti: 50000, kayitli: false });
+    // Müdür, eski ortak belge yokken (birleştirme tabanı boş) hatırlatma günlerini yazabilir: limit alanı hiç doğmaz.
+    await pg().query("DELETE FROM docs WHERE coll = 'settings' AND id = 'muhasebeEsikleri'");
+    const c = await istek('PATCH', YOL, kimlik('esik-mud-e'), { hatirlatmaGunleri: [3, 6, 9] });
+    expect(c.s, c.metin).toBe(200);
+    expect(await belge()).toMatchObject({ hatirlatmaGunleri: [3, 6, 9] });
+    expect((await belge())?.onayLimiti).toBeUndefined();
+    // Yönetici eski ortak belge varken de yazar (birleştirme tabanı değişmedi).
+    await pg().query("DELETE FROM docs WHERE coll = 'settings' AND id = $1", [GERCEK]);
+    await belgeKoy('settings', 'muhasebeEsikleri', { onayLimiti: 999999, hatirlatmaGunleri: [1, 2, 3] });
+    const y = await istek('PATCH', YOL, kimlik('esik-adm-e'), { hatirlatmaGunleri: [4, 8, 12] });
+    expect(y.s, y.metin).toBe(200);
+    expect(await belge()).toMatchObject({ onayLimiti: 999999, hatirlatmaGunleri: [4, 8, 12] });
+  });
+
+  it('Müdür belgeyi SİLEMEZ (limit varsayılana dönerdi): 403, belge duruyor', async () => {
+    await sifirla();
+    const r = await istek('DELETE', YOL, kimlik('esik-mud-e'));
+    expect(r.s, r.metin).toBe(403);
+    expect(r.j.error).toBe(MESAJ);
+    expect((await belge())?.onayLimiti).toBe(60000);
+  });
+
+  it('Yönetici PATCH / PUT ile limiti değiştirir, belgeyi siler: 200', async () => {
+    await sifirla();
+    const a = await istek('PATCH', YOL, kimlik('esik-adm-e'), { onayLimiti: 61000 });
+    expect(a.s, a.metin).toBe(200);
+    expect((await belge())?.onayLimiti).toBe(61000);
+    const b = await istek('PUT', `${YOL}?merge=1`, kimlik('esik-adm-e'), { onayLimiti: 62000 });
+    expect(b.s, b.metin).toBe(200);
+    const c = await istek('PUT', YOL, kimlik('esik-adm-e'), { onayLimiti: 63000, hatirlatmaGunleri: [1, 2, 3] });
+    expect(c.s, c.metin).toBe(200);
+    expect(await belge()).toMatchObject({ onayLimiti: 63000, hatirlatmaGunleri: [1, 2, 3] });
+    const d = await istek('DELETE', YOL, kimlik('esik-adm-e'));
+    expect(d.s, d.metin).toBe(200);
+    expect(await belge()).toBeUndefined();
+  });
+
+  it('süper yönetici (rolü Müdür olsa da) limiti değiştirir ve belgeyi siler: 200', async () => {
+    await sifirla();
+    const a = await istek('PATCH', YOL, kimlik('esik-sup'), { onayLimiti: 64000 });
+    expect(a.s, a.metin).toBe(200);
+    expect((await belge())?.onayLimiti).toBe(64000);
+    const d = await istek('DELETE', YOL, kimlik('esik-sup'));
+    expect(d.s, d.metin).toBe(200);
+  });
+
+  it('Satış ve Muhasebe eskisi gibi 403 (yazma ve silme); değer yerinde', async () => {
+    await sifirla();
+    for (const uid of ['esik-satis-e', 'esik-muh-e']) {
+      expect((await istek('PATCH', YOL, kimlik(uid), { onayLimiti: 1 })).s).toBe(403);
+      expect((await istek('PUT', `${YOL}?merge=1`, kimlik(uid), { hatirlatmaGunleri: [1, 2, 3] })).s).toBe(403);
+      expect((await istek('DELETE', YOL, kimlik(uid))).s).toBe(403);
+    }
+    expect(await belge()).toMatchObject({ onayLimiti: 60000, hatirlatmaGunleri: [7, 14, 30] });
+  });
+
+  it('kiracı ayrımı: başka kiracının Yöneticisi bu belgeye dokunmaz; kendi belgesi kendi kiracısında doğar', async () => {
+    await sifirla();
+    const r = await istek('PATCH', YOL, kimlik('esik-adm-a'), { onayLimiti: 9 });
+    expect(r.s, r.metin).toBe(200);
+    expect((await belge())?.onayLimiti).toBe(60000);
+    expect((await pg().query("SELECT data FROM docs WHERE coll = 'settings' AND id = 'FIRMA-A__muhasebeEsikleri'")).rows[0].data).toMatchObject({ onayLimiti: 9 });
+  });
+
+  it('YENİ ENGEL YALNIZ BU BELGE: Müdür öteki ayar belgesine yazmaya devam eder (yetki değişmedi)', async () => {
+    await belgeKoy('settings', 'FIRMA-E__workingCapital', { onayLimiti: 5, companyId: 'FIRMA-E' });
+    const r = await istek('PATCH', '/api/db/settings/workingCapital', kimlik('esik-mud-e'), { onayLimiti: 6 });
+    expect(r.s, r.metin).toBe(200);
   });
 });

@@ -1826,7 +1826,7 @@ function AppContent() {
   const {
     onayLimiti: p560ApprovalThreshold, onayLimitiAyarla: setP560ApprovalThreshold,
     hatirlatmaGunleri: p607ReminderDays, hatirlatmaGunleriAyarla: setP607ReminderDays,
-    yazabilir: esikYazabilir, okunamadi: esikOkunamadi,
+    yazabilir: esikYazabilir, limitYazabilir: esikLimitYazabilir, okunamadi: esikOkunamadi,
   } = useMuhasebeEsikleri(isAuthReady && !!veriOturumu && !!userRole && !mfaChallenge && !disRol, currentLanguage, toast, userRole);
   // ── Phase 561: MRP Reorder Suggestions ────────────────────────────────────
   const [p561ShowAll, setP561ShowAll] = useState(false);
@@ -5748,6 +5748,7 @@ function AppContent() {
                 p607ReminderDays={p607ReminderDays}
                 setP607ReminderDays={setP607ReminderDays}
                 esikYazabilir={esikYazabilir}
+                limitYazabilir={esikLimitYazabilir}
                 esikOkunamadi={esikOkunamadi}
                 bankBalance={bankBalance}
                 setBankBalance={setBankBalance}
