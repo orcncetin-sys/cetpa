@@ -37,7 +37,7 @@ export function rolMu(v: unknown): v is AppRole {
 /** Yalnız Admin/Manager'ın okuyup yazabileceği hassas koleksiyonlar. */
 export const ADMIN_ONLY_COLLECTIONS = new Set(['users', 'settings', 'invites', 'subscriptions', 'paymentHistory', 'backupConfigs']);
 /** Append-only: yalnız ekleme (POST). Güncelleme/silme kimseye yok. */
-export const APPEND_ONLY_COLLECTIONS = new Set(['auditLog', 'syncLog', 'clientErrors']);
+export const APPEND_ONLY_COLLECTIONS = new Set(['auditLog', 'syncLog']);
 /** Public write: Halka açık formlar (kimlik doğrulaması olmadan yazılabilir). */
 export const PUBLIC_WRITE_COLLECTIONS = new Set(['demoRequests', 'partnerApplications']);
 /**
@@ -56,9 +56,14 @@ export const PUBLIC_WRITE_COLLECTIONS = new Set(['demoRequests', 'partnerApplica
  * (`POST /api/magaza-talepleri`, `…/:id/icerik`, `…/:id/sil` — yazma işlevleri `src/server/kanal/magazaIcerik.ts`; silme yetkisi
  * `magazaTalepSilmeYetkisi`): bu sınıf DEĞİŞMEZ, `/api/db` koleksiyona yine yazamaz. OKUMA kuralı `COLLECTION_PERMISSIONS`'tadır.
  *
+ * `clientErrors` (YY-1.1, 12.12.2026): tarayıcı hatası YALNIZ sunucu ucundan yazılır (`POST /api/istemci-hatasi`: kiracı, kullanıcı ve rol
+ * sunucuda damgalanır, alanlar beyaz listeden geçer, kişisel veri süzülür, sel sınırlanır). Eskiden APPEND_ONLY sınıfındaydı ve
+ * herhangi bir personel rolü genel `/api/db/clientErrors` ucuyla 10 MB'a kadar serbest biçimli kayıt ekleyebiliyordu. Yazma ve silme
+ * Yönetici DÂHİL kapanır (ikisi de daralma); OKUMA bugünküyle aynı (Yönetici, Müdür). 90 günlük saklama silmesi ham SQL'dir, etkilenmez.
+ *
  * `SERVER_ONLY_COLLECTIONS`'tan (collections.ts) FARKI: o sınıf okumaya da kapalıdır (/api/db ve akış).
  */
-export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri']);
+export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri', 'clientErrors']);
 
 /**
  * Mağaza talebi İŞLEM yetkisi (dilim 2a, V3): site panelini görebilen ve aşama / açıklama / kalem teslim yazabilen roller =
@@ -110,6 +115,9 @@ const COLLECTION_PERMISSIONS: Record<string, { read: AppRole[], write: AppRole[]
   // ve hiçbir dış rol (B2B, Dealer) göremez — talep müşterinin adını / telefonunu / adresini taşır.
   // `write: []` BİLEREK boş ama tek başına YETMEZ (Yönetici kısa yolu): yazma / silme kapısı `SUNUCU_YAZAR_COLLECTIONS`.
   magazaTalepleri: { read: ['Admin', 'Manager', 'Sales'], write: [] },
+  // Tarayıcı hata kayıtları (YY-1.1): okuma bugünkü APPEND_ONLY dalıyla aynı (Yönetici, Müdür); yazma yalnız sunucu ucundan
+  // (`SUNUCU_YAZAR_COLLECTIONS`; `write: []` tek başına YETMEZ — Yönetici kısa yolu).
+  clientErrors: { read: ['Admin', 'Manager'], write: [] },
   leads: { read: ['Admin', 'Manager', 'Sales', 'Accounting', 'Purchasing'], write: ['Admin', 'Manager', 'Sales'] },
   customers: { read: ['Admin', 'Manager', 'Sales', 'Accounting'], write: ['Admin', 'Manager', 'Sales'] },
   // DIŞ ROL YOK (2026-10-11, şartname «dış rol kapanışı» D1): bu satırların altısında (orders, recurringOrders, priceLists,

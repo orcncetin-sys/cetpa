@@ -838,12 +838,14 @@ describe('rol OKUNAMADI → 503 (ret değil); başarılı okuma önbelleği payl
 
 // ── 2026-10-21 (şartname «müşteri siparişlerim» H4): yalnız dış rol izin listesi ─────────────────────────────────────────────
 describe('H4 — yalnız dış rol izin listesi: müşteri ekranı köprüsünün iki ucu (gerçek HTTP)', () => {
-  const IKI_UC = DIS_ROL_IZINLI_YOLLAR.flatMap(i => i.yontemler.map(y => [y, i.yol] as const));
+  const TUM_UC = DIS_ROL_IZINLI_YOLLAR.flatMap(i => i.yontemler.map(y => [y, i.yol] as const));
+  /** Müşteri ekranı köprüsünün iki ucu (gövde ve yanıt biçimi köprünündür); hata bildirimi ucu aşağıda AYRI sınanır. */
+  const IKI_UC = TUM_UC.filter(([, yol]) => yol.startsWith('/api/magaza-bayi/'));
 
-  it('liste iki uç ve ikisi de gerçek zincirde `requireAuth`\'lı (rota dökümü)', () => {
-    expect(IKI_UC.map(([y, yol]) => `${y} ${yol}`)).toEqual(['POST /api/magaza-bayi/yetki-kodu', 'GET /api/magaza-bayi/hesap']);
+  it('liste üç uç ve üçü de gerçek zincirde `requireAuth`\'lı (rota dökümü; üçüncüsü YY-1.1 hata bildirimi)', () => {
+    expect(TUM_UC.map(([y, yol]) => `${y} ${yol}`)).toEqual(['POST /api/magaza-bayi/yetki-kodu', 'GET /api/magaza-bayi/hesap', 'POST /api/istemci-hatasi']);
     const { uclar } = rotaDokumu();
-    for (const [y, yol] of IKI_UC) expect(uclar.filter(u => u.yontem === y && u.desen === yol), `${y} ${yol}`).toHaveLength(1);
+    for (const [y, yol] of TUM_UC) expect(uclar.filter(u => u.yontem === y && u.desen === yol), `${y} ${yol}`).toHaveLength(1);
   });
 
   it('üç rolsüz tür (belgesiz, rolsüz, rol alanı bozuk) iki uçta 403 `ROL_YOK` — boğaz reddeder, işleyici koşmaz (yanıt köprünün `kod`unu taşımaz)', async () => {
@@ -867,6 +869,25 @@ describe('H4 — yalnız dış rol izin listesi: müşteri ekranı köprüsünü
       // Aynı hesap listede OLMAYAN uçta yine boğazın reddini alır.
       const ret = await istek('GET', '/api/magaza-bayi/hesap/', b);
       expect([ret.s, ret.j.code]).toEqual([403, 'DIS_ROL']);
+    }
+  });
+
+  // YY-1.1 (12.12.2026): tarayıcı hata bildirimi YALNIZ dış rol listesinde; rolsüz üç tür 403 ROL_YOK, dış rol boğazdan geçer.
+  it('POST /api/istemci-hatasi: rolsüz üç tür 403 `ROL_YOK`; dış rol (Bayi, B2B) boğazı geçer (kayıt kiracıya damgalı); okuma ucu (GET /api/istemci-hatalari) dış role KAPALI', async () => {
+    const govde = { tur: 'react-sinir', ileti: 'sinir testi', sekme: 'orders' };
+    for (const k of ['belgesiz', 'rolsuz', 'cop'] as const) {
+      const { b } = await kimlik(k, 'hata-bildirimi');
+      const r = await istek('POST', '/api/istemci-hatasi', b, govde);
+      expect([k, r.s, r.j.code]).toEqual([k, 403, 'ROL_YOK']);
+    }
+    for (const k of ['Dealer', 'B2B'] as const) {
+      const { uid, b } = await kimlik(k, 'hata-bildirimi');
+      const r = await istek('POST', '/api/istemci-hatasi', b, govde);
+      expect([k, r.s, r.j.kaydedildi], r.metin).toEqual([k, 200, true]);
+      const yazilan = (await pg().query("SELECT data FROM docs WHERE coll = 'clientErrors' AND data->>'userId' = $1", [uid])).rows[0]?.data as Record<string, unknown> | undefined;
+      expect(yazilan).toMatchObject({ companyId: KIRACI, rol: k, sekme: 'orders' });
+      const oku = await istek('GET', '/api/istemci-hatalari', b);
+      expect([k, oku.s, oku.j.code]).toEqual([k, 403, 'DIS_ROL']);
     }
   });
 });

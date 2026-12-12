@@ -275,6 +275,9 @@ const izinli = (): readonly string[] => [
   'GET /api/settings/exchange-rates',   // kimlik istemez (giriş sayfasında da çağrılır)
   'POST /api/hit',                      // kimlik istemez (sayfa sayacı)
   'GET /api/surum',                     // kimlik istemez («yeni sürüm» şeridi; 5 dk'da bir — 2 sn'lik açılış ölçümünde görünmez)
+  // YY-1.1 (12.12.2026): tarayıcı hata bildirimi YALNIZ dış rol oturumunda izinlidir (sunucuda `DIS_ROL_IZINLI_YOLLAR`); ROLSÜZ oturumda istemci
+  // hiç göndermez, o yüzden rolsüzde bu istek yine «izin dışı» sayılır (çit gevşemez). Bildirimin kendisi `errorLogger` testlerinde sınanır.
+  ...(EXTERNAL_ROLES.some(r => r === durum.rol) ? ['POST /api/istemci-hatasi'] : []),
 ];
 const izinDisi = () => { const izin = izinli(); return [...new Set(istekler.map(i => `${i.yontem} ${i.yol}`))].filter(i => !izin.includes(i)).sort(); };
 const akisKoleksiyonlari = () => akislar.flatMap(u => decodeURIComponent(u.split('colls=')[1]?.split('&')[0] ?? '').split(','));
@@ -1160,8 +1163,16 @@ describe('kendiliğinden yenileme YOK (S4): eksik parça hatası sayfayı yenile
     expect(govde).not.toMatch(/setTimeout\(\(\) => window\.location\.reload\(\)/);
     expect(govde).not.toMatch(/cetpa_chunk_reload/);
     expect(govde).toMatch(/if \(isChunkError\) this\.parcaHatasindanYenile\(\);/);
-    // `componentDidCatch` yalnız günlüğe yazar.
-    const yakala = govde.slice(govde.indexOf('componentDidCatch(error: Error) {'), govde.indexOf('private parcaHatasindanYenile() {'));
+    // `componentDidCatch` yalnız günlüğe yazar ve hatayı bildirir (YY-1.1 K4: imza `(error, info)`; bildirim TEK çağrı). Dilim BOŞ OLAMAZ:
+    // çapa bulunamazsa `indexOf` -1 verir ve `slice` sessizce başka bir parça (ya da boş) döndürür — yasak sözcük sınaması boşa geçerdi.
+    const yakalaBas = govde.indexOf('componentDidCatch(error: Error, info: React.ErrorInfo) {');
+    const yakalaSon = govde.indexOf('private parcaHatasindanYenile() {');
+    expect(yakalaBas).toBeGreaterThan(-1);
+    expect(yakalaSon).toBeGreaterThan(-1);
+    expect(yakalaSon).toBeGreaterThan(yakalaBas);
+    const yakala = govde.slice(yakalaBas, yakalaSon);
+    expect(yakala.trim().length).toBeGreaterThan(0);
+    expect(yakala.match(/hatayiBildir\(/g)).toHaveLength(1);
     expect(yakala).not.toMatch(/reload|sessionStorage|serviceWorker|caches/);
   });
   it('şerit App kökünde, hata sınırının DIŞINDA tek kez bağlı («yazıldı ama bağlanmadı» çiti)', () => {

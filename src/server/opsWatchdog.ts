@@ -24,6 +24,7 @@ import { zamanla, isGunu } from './zamanla.js';
 import { smtpYapilandirmasi, smtpDogrula } from './smtpPosta.js';
 import { ortamdanKiraci } from './kiraciOrtami.js';
 import { bakimKilidiDenetimi, bakimKilidiVar } from './bakimKilidi.js';
+import { BEKCI_CEKIRDEK_SQL, CEKIRDEK_HATA_SQL, DIS_ROL_KAYDI_SQL } from './istemciHatasiBelgesi.js';
 import { magazaSayaclari, magazaTakipSayaclari } from './routes/magazaRoutes.js';
 import { magazaPanelSayaclari } from './routes/magazaPanelZinciri.js';
 import { magazaBayiSayaclari } from './routes/magazaBayiZinciri.js';
@@ -77,6 +78,18 @@ export interface OpsDeps {
    * Biri yoksa bayi köprüsünün ERP uçları ve bütün `/api/magaza/bayi/*` uçları 503 `bayi-yapilandirilmamis` döner.
    */
   magazaBayiYapilandirmasi: () => { anahtarVar: boolean; donusVar: boolean };
+}
+
+/** `client_errors` kontrolünün geçti / kaldı eşiği: son 24 saatte ÇEKİRDEK hata sayısı. */
+export const CLIENT_HATA_ESIGI = 50;
+
+/**
+ * `client_errors` sonucu (saf; YY-1.1): eşik yalnız çekirdek hata sayısıdır, gürültü ve sekme × sürüm kırılımı BİLGİdir.
+ * Kırılım boşsa (çekirdek hata yok) metne eklenmez.
+ */
+export function istemciHatasiBekciSonucu(cekirdek: number, gurultu: number, enCok: ReadonlyArray<{ sekme: string; surum: string; n: number }>, disRol?: number): { ok: boolean; detail: string } {
+  const kirilim = enCok.length ? `; en çok: ${enCok.map(e => `${e.sekme}/${e.surum} ${e.n}`).join(', ')}` : '';
+  return { ok: cekirdek <= CLIENT_HATA_ESIGI, detail: `son 24 saatte ${cekirdek} çekirdek client hatası (eşik ≤${CLIENT_HATA_ESIGI}); gürültü ${gurultu} (bilgi)${disRol ? `; dış rol çekirdek türü ${disRol} (eşiğe katılmaz)` : ''}${kirilim}` };
 }
 
 /** Kayit saklama sureleri. Hem bekci (asim var mi?) hem saklamaSuresiUygula
@@ -1001,10 +1014,22 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
     const havuz = deps().getPgPool();
     if (!havuz) add('client_errors', true, 'deps().getPgPool() yok, atlandı');
     else {
-      const { rows } = await havuz.query(
-        "SELECT count(*)::int AS n FROM docs WHERE coll = 'clientErrors' AND updated_at > now() - interval '24 hours'");
-      const n = rows[0]?.n ?? 0;
-      add('client_errors', n <= 50, `son 24 saatte ${n} client hatası (eşik ≤50)`);
+      // YY-1.1 (12.12.2026): eşik YALNIZ çekirdek türleri sayar (`error`, `unhandledrejection`, `react-sinir`; eski şemalı kayıt çekirdek sayılır);
+      // `sessiz` / `parca` / `diger` gürültüdür ve yalnız BİLGİ olarak eklenir. Geçti / kaldı eşiği (≤ 50) DEĞİŞMEDİ. Ayrıntıya son 24 saatin
+      // en çok hata veren üç sekmesi × sürümü girer (bütün kiracılar toplamı: bekçi operatör görünümüdür).
+      const sayilar = await havuz.query(
+        `SELECT (count(*) FILTER (WHERE ${BEKCI_CEKIRDEK_SQL}))::int AS cekirdek, (count(*) FILTER (WHERE NOT ${BEKCI_CEKIRDEK_SQL}))::int AS gurultu,
+                (count(*) FILTER (WHERE ${CEKIRDEK_HATA_SQL} AND ${DIS_ROL_KAYDI_SQL}))::int AS dis_rol
+           FROM docs WHERE coll = 'clientErrors' AND updated_at > now() - interval '24 hours'`);
+      const en = await havuz.query(
+        `SELECT COALESCE(NULLIF(data->>'sekme', ''), 'bilinmiyor') AS sekme, COALESCE(NULLIF(data->>'surum', ''), 'bilinmiyor') AS surum, count(*)::int AS n
+           FROM docs WHERE coll = 'clientErrors' AND updated_at > now() - interval '24 hours' AND ${BEKCI_CEKIRDEK_SQL}
+          GROUP BY 1, 2 ORDER BY n DESC, sekme, surum LIMIT 3`);
+      const satir = sayilar.rows[0];
+      if (!satir) throw new Error('client_errors sayımı satır döndürmedi');   // toplulaştırma sorgusu her zaman TEK satır döner; yoksa sessizce 0 sayılmaz
+      const r = istemciHatasiBekciSonucu(Number(satir.cekirdek), Number(satir.gurultu),
+        en.rows.map(x => ({ sekme: String(x.sekme), surum: String(x.surum), n: Number(x.n) })), Number(satir.dis_rol));
+      add('client_errors', r.ok, r.detail);
     }
   } catch (e) { add('client_errors', false, e instanceof Error ? e.message : String(e)); }
 

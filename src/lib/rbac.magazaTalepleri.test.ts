@@ -305,7 +305,7 @@ describe('magazaTalepSilmeYetkisi (dilim 2b, V17)', () => {
     for (const rol of APP_ROLES) if (magazaTalepSilmeYetkisi(rol)) expect(magazaTalepIslemYetkisi(rol), rol).toBe(true);
   });
   it('`/api/db` yolu AÇILMADI: `SUNUCU_YAZAR_COLLECTIONS` değişmedi — Yönetici dâhil hiçbir rol koleksiyona `write` / `delete` yapamaz', () => {
-    expect([...SUNUCU_YAZAR_COLLECTIONS]).toEqual(['magazaTalepleri']);
+    expect([...SUNUCU_YAZAR_COLLECTIONS]).toEqual(['magazaTalepleri', 'clientErrors']);   // clientErrors: 12.12.2026, YY-1.1 (rbac.clientErrors.test.ts)
     for (const rol of APP_ROLES) {
       expect(isAllowed(rol, MAGAZA_TALEP_KOLEKSIYONU, 'write'), rol).toBe(false);
       expect(isAllowed(rol, MAGAZA_TALEP_KOLEKSIYONU, 'delete'), rol).toBe(false);

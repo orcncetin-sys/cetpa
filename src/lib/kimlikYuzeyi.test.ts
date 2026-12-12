@@ -206,14 +206,16 @@ describe('kimlikYuzeyiKarari — süper yönetici → iç rol → izin listesi �
 });
 
 // ── Yalnız dış rol izin listesi (2026-10-21, şartname «müşteri siparişlerim» H4) ─────────────────────────────────────────────
-describe('yalnız dış rol izin listesi — müşteri ekranı köprüsünün iki ERP ucu; rolsüze AÇILMAZ', () => {
+describe('yalnız dış rol izin listesi — müşteri ekranı köprüsünün iki ERP ucu + tarayıcı hata bildirimi; rolsüze AÇILMAZ', () => {
   const g = (ek: Partial<KimlikYuzeyiGirdisi>): KimlikYuzeyiGirdisi => ({ superAdmin: false, rol: null, yontem: 'GET', hedef: '/api/db/inventory', uid: UID, ...ek });
-  const IKI_UC: Array<[string, string]> = [['POST', '/api/magaza-bayi/yetki-kodu'], ['GET', '/api/magaza-bayi/hesap']];
+  // `IKI_UC` adı korundu (aşağıdaki döngüler); YY-1.1'den beri üçüncü satır tarayıcı hata bildirimidir.
+  const IKI_UC: Array<[string, string]> = [['POST', '/api/magaza-bayi/yetki-kodu'], ['GET', '/api/magaza-bayi/hesap'], ['POST', '/api/istemci-hatasi']];
 
-  it('liste TAM iki satır, `:uid` yer tutucusu yok, dondurulmuş; rolsüz liste DEĞİŞMEDİ (dokuz satır)', () => {
+  it('liste TAM üç satır, `:uid` yer tutucusu yok, dondurulmuş; rolsüz liste DEĞİŞMEDİ (dokuz satır)', () => {
     expect(DIS_ROL_IZINLI_YOLLAR.map(i => `${i.yontemler.join('|')} ${i.yol}`)).toEqual([
       'POST /api/magaza-bayi/yetki-kodu',
       'GET /api/magaza-bayi/hesap',
+      'POST /api/istemci-hatasi',
     ]);
     for (const i of DIS_ROL_IZINLI_YOLLAR) { expect(i.yol, i.yol).not.toContain(KENDI_UID); expect(i.neden.length, i.yol).toBeGreaterThan(10); }
     expect(Object.isFrozen(DIS_ROL_IZINLI_YOLLAR)).toBe(true);
@@ -236,6 +238,23 @@ describe('yalnız dış rol izin listesi — müşteri ekranı köprüsünün ik
         expect(kimlikYuzeyiKarari(g({ rol, yontem, hedef })), `${JSON.stringify(rol)} ${yontem} ${hedef}`).toEqual({ gecer: false, kod: 'ROL_YOK' });
       }
     }
+  });
+
+  it('YY-1.1: hata bildirimi ucu YALNIZ POST ve yalnız kurallı yazımla geçer; GET, eğik çizgi, büyük harf, ek parça → DIS_ROL; rolsüz → ROL_YOK', () => {
+    for (const rol of EXTERNAL_ROLES) {
+      for (const [yontem, hedef] of [
+        ['GET', '/api/istemci-hatasi'], ['PUT', '/api/istemci-hatasi'], ['DELETE', '/api/istemci-hatasi'], ['POST', '/api/istemci-hatasi/'],
+        ['POST', '/API/istemci-hatasi'], ['POST', '/api/ISTEMCI-HATASI'], ['POST', '/api/istemci-hatasi/x'], ['POST', '/api/istemci-hatalari'],
+        ['GET', '/api/istemci-hatalari'], ['POST', '/api//istemci-hatasi'], ['POST', '/api/istemci%2Dhatasi'],
+      ] as const) {
+        expect(kimlikYuzeyiKarari(g({ rol, yontem, hedef })), `${rol} ${yontem} ${hedef}`).toEqual({ gecer: false, kod: 'DIS_ROL' });
+      }
+    }
+    // Okuma ucu (`GET /api/istemci-hatalari`) hiçbir listede YOK: Yönetici kartı iç rol ucudur.
+    expect(ROLSUZ_IZINLI_YOLLAR.some(i => i.yol.includes('istemci-hata'))).toBe(false);
+    expect(DIS_ROL_IZINLI_YOLLAR.some(i => i.yol === '/api/istemci-hatalari')).toBe(false);
+    expect(kimlikYuzeyiKarari(g({ rol: null, yontem: 'POST', hedef: '/api/istemci-hatasi' }))).toEqual({ gecer: false, kod: 'ROL_YOK' });
+    expect(kimlikYuzeyiKarari(g({ rol: 'Sales', yontem: 'POST', hedef: '/api/istemci-hatasi' }))).toEqual({ gecer: true, neden: 'ic-rol' });
   });
 
   it('dış rolde yanlış yöntem, sondaki eğik çizgi, büyük harfli yol, ek parça → DIS_ROL (karakteri karakterine)', () => {

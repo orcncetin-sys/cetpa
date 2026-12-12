@@ -73,7 +73,7 @@ export interface DisRolIzinliYol {
 
 /**
  * YALNIZ DIŞ ROL İZİN LİSTESİ (2026-10-21, şartname «müşteri siparişlerim» H4) — müşteri / bayi ekranı köprüsünün ERP kökenindeki
- * iki ucu. Bu uçlar dış role açık olmak ZORUNDA (müşteri ERP hesabıyla girer) ama giriş ekranından hesap açan ROLSÜZ hesaba
+ * iki ucu (+ 12.12.2026'dan beri tarayıcı hata bildirimi). Bu uçlar dış role açık olmak ZORUNDA (müşteri ERP hesabıyla girer) ama giriş ekranından hesap açan ROLSÜZ hesaba
  * açılmamalı: o yüzden `ROLSUZ_IZINLI_YOLLAR`'a satır EKLENMEDİ; karar adımı `disRolMu(rol)` doğruysa bu listeye bakar. Uçların
  * kendi kapısı ayrıca bağ kaydını, kiracıyı, giriş sağlayıcısını ve giriş anını ölçer (routes/magazaErpRoutes `bayiKopruYetkisi`).
  * Liste değişince kimlikYuzeyi.test.ts (TAMAMI sabitlenmiş) ve zincir testi kırılır.
@@ -81,6 +81,10 @@ export interface DisRolIzinliYol {
 export const DIS_ROL_IZINLI_YOLLAR: readonly DisRolIzinliYol[] = Object.freeze(([
   { yontemler: ['POST'], yol: '/api/magaza-bayi/yetki-kodu', neden: 'müşteri ekranı köprüsü: bağlı carinin hesabı için tek kullanımlık yetki kodu' },
   { yontemler: ['GET'], yol: '/api/magaza-bayi/hesap', neden: 'müşteri ekranı köprüsünün onay sayfası: bağ kaydındaki firma adı (yalnız `firma`)' },
+  // YY-1.1 (12.12.2026, tarayıcı hata bildirimi): dış rol ekranı da çökebilir; bildirimi YALNIZ dış rol listesine girer — rolsüz hesap
+  // (giriş ekranından açılmış, rol almamış) 403 `ROL_YOK` alır, istemci rolsüz oturumda hiç göndermez. Uç yalnız çağıranın KENDİ
+  // kiracısına, alan beyaz listeli, kişisel veri süzgeçli, boyut ve sel sınırlı bir kayıt ekler; kayıt okumaz, dış sistem kullanmaz.
+  { yontemler: ['POST'], yol: '/api/istemci-hatasi', neden: 'tarayıcı hata bildirimi: çağıranın kendi kiracısına tek kayıt (alan beyaz listesi, süzgeç, sel sınırı sunucuda)' },
 ] satisfies DisRolIzinliYol[]).map(izin => Object.freeze({ ...izin, yontemler: Object.freeze([...izin.yontemler]) })));
 
 /** (yöntem, yol) yalnız-dış-rol listesinde mi? Karşılaştırma karakteri karakterine (rolsüz listeyle aynı kural; uid yok). */

@@ -237,6 +237,15 @@ describe('tavan ve muafiyet politikası', () => {
     for (const originalUrl of ['/api/hitx', '/api/hit/x', '/api/hit/', '/API/HIT', '/api/x', undefined])
       expect(apiSinirindanMuaf({ method: 'POST', originalUrl }), String(originalUrl)).toBe(false);
   });
+  it('YY-1.1 hata bildirimi ucu: yalnız POST ve birebir yol muaf; GET (okuma ucu dâhil), sondaki eğik çizgi, büyük harf, benzer ad genel kovada sayılır', () => {
+    for (const originalUrl of ['/api/istemci-hatasi', '/api/istemci-hatasi?x=1', '/api/istemci-hatasi#x'])
+      expect(apiSinirindanMuaf({ method: 'POST', originalUrl }), originalUrl).toBe(true);
+    for (const method of ['GET', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', undefined])
+      expect(apiSinirindanMuaf({ method, originalUrl: '/api/istemci-hatasi' }), String(method)).toBe(false);
+    for (const originalUrl of ['/api/istemci-hatasi/', '/API/ISTEMCI-HATASI', '/api/Istemci-Hatasi', '/api/istemci-hatasi/x', '/api/istemci-hatasix', '/api/istemci-hatalari'])
+      expect(apiSinirindanMuaf({ method: 'POST', originalUrl }), originalUrl).toBe(false);
+    expect(apiSinirindanMuaf({ method: 'GET', originalUrl: '/api/istemci-hatalari' })).toBe(false);          // Yönetici kartı genel kovada KALIR
+  });
 });
 
 describe('istekBasinaBirKez — aynı sınırlayıcı bir isteği iki kez saymaz', () => {

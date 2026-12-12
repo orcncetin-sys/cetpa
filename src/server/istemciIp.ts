@@ -257,10 +257,12 @@ export function kimligeGoreTavan(dep: SinirBagimliliklari, kimliksiz: number, ki
  * Genel `/api` sınırlayıcısından MUAF yollar (yalnız POST) — her birinin KENDİ sınırlayıcısı vardır (çit: hizSiniri.degismez.test.ts):
  *  • `/api/hit`: sayfa sayacı. Kimlik taşıyamaz (sendBeacon), her sayfa geçişinde gider; genel IP kovasında sayılsaydı bir ofisin
  *    sayfa geçişleri aynı IP'nin kur / takip / form isteklerini 429'a düşürürdü (ölçüldü: 300 sayaç isteğinden sonra kur 429).
+ *  • `/api/istemci-hatasi` (YY-1.1): tarayıcı hata bildirimi. Hata seli (bir ekranın döngüye girmesi) genel kullanıcı kovasını (600 / 15 dk) doldurup
+ *    kullanıcının BÜTÜN öbür isteklerini 429'a düşürürdü; uç kendi kovasında (kullanıcı başına 30 / 5 dk, `istemciHataLimiter`) sayılır.
  *  • imzalı sağlayıcı webhook'ları: gönderen tek çıkış IP'sinden toplu teslim eder; genel tavan (300 / 15 dk) teslimatı reddettirir,
  *    art arda ret aboneliğin kaldırılmasına gider. İmza doğrulaması asıl kapıdır; sel için ayrı, yüksek tavanlı sınırlayıcı var.
  */
-export const API_SINIRINDAN_MUAF_YOLLAR: readonly string[] = ['/api/hit', '/api/shopify/webhook', '/api/stripe/webhook'];
+export const API_SINIRINDAN_MUAF_YOLLAR: readonly string[] = ['/api/hit', '/api/istemci-hatasi', '/api/shopify/webhook', '/api/stripe/webhook'];
 const muafYollar = new Set(API_SINIRINDAN_MUAF_YOLLAR);
 /**
  * Muafiyet yalnız POST içindir: muaf yolların kendi sınırlayıcısı POST zincirine bağlıdır. Yönteme bakılmasaydı aynı yola giden

@@ -8,7 +8,6 @@ import {
 import { db, storage } from '../firebase';
 import {
   doc, setDoc, updateDoc, deleteDoc,
-  collection, onSnapshot,
 } from '../lib/dbClient';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { logFirestoreError as handleFirestoreError, OperationType } from '../utils/firebase';
@@ -27,7 +26,8 @@ import { UserRole, type LucaConfig, type MikroConfig } from '../types';
 import type { Lead, Order, InventoryItem, InventoryMovement, Employee } from '../types';
 import { tlYaz, kisaTutar } from '../utils/currency';
 import { basHarf } from '../utils/buyukHarf';
-import { zamanDate, zamanMs, tarihSaatYaz } from '../utils/zaman';
+import { zamanDate, tarihSaatYaz } from '../utils/zaman';
+import { ISTEMCI_HATALARI_UCU, type IstemciHatalariYaniti, type IstemciHatasiKaydi } from '../lib/istemciHatasi';
 import { oc } from '../i18n/ortak';
 import { noktaYolluYama } from '../utils/noktaYolluYama';
 import { sunucuHataMetni } from '../utils/sunucuHatasi';
@@ -123,20 +123,28 @@ export default function AdminPage({
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
-  // ── Son client hataları (clientErrors koleksiyonu, append-only) ──────────
-  type ClientError = { id: string; kind?: string; message?: string; url?: string;
-    userEmail?: string | null; source?: string; timestamp?: { toMillis?: () => number } };
-  const [clientErrors, setClientErrors] = useState<ClientError[]>([]);
+  // ── Son tarayıcı hataları (YY-1.1 K6) ──────────────────────────────────────
+  // Koleksiyon dinleyicisi KALKTI (eskiden bütün `clientErrors` tarayıcıya iniyordu): sekme açılışında bir kez ve «Yenile» düğmesiyle
+  // `GET /api/istemci-hatalari` çağrılır — canlı akış yok, bilerek. Sunucu kiracı süzgeci ve eski şema eşlemesini yapar; e-posta dönmez.
+  const [clientErrors, setClientErrors] = useState<IstemciHatasiKaydi[]>([]);
+  const [clientErrorsLoading, setClientErrorsLoading] = useState(false);
+  const [clientErrorsFailed, setClientErrorsFailed] = useState(false);
+  const fetchClientErrors = useCallback(async () => {
+    setClientErrorsLoading(true);
+    try {
+      const r = await authFetch(ISTEMCI_HATALARI_UCU);
+      if (!r.ok) throw new Error(String(r.status));
+      const yanit = await r.json() as IstemciHatalariYaniti;
+      setClientErrors(Array.isArray(yanit.kayitlar) ? yanit.kayitlar : []);
+      setClientErrorsFailed(false);
+    } catch {
+      setClientErrorsFailed(true);   // RBAC reddi / MFA / çevrimdışı: kart hata satırı gösterir, eski liste korunur
+    }
+    setClientErrorsLoading(false);
+  }, []);
   useEffect(() => {
-    if (adminTab !== 'system') return;
-    const unsub = onSnapshot(collection(db, 'clientErrors'), snap => {
-      const rows = snap.docs.map(d => ({ id: d.id, ...d.data() } as ClientError));
-      rows.sort((a, b) => (b.timestamp?.toMillis?.() ?? 0) - (a.timestamp?.toMillis?.() ?? 0));
-      setClientErrors(rows.slice(0, 50));
-    }, () => { /* RBAC reddi / offline — sessiz */ });
-    return () => unsub();
-     
-  }, [adminTab]);
+    if (adminTab === 'system') void fetchClientErrors();
+  }, [adminTab, fetchClientErrors]);
 
   const fetchSystemHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -972,50 +980,76 @@ export default function AdminPage({
           );
         })()}
 
-        {/* ── Son Client Hataları (clientErrors, append-only, salt-okuma) ── */}
+        {/* ── Son Tarayıcı Hataları (YY-1.1 K6: sunucu ucundan, salt okuma; canlı akış yok) ── */}
         <div className="apple-card p-5">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between mb-4 gap-3">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <span>🐛</span> {currentLanguage === 'tr' ? 'Son Uygulama Hataları' : 'Recent Client Errors'}
             </h3>
-            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${clientErrors.length > 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-              {clientErrors.length > 0
-                ? `${clientErrors.length} ${oc(currentLanguage).kayit}`
-                : (currentLanguage === 'tr' ? 'Temiz' : 'Clean')}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${clientErrors.length > 0 ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                {clientErrors.length > 0
+                  ? `${clientErrors.length} ${oc(currentLanguage).kayit}`
+                  : (currentLanguage === 'tr' ? 'Temiz' : 'Clean')}
+              </span>
+              <button
+                type="button"
+                onClick={() => void fetchClientErrors()}
+                disabled={clientErrorsLoading}
+                className="apple-button-secondary px-3 py-1 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${clientErrorsLoading ? 'animate-spin' : ''}`} />
+                {oc(currentLanguage).yenile}
+              </button>
+            </div>
           </div>
-          {clientErrors.length === 0 ? (
-            <p className="text-xs text-gray-400 py-6 text-center">
-              {currentLanguage === 'tr' ? 'Kayıtlı hata yok. 👍' : 'No errors logged. 👍'}
+          {clientErrorsFailed && (
+            <p role="alert" className="text-xs text-red-600 mb-3">
+              {currentLanguage === 'tr' ? 'Hata kayıtları okunamadı.' : 'Could not load the error log.'}
             </p>
+          )}
+          {clientErrors.length === 0 ? (
+            !clientErrorsFailed && (
+              <p className="text-xs text-gray-400 py-6 text-center">
+                {currentLanguage === 'tr' ? 'Kayıtlı hata yok. 👍' : 'No errors logged. 👍'}
+              </p>
+            )
           ) : (
-            <div className="space-y-2 max-h-96 overflow-y-auto">
-              {clientErrors.map(e => {
-                const ts = zamanMs(e.timestamp);
-                const when = ts ? new Date(ts).toLocaleString(currentLanguage === 'tr' ? 'tr-TR' : 'en-US') : '—';
-                return (
-                  <div key={e.id} className="border border-gray-100 rounded-xl p-3 hover:bg-gray-50/60 transition-colors">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-gray-900 break-words">{e.message || '—'}</p>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[10px] text-gray-400">
-                          {e.kind && <span className="font-bold uppercase text-red-500">{e.kind}</span>}
-                          {e.source && <span className="font-mono">{e.source}</span>}
-                          {e.url && <span className="truncate max-w-[200px]">{e.url.replace(/^https?:\/\/[^/]+/, '')}</span>}
-                          {e.userEmail && <span>{e.userEmail}</span>}
-                        </div>
-                      </div>
-                      <span className="text-[10px] text-gray-400 whitespace-nowrap shrink-0">{when}</span>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="max-h-96 overflow-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="text-[10px] text-gray-400">
+                  <tr>
+                    <th className="py-1.5 pr-3 font-semibold whitespace-nowrap">{currentLanguage === 'tr' ? 'Zaman' : 'Time'}</th>
+                    <th className="py-1.5 pr-3 font-semibold">{currentLanguage === 'tr' ? 'Sekme' : 'Tab'}</th>
+                    <th className="py-1.5 pr-3 font-semibold">{currentLanguage === 'tr' ? 'Alt sekme' : 'Sub-tab'}</th>
+                    <th className="py-1.5 pr-3 font-semibold">{currentLanguage === 'tr' ? 'Sürüm' : 'Version'}</th>
+                    <th className="py-1.5 pr-3 font-semibold">{oc(currentLanguage).tur}</th>
+                    <th className="py-1.5 font-semibold">{currentLanguage === 'tr' ? 'İleti' : 'Message'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clientErrors.map(e => {
+                    const ms = Date.parse(e.zaman);
+                    const when = Number.isFinite(ms) ? new Date(ms).toLocaleString(currentLanguage === 'tr' ? 'tr-TR' : 'en-US') : '—';
+                    return (
+                      <tr key={e.id} className="border-t border-gray-100 align-top hover:bg-gray-50/60">
+                        <td className="py-2 pr-3 whitespace-nowrap text-gray-400">{when}</td>
+                        <td className="py-2 pr-3 text-gray-700">{e.sekme}</td>
+                        <td className="py-2 pr-3 text-gray-700">{e.altSekme || '—'}</td>
+                        <td className="py-2 pr-3 font-mono text-gray-500">{e.surum || '—'}</td>
+                        <td className="py-2 pr-3 font-semibold text-red-500">{e.tur}</td>
+                        <td className="py-2 font-semibold text-gray-900 break-words">{e.ileti || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
           <p className="text-[10px] text-gray-400 mt-3">
             * {currentLanguage === 'tr'
-              ? 'Son 50 kayıt. Hata kayıtları değiştirilemez/silinemez (append-only denetim).'
-              : 'Last 50 records. Error logs are immutable (append-only audit).'}
+              ? 'Son 100 kayıt. Kayıtları yalnız sunucu yazar; canlı akış yok, «Yenile» ile güncellenir.'
+              : 'Last 100 records. Only the server writes them; no live feed — use "Refresh".'}
           </p>
         </div>
       </div>

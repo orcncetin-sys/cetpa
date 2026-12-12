@@ -56,6 +56,9 @@ describe('her sınırlayıcı anahtar üreticisini AÇIKÇA seçer — doğru ol
     magazaBayiHesapLimiter: 'userOrIpKey',
     // «Yeni sürüm var» denetimi (2026-10-17): kimliksiz uç, istemci çerezsiz sorar — yalnız IP (bir ofisin sekmeleri tek kova).
     surumLimiter: 'yalnizIpAnahtari',
+    // Tarayıcı hata bildirimi (YY-1.1, 12.12.2026): uç `requireAuth` arkasında — kullanıcı başına sınır savunulabilir (hesap açmak serbest
+    // olsa da rolsüz hesap uca ulaşamaz, 403 alır). Kimliksiz sel IP kovasına düşer (anahtar yardımcısı kimliği doğrulayamazsa IP).
+    istemciHataLimiter: 'userOrIpKey',
   };
   it('server.ts\'teki rateLimit çağrıları tabloyla BİREBİR (yeni sınırlayıcı eklenince bu tablo bilinçli güncellenir)', () => {
     const olculen = Object.fromEntries(sinirlayicilar().map(s => [s.ad, s.govde.match(/keyGenerator: (\w+)/)?.[1] ?? '(YOK — varsayılan üretici)']));
@@ -104,9 +107,49 @@ describe('sıra: vekil güveni → IP düzeltme → sel koruması → ilk /api r
     const api = sinirlayicilar().find(s => s.ad === 'apiLimiter');
     expect(api?.govde).toMatch(/skip: apiSinirindanMuaf,/);
     // Muaf listesindeki HER yolun bir sınırlayıcısı var (muafiyet sınırsızlık olmasın).
-    expect([...API_SINIRINDAN_MUAF_YOLLAR].sort()).toEqual(['/api/hit', '/api/shopify/webhook', '/api/stripe/webhook']);
+    expect([...API_SINIRINDAN_MUAF_YOLLAR].sort()).toEqual(['/api/hit', '/api/istemci-hatasi', '/api/shopify/webhook', '/api/stripe/webhook']);
     const trafik = kodSatirlari(join(SRC_KOK, 'server', 'routes', 'trafikRoutes.ts')).map(s => s.kod).join('\n');
     expect(trafik).toMatch(/app\.post\('\/api\/hit', C\.hitLimiter as never,/);
+    // YY-1.1: hata bildirimi ucunun sınırlayıcısı `app.use` ile (ayrıştırıcıyla birlikte) genel sınırlayıcıdan ÖNCE; rota modülü yalnız kimlik + işleyici.
+    expect(tek(/app\.use\(ISTEMCI_HATASI_YOLU, istemciHataLimiter, \.\.\.istemciHatasiGovdeAyristiricisi\(\)\);/)).toBeLessThan(genel);
+  });
+});
+
+describe('tarayıcı hata bildirimi ucunun bağlama sırası (YY-1.1)', () => {
+  const modul = kodSatirlari(join(SRC_KOK, 'server', 'routes', 'istemciHatasiRoutes.ts'));
+  it('TEK doğru sıra: sel koruması → [sınırlayıcı + 16 KB ayrıştırıcı] → genel sınırlayıcı → genel `express.json` → rota modülü (rotalar ayrıştırıcıdan SONRA)', () => {
+    const sel = tek(/app\.use\('\/api', rateLimit\(\{/);
+    const bu = tek(/app\.use\(ISTEMCI_HATASI_YOLU, istemciHataLimiter, \.\.\.istemciHatasiGovdeAyristiricisi\(\)\);/);
+    const tanim = tek(/const istemciHataLimiter = rateLimit\(\{/);
+    const genel = tek(/app\.use\('\/api', apiLimiter\);/);
+    const genelJson = tek(/app\.use\(express\.json\(\{ verify: hamGovdeYakala \}\)\);/);
+    const rotalar = tek(/^\s*istemciHatasiRoutes\(app, \{/);
+    expect(sel).toBeLessThan(tanim);
+    expect(tanim).toBeLessThan(bu);
+    expect(bu).toBeLessThan(genel);           // genel kimliksiz kovayı tüketmeden önce
+    expect(bu).toBeLessThan(genelJson);       // 16 KB sınırı genel 100 KB ayrıştırıcıdan ÖNCE çalışmak zorunda
+    expect(rotalar).toBeGreaterThan(genelJson);
+  });
+  it('sınırlayıcı kullanıcı başına 30 / 5 dk, AYAR NESNESİNDEN okunur (sabit yazılmaz: test küçültebilsin); anahtar userOrIpKey', () => {
+    const g = sinirlayicilar().find(s => s.ad === 'istemciHataLimiter')?.govde ?? '';
+    expect(g).toMatch(/windowMs: istemciHatasiAyarlari\.pencereMs,\s+max: \(\) => istemciHatasiAyarlari\.kullaniciIstekSayisi,/);
+    expect(g).toMatch(/keyGenerator: userOrIpKey,/);
+    expect(g).not.toMatch(/skip/);
+  });
+  it('rota modülü KENDİ sınırlayıcı / ayrıştırıcı kurmaz: POST rotası `requireAuth` ile başlar, GET `requireAuth` + `requireMfaVerified`; yazma yolunda `broadcastDocChange` yok', () => {
+    const metin = modul.map(s => s.kod).join('\n');
+    expect(modul.filter(s => /app\.post\('\/api\/istemci-hatasi', C\.requireAuth, async /.test(s.kod))).toHaveLength(1);
+    expect(modul.filter(s => /app\.get\('\/api\/istemci-hatalari', C\.requireAuth, C\.requireMfaVerified, async /.test(s.kod))).toHaveLength(1);
+    expect(metin).not.toMatch(/broadcastDocChange/);
+    expect(metin).not.toMatch(/\brateLimit\s*\(/);
+    // yetki elle rol listesiyle değil kural tablosuyla: tek karar noktası
+    expect(metin).toMatch(/isAllowed\(rol, 'clientErrors', 'read'\)/);
+    expect(metin).not.toMatch(/ADMIN_ROLES|STAFF_ROLES|'Admin'|'Manager'/);
+  });
+  it('kiracı süzgeci KATI eşitlik: `OR NOT (data ? \'companyId\')` (etiketsiz eski belge kolu) okuma ucunda YOK', () => {
+    const metin = modul.map(s => s.kod).join('\n');
+    expect(metin).toMatch(/data->>'companyId' = \$1/);
+    expect(metin).not.toMatch(/NOT \(data \? 'companyId'\)/);
   });
 });
 

@@ -306,7 +306,7 @@ else
   # `xRoutes(app, ...)` cagrisiyla kaydolur ve o cagri zincirde yanlis yere
   # konabilir. 2026-08-24'te kirilan yalniz mikro grubuydu; digerleri dogruydu
   # ve tek sondali kontrol bu farki goremezdi.
-  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu}"
+  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu /api/istemci-hatasi}"
   for BODY_PROBE in $BODY_PROBES; do
     PCODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
       -X POST -H 'Content-Type: application/json' --data-binary '{bozuk' \
@@ -375,6 +375,32 @@ else
     404) fail "BAYİ ERP UCU KAYITLI DEĞİL: GET $BAYI_HESAP_PROBE -> 404 (server.ts: magazaErpRoutes(app, …) çağrısı / uç adı)" ;;
     429) fail "GET $BAYI_HESAP_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
     *)   fail "bayi ERP ucu sondası beklenmedik yanıt: $BHKOD (GET $BAYI_HESAP_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
+  # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)
+  #
+  # İki uç da rota MODÜLÜNDE kayıtlıdır (`istemciHatasiRoutes(app, …)`); adım 3 yalnız `git diff -- server.ts` içindeki `app.<yöntem>('/api/…',
+  # requireAuth` satırlarını tarar, yani bu uçlar için «yeni korumalı route yok» diye YANLIŞ PASS yazardı. Burada sabit liste:
+  #   POST /api/istemci-hatasi   kimliksiz, GEÇERLİ JSON → 401 = rota kayıtlı ve kimlik kapısı arkasında · 404 = uç deploy'da YOK
+  #   GET  /api/istemci-hatalari kimliksiz → 401 (Yönetici kartının okuma ucu; aynı anlam)
+  # Bozuk JSON sondası yukarıdaki BODY_PROBES listesinde (`/api/istemci-hatasi`): uca özel 16 KB ayrıştırıcı kimlikten ÖNCE olduğu için
+  # beklenen yanıt 400'dür (401 = ayrıştırıcı kimlikten SONRA ya da hiç yok: 413 / 400 yanıtları üretilemez). Bu iki sonda uca özel
+  # kovada (kullanıcı başına 30 / 5 dk, kimliksizde IP) sayılır; 429 ayrı mesajlanır.
+  HATA_BILDIRIM_KOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+    -X POST -H 'Content-Type: application/json' --data-binary '{}' \
+    "$BASE_URL/api/istemci-hatasi" 2>/dev/null || echo 000)
+  case "$HATA_BILDIRIM_KOD" in
+    401) pass "tarayıcı hata bildirimi ucu kayıtlı ve kimlik kapısı arkasında: POST /api/istemci-hatasi (kimliksiz {} -> 401)" ;;
+    404) fail "HATA BİLDİRİMİ UCU KAYITLI DEĞİL: POST /api/istemci-hatasi -> 404 (server.ts: istemciHatasiRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "POST /api/istemci-hatasi -> 429 (hız sınırı: bu IP uca özel kovayı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "hata bildirimi ucu sondası beklenmedik yanıt: $HATA_BILDIRIM_KOD (POST /api/istemci-hatasi; 200/202/400 = kimlik kapısı zincirde değil)" ;;
+  esac
+  HATA_OKUMA_KOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL/api/istemci-hatalari" 2>/dev/null || echo 000)
+  case "$HATA_OKUMA_KOD" in
+    401) pass "tarayıcı hata okuma ucu kayıtlı ve kimlik kapısı arkasında: GET /api/istemci-hatalari (kimliksiz -> 401)" ;;
+    404) fail "HATA OKUMA UCU KAYITLI DEĞİL: GET /api/istemci-hatalari -> 404 (server.ts: istemciHatasiRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET /api/istemci-hatalari -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "hata okuma ucu sondası beklenmedik yanıt: $HATA_OKUMA_KOD (GET /api/istemci-hatalari; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
   # 5) HIZ SINIRI IP BAŞINA MI SAYIYOR? (2026-10-08'de canlıda ölçülen arıza)

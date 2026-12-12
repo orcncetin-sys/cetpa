@@ -56,6 +56,9 @@ const BAYI_SONDALARI = ['hesap özeti', 'liste', 'oturum', 'çıkış'];
 const REVIZE_UCU = `/api/magaza-talepleri/${KIMLIK}/bildirim-gonder?tur=revize`;
 /** Belirteçsiz 401 beklenen panel sondaları (son ad dilim 2b). */
 const PANEL_SONDALARI = ['liste', 'oturum', 'kalem teslim', 'etiket basıldı', 'silme'];
+/** Tarayıcı hata bildirimi (YY-1.1): yazan uç ve Yönetici kartının okuma ucu (betik adım 4e + BODY_PROBES). */
+const HATA_BILDIRIM_UCU = '/api/istemci-hatasi';
+const HATA_OKUMA_UCU = '/api/istemci-hatalari';
 const TAKIP_GOVDESI = '{"no":"T000000-AAAA","telefon":"0000000000"}';
 const ANA_BETIK = '/assets/index-AbC_12-x9.js';
 /** «Yeni sürüm» sondası (9): yayındaki paketin kimliği — index.html meta'sı ve `GET /api/surum` aynı değeri taşır. */
@@ -127,6 +130,9 @@ function saglikli(i: Istek): Yanit {
     if (i.yol === '/api/magaza/siparis-talebi') return json(400, { ok: false }, cors);   // sonda gövdesi: telefonda 10 rakam yok
     return json(404, { ok: false }, cors);
   }
+  // Tarayıcı hata bildirimi (YY-1.1): uca özel 16 KB ayrıştırıcı kimlikten ÖNCE → bozuk JSON 400; geçerli JSON kimliksiz → 401. Okuma ucu kimliksiz 401.
+  if (i.yontem === 'POST' && i.yol === HATA_BILDIRIM_UCU) return jsonMu(i.govde) ? json(401, { error: 'Missing Authorization header.' }) : json(400, { error: 'Gövde JSON olarak okunamadı.' });
+  if (i.yontem === 'GET' && i.yol === HATA_OKUMA_UCU) return json(401, { error: 'Missing Authorization header.' });
   // ERP kökeni: genel gövde ayrıştırıcı rotadan ÖNCE; kayıtlı rota kimliksiz isteğe 401 verir.
   if (i.yontem === 'POST' && i.yol.startsWith('/api/')) {
     if (!jsonMu(i.govde)) return json(400, { error: 'bozuk JSON' });
@@ -583,6 +589,85 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — «yeni 
   it('ana betik /api/surum\'u sormuyor (şerit istemciye bağlanmamış) → FAIL', async () => {
     tekFail(await post((i): Yanit | null => (i.yol === ANA_BETIK ? { kod: 200, govde: 'const yollar=["/siparisler","/magaza-panel-baglan","/magaza-bayi-baglan"];export{yollar};', basliklar: { 'content-type': 'text/javascript' } } : null)),
       'ana betikte /api/surum YOK', 'bağlanmamış');
+  });
+});
+
+// ── Tarayıcı hata bildirimi sondaları (YY-1.1, 12.12.2026): adım 3 `git diff -- server.ts` ile rotaları tarar; bu uçlar rota MODÜLÜNDE kayıtlı olduğundan
+//    «yeni korumalı route yok» diye yanlış PASS yazılırdı → sabit sonda listesi (BODY_PROBES + adım 4e). Aynı düzenek, aynı betik. ──────────────
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — tarayıcı hata bildirimi sondaları (YY-1.1)', { timeout: 60_000 }, () => {
+  const bildirim = (k: Kosu): string[] => iceren([...k.pass, ...k.fail], '/api/istemci-hatasi');
+
+  it('sağlıklı sunucu: üç sonda PASS — bozuk JSON → 400 (ayrıştırıcı kimlikten ÖNCE), kimliksiz geçerli JSON → 401, kimliksiz GET okuma ucu → 401', async () => {
+    const k = await post();
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(iceren(k.pass, 'gövde ayrıştırma zincirde', `${HATA_BILDIRIM_UCU} (bozuk JSON -> 400)`)).toHaveLength(1);
+    expect(iceren(k.pass, 'hata bildirimi ucu kayıtlı', 'POST /api/istemci-hatasi (kimliksiz {} -> 401)')).toHaveLength(1);
+    expect(iceren(k.pass, 'hata okuma ucu kayıtlı', 'GET /api/istemci-hatalari (kimliksiz -> 401)')).toHaveLength(1);
+  });
+
+  it('sondalar canlıya YAZMAZ: kimlik / çerez taşımaz; istek kümesi kapalıdır (bozuk gövde, `{}`, GET) — hiçbiri kayıt yazamaz', async () => {
+    await post();
+    const m = istekler.filter(i => i.yol === HATA_BILDIRIM_UCU || i.yol === HATA_OKUMA_UCU);
+    for (const i of m) { expect(i.basliklar.authorization, `${i.yontem} ${i.yol}`).toBeUndefined(); expect(i.basliklar.cookie).toBeUndefined(); }
+    expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${i.govde}`))).toEqual(sirali([
+      `POST ${HATA_BILDIRIM_UCU} {bozuk`, `POST ${HATA_BILDIRIM_UCU} {}`, `GET ${HATA_OKUMA_UCU} `,
+    ]));
+  });
+
+  it('uçlar canlıda YOK (404): ikisi de «KAYITLI DEĞİL» FAIL; betik KIRMIZI (eskiden adım 3 «yeni korumalı route yok» PASS yazardı)', async () => {
+    const k = await post((i): Yanit | null => (i.yol === HATA_BILDIRIM_UCU || i.yol === HATA_OKUMA_UCU ? json(404, { error: 'yok' }) : null));
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, 'HATA BİLDİRİMİ UCU KAYITLI DEĞİL', 'POST /api/istemci-hatasi -> 404')).toHaveLength(1);
+    expect(iceren(k.fail, 'HATA OKUMA UCU KAYITLI DEĞİL', 'GET /api/istemci-hatalari -> 404')).toHaveLength(1);
+    expect(iceren(k.fail, 'gövde ayrıştırma sondası beklenmedik yanıt', HATA_BILDIRIM_UCU).length + iceren(k.fail, HATA_BILDIRIM_UCU, '404').length).toBeGreaterThan(0);
+  });
+
+  it('16 KB ayrıştırıcı kimlikten SONRA bağlanmış (bozuk JSON → 401): GÖVDE AYRIŞTIRMA ZİNCİRDE DEĞİL FAIL; geçerli JSON sondası yine yeşil', async () => {
+    const k = await post((i): Yanit | null => (i.yontem === 'POST' && i.yol === HATA_BILDIRIM_UCU ? json(401, { error: 'Missing Authorization header.' }) : null));
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, 'GÖVDE AYRIŞTIRMA ZİNCİRDE DEĞİL', HATA_BILDIRIM_UCU)).toHaveLength(1);
+    expect(iceren(k.pass, 'hata bildirimi ucu kayıtlı')).toHaveLength(1);
+    expect(k.fail).toHaveLength(1);
+  });
+
+  it('kimlik kapısı YOK (kimliksiz POST 200 / GET 200): ikisi de FAIL, beklenmedik yanıtı ve kimlik kapısını söyler', async () => {
+    const k = await post((i): Yanit | null => {
+      if (i.yontem === 'POST' && i.yol === HATA_BILDIRIM_UCU && jsonMu(i.govde)) return json(200, { kaydedildi: true });
+      if (i.yol === HATA_OKUMA_UCU) return json(200, { kayitlar: [] });
+      return null;
+    });
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, 'hata bildirimi ucu sondası beklenmedik yanıt: 200', 'kimlik kapısı zincirde değil')).toHaveLength(1);
+    expect(iceren(k.fail, 'hata okuma ucu sondası beklenmedik yanıt: 200')).toHaveLength(1);
+  });
+
+  it('429 (uca özel kova): FAIL ve «bekleyip yeniden çalıştırın» der — «kayıtlı değil» DENMEZ', async () => {
+    const k = await post((i): Yanit | null => (i.yol === HATA_BILDIRIM_UCU && jsonMu(i.govde) ? json(429, { error: 'çok fazla' }) : null));
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, 'POST /api/istemci-hatasi -> 429', 'bekleyip yeniden çalıştırın')).toHaveLength(1);
+    expect(iceren(k.fail, 'KAYITLI DEĞİL', HATA_BILDIRIM_UCU)).toEqual([]);
+    expect(bildirim(k).length).toBeGreaterThan(0);
+  });
+});
+
+describe('verify-deploy.sh — tarayıcı hata bildirimi sondaları (kaynak çitleri, YY-1.1)', () => {
+  const kod = readFileSync(BETIK, 'utf8').split('\n').map(s => s.replace(/^\s*#.*$/, ''));
+  const metin = kod.join('\n');
+
+  it('bozuk gövde sondası BODY_PROBES sabit listesinde; kimliksiz POST / GET sondaları geçerli JSON + Content-Type ile, kimlik TAŞIMADAN', () => {
+    const govde = (kod.find(s => /^\s*BODY_PROBES="\$\{VERIFY_BODY_PROBE:-/.test(s)) ?? '').replace(/^\s*BODY_PROBES="\$\{VERIFY_BODY_PROBE:-/, '').replace(/\}"\s*$/, '').split(/\s+/);
+    expect(govde).toContain(HATA_BILDIRIM_UCU);
+    expect(govde).not.toContain(HATA_OKUMA_UCU);                        // okuma ucu GET: bozuk gövde sondası POST içindir
+    const bolum = metin.slice(metin.indexOf('HATA_BILDIRIM_KOD=$('), metin.indexOf('HATA_OKUMA_KOD=$('));
+    expect(bolum).toMatch(/-X POST -H 'Content-Type: application\/json' --data-binary '\{\}'/);
+    expect(bolum).toContain('"$BASE_URL/api/istemci-hatasi"');
+    expect(metin).toContain('"$BASE_URL/api/istemci-hatalari"');
+    const son = metin.indexOf('esac', metin.indexOf('case "$HATA_OKUMA_KOD" in'));
+    expect(son).toBeGreaterThan(metin.indexOf('HATA_OKUMA_KOD=$('));
+    expect(metin.slice(metin.indexOf('HATA_BILDIRIM_KOD=$('), son)).not.toMatch(/Authorization|--cookie|X-Ops-Token/);
+    // 401 PASS, 404 «KAYITLI DEĞİL», 429 ayrı mesaj: her ikisinde.
+    expect(metin).toMatch(/case "\$HATA_BILDIRIM_KOD" in\n\s+401\) pass [^\n]+\n\s+404\) fail "HATA BİLDİRİMİ UCU KAYITLI DEĞİL[^\n]+\n\s+429\) fail/);
+    expect(metin).toMatch(/case "\$HATA_OKUMA_KOD" in\n\s+401\) pass [^\n]+\n\s+404\) fail "HATA OKUMA UCU KAYITLI DEĞİL[^\n]+\n\s+429\) fail/);
   });
 });
 

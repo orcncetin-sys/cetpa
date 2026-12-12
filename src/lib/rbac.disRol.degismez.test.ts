@@ -129,6 +129,12 @@ const TABANDAN_BILEREK_AYRILANLAR: ReadonlySet<string> = new Set<string>([
   // 2026-10-17 — Mikro rol kapısı karar turu H2 (`yayin-14`; bu dalın tabanı ona ilerledi): `eBelgeler` listesi tedarikçi fatura
   // numarasını taşıyor; kullanıcı kararı «Satış görmesin». Dış rol kapanışının değiştirdiği bir hücre DEĞİL.
   'eBelgeler read Sales',
+  // 2026-12-12 — YY-1.1 (tarayıcı hata bildirimi): `clientErrors` APPEND_ONLY sınıfından SUNUCU_YAZAR sınıfına geçti; tarayıcı hatası
+  // yalnız `POST /api/istemci-hatasi` ucundan yazılır (kiracı / kullanıcı / rol sunucuda damgalanır, alan beyaz listesi, kişisel veri
+  // süzgeci, sel sınırı). 11 hücrenin HEPSİ DARALMA: 10 iç rolün yazması (tabanda STAFF_ROLES) ve Yönetici'nin silmesi (tabanda Admin).
+  // OKUMA hücreleri (Yönetici, Müdür) DEĞİŞMEDİ — rbac.clientErrors.test.ts sabitler. Dış rol hücreleri etkilenmez (zaten kapalı).
+  ...['Admin', 'Manager', 'Sales', 'Logistics', 'Accounting', 'HR', 'Purchasing', 'Legal', 'Corporate', 'Quality'].map(rol => `clientErrors write ${rol}`),
+  'clientErrors delete Admin',
 ]);
 
 describe('T1 — iç rollerin ve rolsüz hesabın matrisi tabanla (yayin-11) aynı; fark YALNIZ dış rol hücreleri', () => {

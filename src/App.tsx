@@ -31,7 +31,7 @@ const KurumsalPage            = React.lazy(() => import('./pages/KurumsalPage'))
 import { logFirestoreError as importedLogFirestoreError, OperationType } from './utils/firebase';
 import { MfaSettings, MfaChallengeModal } from './components/MfaSettings';
 import { getMfaStatus } from './lib/mfa';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -302,6 +302,9 @@ import { publicPageKey, type PublicPageKey } from './lib/publicPaths';
 import { MAGAZA_PANEL_BAGLAN_YOLU } from './lib/magazaPanelBaglan';
 import { MAGAZA_BAYI_BAGLAN_YOLU } from './lib/magazaPanelBaglan';
 import { TOP_LEVEL_TABS } from './lib/topLevelTabs';
+import { hatayiBildir, baglamiAyarla } from './services/errorLogger';
+import { parcaHatasiMi } from './lib/hataParcaDeseni';
+import { altSekmeKimligi } from './lib/hataSekmesi';
 import { CIKIS_BELIRTEC_SURE_SINIRI_MS, CIKIS_SURE_SINIRI_MS, cikisBelirteciAl, cikisIstegiGonder } from './lib/oturumCikisi';
 import DisRolEkrani, { disRolMu, disRolEkraniGosterilir, veriSekmesi } from './components/DisRolEkrani';
 import ProfilYuklenemediEkrani from './components/ProfilYuklenemediEkrani';
@@ -323,41 +326,18 @@ interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
-  authInfo: {
-    userId?: string;
-    email?: string | null;
-    emailVerified?: boolean;
-    isAnonymous?: boolean;
-    tenantId?: string | null;
-    providerInfo: {
-      providerId: string;
-      displayName: string | null;
-      email: string | null;
-      photoUrl: string | null;
-    }[];
-  }
+  userId?: string;
 }
 
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+// YY-1.1 (K3): fırlatılan iletide e-posta, ad ve sağlayıcı bilgisi (eski `authInfo`) YOK — ileti hata sınırından sunucuya gider.
+// `error` anahtarı AYNEN kalır: üst `ErrorBoundary` `permission-denied`ı oradan okur.
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData.map(provider => ({
-        providerId: provider.providerId,
-        displayName: provider.displayName,
-        email: provider.email,
-        photoUrl: provider.photoURL
-      })) || []
-    },
     operationType,
-    path
+    path,
+    userId: auth.currentUser?.uid,
   };
-  // Redact PII (email) before logging — only log error code and operation
   console.error('Firestore Error:', errInfo.error, '|', errInfo.operationType, errInfo.path);
   throw new Error(JSON.stringify(errInfo));
 }
@@ -367,7 +347,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 // Non-throwing version — use inside onSnapshot error callbacks to avoid unhandled rejections
 // (The logFirestoreError function is now imported from ./utils/firebase)
 
-class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, errorInfo: string }> {
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean, errorInfo: string }> {
   constructor(props: { children: React.ReactNode }) {
     super(props);
     this.state = { hasError: false, errorInfo: '' };
@@ -375,6 +355,10 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, errorInfo: error.message };
+  }
+  // YY-1.1 (K4): üst sınırın çökmesi de sunucuya bildirilir (eskiden bu sınırda `componentDidCatch` yoktu).
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    hatayiBildir({ tur: 'react-sinir', ileti: error.message, yigin: error.stack, bilesenYigini: info.componentStack ?? undefined });
   }
 
   render() {
@@ -406,7 +390,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 }
 
 // ── TabErrorBoundary: per-module crash isolation (Red-team Fix 1) ────────────
-class TabErrorBoundary extends React.Component<
+export class TabErrorBoundary extends React.Component<
   { children: React.ReactNode; tabName: string; resetKey: string; lang?: string },
   { hasError: boolean; errorMsg: string }
 > {
@@ -428,8 +412,9 @@ class TabErrorBoundary extends React.Component<
       this.setState({ hasError: false, errorMsg: '' });
     }
   }
-  componentDidCatch(error: Error) {
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error(`[TabErrorBoundary:${this.props.tabName}]`, error);
+    hatayiBildir({ tur: 'react-sinir', ileti: error.message, yigin: error.stack, bilesenYigini: info.componentStack ?? undefined });
     // Eksik parça (yayından sonra silinmiş eski `/assets/…`) burada KENDİLİĞİNDEN YENİLENMEZ (şartname yeni-sürüm-bildirimi S4,
     // 2026-10-17): eskiden 300 ms sonra sayfa kendiliğinden yenileniyordu — kullanıcının açık formu / taslağı uyarısız gidiyordu.
     // Artık yenilemeyi kullanıcı yapar: aşağıdaki «Sayfayı Yenile» düğmesi ve ekranın altındaki şerit («Bu sayfa için yenileme
@@ -451,7 +436,7 @@ class TabErrorBoundary extends React.Component<
     if (this.state.hasError) {
       const isTR = this.props.lang !== 'en';
       const msg = this.state.errorMsg || '';
-      const isChunkError = /dynamically imported module|Loading chunk|Importing a module script failed|Failed to fetch/i.test(msg);
+      const isChunkError = parcaHatasiMi(msg);
       return (
         <div className="apple-card p-10 flex flex-col items-center justify-center text-center gap-4 min-h-[280px]">
           <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center">
@@ -1117,6 +1102,17 @@ function AppContent() {
   // ── Phase 29: Supplier Directory ──────────────────────────────────────────
 
   const [purchasingSubTab, setPurchasingSubTab] = useState<'pos' | 'suppliers' | 'scorecard' | 'odeme-takvimi' | 'tedarikci-portal' | 'satin-butce' | 'tedarik-risk' | 'fiyat-karsilastirma'>('pos');
+
+  // YY-1.1 (K4): hata bildiriminin bağlamı. Alt sekme modül düzeyi tek kayda yazılır (`services/errorLogger`); hata sınırları ve küresel
+  // yakalayıcılar oradan okur, sınırlara nitelik geçirilmez. DÜZEN etkisi: sınırın `componentDidCatch`i aynı işlemde koşsa bile bağlam
+  // bildirim kurulmadan önce yerindedir. Rolsüz hesapta (`roleMissing`) bildirim gönderilmez (sunucu 403 `ROL_YOK` verirdi). Çıkışta temizlenir.
+  useLayoutEffect(() => {
+    baglamiAyarla({
+      altSekme: altSekmeKimligi(activeTab, { lojistikTab, crmTab, adminTab, purchasingSubTab, appReportsTab, muhasebeTab, muhasebeAccountingTab }),
+      rolsuz: roleMissing,
+    });
+  }, [activeTab, lojistikTab, crmTab, adminTab, purchasingSubTab, appReportsTab, muhasebeTab, muhasebeAccountingTab, roleMissing]);
+  useLayoutEffect(() => () => baglamiAyarla({ altSekme: '', rolsuz: false }), []);
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [supplierSearch, setSupplierSearch] = useState('');
@@ -5557,7 +5553,7 @@ function AppContent() {
 
         <TabErrorBoundary
           tabName={tabLabelOf(activeTab)}
-          resetKey={`${activeTab}:${lojistikTab}:${crmTab}:${adminTab}:${muhasebeTab}`}
+          resetKey={`${activeTab}:${lojistikTab}:${crmTab}:${adminTab}:${muhasebeTab}:${purchasingSubTab}:${appReportsTab}:${muhasebeAccountingTab}`}
           lang={currentLanguage}
         >
         <React.Suspense fallback={

@@ -15,6 +15,9 @@ import { cariKodTaniRoutes } from "./src/server/routes/cariKodTaniRoutes.js";
 import { stokKodGocuAcilisTemizligi } from "./src/server/mikro/stokKodGocuUygula.js";
 import { trafikRoutes } from './src/server/routes/trafikRoutes.js';
 import { surumRoutes } from './src/server/routes/surumRoutes.js';
+// Tarayıcı hata bildirimi (YY-1.1): kendi sınırlayıcısı + 16 KB ayrıştırıcısı genel `apiLimiter`'dan ve genel `express.json`'dan ÖNCE bağlanır.
+import { ISTEMCI_HATASI_YOLU, istemciHatasiGovdeAyristiricisi, istemciHatasiRoutes } from './src/server/routes/istemciHatasiRoutes.js';
+import { istemciHatasiAyarlari } from './src/server/istemciHatasiTavan.js';
 import { SURUM_DOSYASI } from './src/lib/surumKimligi.js';
 import { dynamicsRoutes } from "./src/server/routes/dynamicsRoutes.js";
 import { epostaRoutes } from "./src/server/routes/epostaRoutes.js";
@@ -2887,6 +2890,22 @@ async function startServer() {
   });
   surumRoutes(app, { surumLimiter, surumDosyasi: path.join(process.cwd(), 'dist', SURUM_DOSYASI) });
 
+  // ── Tarayıcı hata bildirimi (YY-1.1; routes/istemciHatasiRoutes.ts başlığı): TEK doğru sıra ───────────────────────────────────────
+  // IP sel koruması (yukarıda) → BU `app.use` → rota işleyicisi (`istemciHatasiRoutes`, `trafikRoutes` yanında). Sınırlayıcı kimlik doğrulamasından ve
+  // ayrıştırıcıdan ÖNCE: kimliksiz sel belirteç doğrulamasına ve işleyiciye ulaşmaz; hata seli genel `apiLimiter` kovasını TÜKETMEZ (uç muaftır:
+  // istemciIp.API_SINIRINDAN_MUAF_YOLLAR, yalnız POST). Anahtar `userOrIpKey`: uç `requireAuth` arkasında, kullanıcı başına sınır savunulabilir.
+  // Sınır ve pencere `istemciHatasiAyarlari` nesnesinden HER İSTEKTE okunur (test küçültebilsin). 16 KB ayrıştırıcı genel `express.json`'dan ÖNCE
+  // olmak ZORUNDA (sonra olsaydı gövde 100 KB'a kadar okunmuş olurdu) ve kendi hatalarını JSON yanıtlar (genel yakalayıcı 500 verirdi).
+  const istemciHataLimiter = rateLimit({
+    windowMs: istemciHatasiAyarlari.pencereMs,
+    max: () => istemciHatasiAyarlari.kullaniciIstekSayisi,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: userOrIpKey,
+    message: { error: 'Çok fazla hata bildirimi, lütfen biraz sonra tekrar deneyin.' },
+  });
+  app.use(ISTEMCI_HATASI_YOLU, istemciHataLimiter, ...istemciHatasiGovdeAyristiricisi());
+
   // Apply general limiter to every /api/… route
   app.use('/api', apiLimiter);
   // Mikro yazma/senkron uçlarına ek kullanıcı-bazlı limit (import/kaydet/pull)
@@ -4662,6 +4681,12 @@ async function startServer() {
 
   // Aynı VKN'li Mikro carileri ÖLÇÜSÜ (şartname «Mikro bağlantı B» B3-a; SALT OKUMA, ops jetonu): `GET /api/ops/cari-kod-tani`.
   cariKodTaniRoutes(app, { getPgPool: () => pgPool });
+
+  // Tarayıcı hata bildirimi (YY-1.1): `POST /api/istemci-hatasi` (tek yazan) + `GET /api/istemci-hatalari` (Yönetici kartı).
+  // Sınırlayıcı ve 16 KB ayrıştırıcı YUKARIDA (genel `apiLimiter`'dan önce) bağlı; burada yalnız rotalar. Ayrıntı: routes/istemciHatasiRoutes.ts.
+  istemciHatasiRoutes(app, {
+    getPgPool: () => pgPool, requireAuth, requireMfaVerified, getUserRole, reqCompanyId, genDocId,
+  });
 
   // Cerezsiz trafik sayaci - /api/hit (kimliksiz, kendi hiz limitiyle) +
   // /api/trafik/ozet (super-admin). Ayrinti: trafikRoutes.ts basligi.
