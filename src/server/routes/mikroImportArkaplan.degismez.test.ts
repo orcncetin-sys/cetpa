@@ -42,6 +42,7 @@ import { kahinSatirlari } from '../../test/yorumKahini';
 import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, mikroRotaDosyalari, suclular as bul, type Suclu as Bulgu } from '../../test/kaynakTarama';
 
 const ROTA   = join(SRC, 'server', 'routes', 'mikroRoutes.ts');
+const SQL_IMPORT = join(SRC, 'server', 'routes', 'mikro', 'sqlImport.ts');
 const HELPER = join(SRC, 'server', 'mikro', 'arkaPlanIsi.ts');
 const PANEL  = join(SRC, 'components', 'MikroSyncPanel.tsx');
 const KANCA  = join(SRC, 'hooks', 'useArkaPlanIsi.ts');
@@ -476,8 +477,10 @@ describe('§0d · yorum süzgeci ≡ kâhin: eski kör bölgenin fikstüründe i
 // ---------------------------------------------------------------------------
 
 describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döngüsü / `arkaPlanIsiBaslat` kapanışı', () => {
-  const satirlar = kodSatirlari(ROTA);
-  const cagrilar = sqlImportCagrilari(satirlar.map(x => x.kod));
+  // YY-2.3 A2: kaynak kümesi (giriş noktası + `mikro/**`) taranır. Çağrıların dağılımı: 2 cron çağrısı giriş noktasında
+  // (gece + aylık tam), fabrika kapanışındaki çağrı `mikro/sqlImport.ts`'te; toplam eskisiyle aynı (3).
+  const kume = mikroRotaDosyalari().map(yol => ({ yol, dosya: gorece(yol), satirlar: kodSatirlari(yol) }));
+  const cagrilar = kume.flatMap(k => sqlImportCagrilari(k.satirlar.map(x => x.kod)).map(c => ({ ...c, dosya: k.dosya })));
 
   it('rota gövdesinde doğrudan await YOK (502 sınıfı: iş HTTP isteği içinde biter)', () => {
     // Olumsuz iddia: bütün Mikro rota kaynak kümesi taranır (kod alt dosyalara taşınınca da çit boşa yeşil kalmaz).
@@ -492,9 +495,15 @@ describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döng
 
   it('izinli çağrı TAM 3: 2 cron (gece + aylık tam) + fabrika kapanışı — sayı değişirse şartname güncellenir', () => {
     expect(cagrilar.filter(c => c.izinli).map(c => c.isaret).sort()).toEqual(['arkaPlanIsiBaslat', 'cron', 'cron']);
+    // Dosya başına dağılım: cron çağrıları giriş noktasında, fabrika kapanışı sqlImport.ts'te (toplam yukarıda 3).
+    expect(cagrilar.filter(c => c.izinli).map(c => `${c.dosya} ${c.isaret}`).sort()).toEqual([
+      'src/server/routes/mikro/sqlImport.ts arkaPlanIsiBaslat',
+      'src/server/routes/mikroRoutes.ts cron',
+      'src/server/routes/mikroRoutes.ts cron',
+    ]);
   });
 
-  const gecisler = sqlCagriGecisleri(satirlar.map(x => x.kod));
+  const gecisler = kume.flatMap(k => sqlCagriGecisleri(k.satirlar.map(x => x.kod)));
 
   it('ateşle-unut YOK (hakem 3): tanım hariç her `mikroSqlImportCalistir(` geçişi `await`li — `.catch(() => {})` kilitsiz, jobs\'suz arka plan işi kurardı', () => {
     const awaitsiz = mikroRotaDosyalari().flatMap(yol => {
@@ -598,7 +607,8 @@ describe('§6 · DEĞİŞMEZ: `yaziciyiIstegeBagla(` mikroRoutes.ts TAM 6 (senkr
     // Neden senkron uçlar: bakimKilidi `res.once('finish', sil)` — kayıt YANIT bitince silinir; arka plan işi dakikalarca
     // yazmaya devam ederken bakım scripti "yazıcı yok" görürdü. 5 senkron uç Faz 4 listesi + 2026-10-02 `import/gib-durum`
     // (senkron, 90 sn bütçeli; mikroFaturalar + orders'a yazar → bakım scripti bitmesini beklemeli).
-    expect(bul([ROTA], DESEN.yaziciBagla).map(b => b.site)).toHaveLength(6);
+    // YY-2.3 A2: küme genelinde sayılır (bugün 6'sı da giriş noktasında; taşınırsa toplam yine 6 olmalı).
+    expect(bul(mikroRotaDosyalari(), DESEN.yaziciBagla).map(b => b.site)).toHaveLength(6);
   });
 
   it('yardımcı `yaziciyiIstegeBagla` çağırmaz; `yaziciSil(` (veya `yaziciOlarakCalistir(`) ≥ 1', () => {
@@ -616,12 +626,19 @@ describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN ba�
 
   it("mikroRoutes.ts: `arkaPlanIsiBaslat` '../mikro/arkaPlanIsi.js'ten adlı import + ≥ 4 çağrı (stok, cari, stok-miktar, fabrika)", () => {
     expect(adliImportVar(rota, 'arkaPlanIsiBaslat', '../mikro/arkaPlanIsi.js')).toBe(true);
-    expect(say(ROTA, DESEN.isaretHelper)).toBeGreaterThanOrEqual(4);
+    // Küme toplamı ≥ 4 (bugün 5: giriş noktasında 4, `mikro/sqlImport.ts` fabrika kapanışında 1).
+    expect(mikroRotaDosyalari().reduce((t, y) => t + say(y, DESEN.isaretHelper), 0)).toBeGreaterThanOrEqual(4);
+    // Fabrika kapanışı taşındı: o dosyada adlı import + en az bir çağrı (taşınan çağrı sessizce düşmesin).
+    expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
+    expect(say(SQL_IMPORT, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
   });
 
   it("mikroRoutes.ts: `mikroIsAdi` '../../lib/mikroIsAdi.js'ten adlı import + ≥ 4 çağrı; ikinci ad listesi YOK", () => {
     expect(adliImportVar(rota, 'mikroIsAdi', '../../lib/mikroIsAdi.js')).toBe(true);
-    expect(say(ROTA, /\bmikroIsAdi\(/)).toBeGreaterThanOrEqual(4);
+    // Küme toplamı ≥ 4 (bugün 4: giriş noktasında 3 + `mikro/sqlImport.ts` fabrika kapanışında 1); fabrika çağrısı o dosyada adlı importla.
+    expect(mikroRotaDosyalari().reduce((t, y) => t + say(y, /\bmikroIsAdi\(/), 0)).toBeGreaterThanOrEqual(4);
+    expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'mikroIsAdi', '../../../lib/mikroIsAdi.js')).toBe(true);
+    expect(say(SQL_IMPORT, /\bmikroIsAdi\(/)).toBeGreaterThanOrEqual(1);
     // Sözlük dışı literal (`'stokImport'`, `'cariImport'`, `sqlImport-`) = ikinci liste = kopya.
     expect(bul(mikroRotaDosyalari(), /'(?:stokImport|cariImport)'|sqlImport-/).map(yaz)).toEqual([]);
   });

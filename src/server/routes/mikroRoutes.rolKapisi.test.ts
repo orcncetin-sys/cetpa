@@ -464,8 +464,10 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const IZINLI_APP_SATIRLARI = [
       'export function mikroRoutes(app: Express, C: MikroRouteCtx): void {',
       'export function okumaRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>): void {',
       'okumaRoutes(app, C);',
+      'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);',
       'taniRoutes(app, C, ortak);',
     ];
     const appGecen = kod.filter(s => /\bapp\b/.test(s.kod));
@@ -474,10 +476,17 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     expect(appGecen).toHaveLength(K().length + IZINLI_APP_SATIRLARI.length);
     // İmzalar yalnız kendi dosyasında, devretme çağrıları yalnız giriş noktasında.
     const dosyaSatirlari = (ad: string) => kayitDisi.filter(s => s.dosya === ad).map(s => s.kod);
-    expect(dosyaSatirlari('src/server/routes/mikroRoutes.ts')).toEqual([IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);', 'taniRoutes(app, C, ortak);']);
+    expect(dosyaSatirlari('src/server/routes/mikroRoutes.ts')).toEqual([
+      IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);',
+      'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);', 'taniRoutes(app, C, ortak);',
+    ]);
     expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IZINLI_APP_SATIRLARI[1]]);
-    expect(dosyaSatirlari('src/server/routes/mikro/tani.ts')).toEqual([IZINLI_APP_SATIRLARI[2]]);
+    expect(dosyaSatirlari('src/server/routes/mikro/sqlImport.ts')).toEqual([IZINLI_APP_SATIRLARI[2]]);
+    expect(dosyaSatirlari('src/server/routes/mikro/tani.ts')).toEqual([IZINLI_APP_SATIRLARI[3]]);
     expect(dosyaSatirlari('src/server/routes/mikro/ortak.ts')).toEqual([]);
+    expect(dosyaSatirlari('src/server/routes/mikro/turler.ts')).toEqual([]);
+    // İki fabrika kayıt satırı (`app.post(opts.route, …`) artık yalnız `sqlImport.ts`'te; toplam 52 aynı.
+    expect(kod.filter(s => /^app\.post\(opts\.route\b/.test(s.kod)).map(s => s.dosya)).toEqual(['src/server/routes/mikro/sqlImport.ts', 'src/server/routes/mikro/sqlImport.ts']);
     expect(mikroSatir.filter(k => /\bconst\s+\w+\s*=\s*app\b|\bexpress\.Router\b|\bRouter\(/.test(k))).toEqual([]);
     expect(mikroSatir.filter(k => /\bapp\.(put|patch|delete|all|use|route)\(/.test(k))).toEqual([]);
   });
@@ -487,6 +496,9 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const rota = kod.flatMap(s => { const m = /^route: '(\/api\/mikro\/[a-z/-]+)',/.exec(s.kod); return m ? [{ n: s.n, yol: m[1] }] : []; });
     const koleksiyon = kod.flatMap(s => { const m = /^collection: '([A-Za-z]+)',/.exec(s.kod); return m ? [{ n: s.n, ad: m[1] }] : []; });
     expect(cagri).toHaveLength(13);
+    // YY-2.3 A2: 13 tanım ve iki fabrika yalnız `sqlImport.ts`'te (tek dosya; sıra o dosyadaki satır sırasıdır).
+    expect(new Set(kod.filter(s => s.kod === 'makeMikroSqlImport({').map(s => s.dosya))).toEqual(new Set(['src/server/routes/mikro/sqlImport.ts']));
+    expect(new Set(kod.filter(s => /\bmakeMikroListImport\(/.test(s.kod)).map(s => s.dosya))).toEqual(new Set(['src/server/routes/mikro/sqlImport.ts']));
     expect(rota).toHaveLength(13);
     expect(koleksiyon).toHaveLength(13);
     expect(mikroSatir.filter(k => /\bmakeMikroListImport\(/.test(k))).toEqual(['function makeMikroListImport(opts: {']);

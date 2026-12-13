@@ -53,7 +53,9 @@ describe('mikroRotaDosyalari', () => {
       join(routes, 'mikroRoutes.ts'),
       join(routes, 'mikro', 'okuma.ts'),
       join(routes, 'mikro', 'ortak.ts'),
+      join(routes, 'mikro', 'sqlImport.ts'),
       join(routes, 'mikro', 'tani.ts'),
+      join(routes, 'mikro', 'turler.ts'),
     ]);
   });
 });

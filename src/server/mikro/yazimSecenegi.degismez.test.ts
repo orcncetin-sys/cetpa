@@ -114,7 +114,8 @@ const DEGISKENLI: ReadonlyArray<{ dosya: string; ilk: string; tur: 'yazan' | 'ok
   { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'method', tur: 'yazan', neden: 'genel evrak ucu (POST /api/mikro/evrak/kaydet; yöntem beyaz listeden)' },
   // 2026-11-05 («Mikro bağlantı B» BH19.4): cron'un sayfalayıcısı ortak gövdeye taşındı; cari-kod-tani kuru koşusu da onu çağırır.
   { dosya: 'src/server/mikro/listeSayfalari.ts', ilk: 'method', tur: 'okuyan', neden: 'mikroListeTumu (eski cronPullAll) · StokListesiV2 / CariListesiV2' },
-  { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'opts.method', tur: 'okuyan', neden: 'makeMikroListImport — liste importu' },
+  // YY-2.3 A2: `makeMikroListImport` (ölü fabrika) `mikro/sqlImport.ts`'e taşındı; satır yeni dosya adıyla, çağrı sayısı aynı.
+  { dosya: 'src/server/routes/mikro/sqlImport.ts', ilk: 'opts.method', tur: 'okuyan', neden: 'makeMikroListImport — liste importu' },
   // YY-2.3 A1: `ebelge-tani` ucu `mikro/tani.ts`'e taşındı; iki adlı istisna (burası ve `OKUYAN_ISTISNALARI`) yeni dosya adıyla, sayılar aynı.
   { dosya: 'src/server/routes/mikro/tani.ts', ilk: 'd.yontem', tur: 'okuyan', neden: "ebelge-tani zarf içi denemeleri: aynı iki liste yöntemi, Size 5, salt okuma (08.12.2026)" },
 ];
