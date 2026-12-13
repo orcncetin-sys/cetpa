@@ -18,6 +18,7 @@
  * Metin alanları paritede (`''`); `durum` bilinmiyorsa 'Bekliyor' (eski davranış — ayrı karar, dokunulmadı).
  */
 import { bilinenSayi } from '../../utils/para.js';
+import { ettnGecerli, guidBicimli } from '../../lib/ettn.js';
 
 export type EBelgeTuru = 'e-fatura' | 'e-arsiv' | 'e-irsaliye';
 export type EBelgeYonu = 'gelen' | 'giden';
@@ -79,9 +80,13 @@ export function eBelgeNormalize(row: Record<string, unknown>, tur: EBelgeTuru, y
   const durum = durumAciklamaVar
     ? (tamAdDegeri(row, DURUM_ACIKLAMA_ADLARI) ?? 'Bekliyor')
     : String(al(/durum|statu|status/i) ?? 'Bekliyor');
+  // Gelen e-faturada belge kimliği liste satırının `guid` alanıdır (durum sorgusunda ölçüldü). Biçimi geçmeyen değer
+  // (süslü parantezli, sıfır kimlik vb.) alınmaz; e-irsaliye, giden yön ve ölçülmemiş satırlarda eski desen sürer.
+  const guid = olculenListe && tur === 'e-fatura' && yon === 'gelen' ? tamAdDegeri(row, ['guid']) : null;
+  const olculenUuid = guid !== null && guidBicimli(guid) && ettnGecerli(guid) ? guid : null;
   const kayit: Record<string, unknown> = {
     belgeNo:   tamBelgeNo !== null ? tamBelgeNo : String(al(/fatura_?no|belge_?no|gib_?no|evrak_?no|ettn/i) ?? ''),
-    uuid:      String(al(/uuid|ettn/i) ?? ''),
+    uuid:      olculenUuid ?? String(al(/uuid|ettn/i) ?? ''),
     alici:     String(al(/unvan|alici|gonderen|cari_?isim/i) ?? ''),
     vergiNo:   String(al(/vkn|tckn|vergi/i) ?? ''),
     ...(bilinenSayi(hamTutar) ? { tutar: Number(hamTutar) } : {}),

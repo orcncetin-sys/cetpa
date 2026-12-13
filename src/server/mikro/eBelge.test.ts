@@ -104,11 +104,11 @@ describe('eBelgeNormalize — Mikro liste çekiminin ölçülen satır şekli (t
     gIBDurumKodu: '1200', gIBDurumAciklamasi: 'Zarf başarıyla işlendi', ...ek,
   });
 
-  it('ölçülen gelen e-fatura satırı: belge numarası eFaturaID, durum açıklama metni, tutar alanı yok, bilinmeyen boş', () => {
+  it('ölçülen gelen e-fatura satırı: belge numarası eFaturaID, uuid guid alanı, durum açıklama metni, tutar alanı yok, bilinmeyen boş', () => {
     const s = faturaSatiri(1);
     const { kayit, bilinmeyen } = eBelgeNormalize(s, 'e-fatura', 'gelen');
     expect(kayit).toEqual({
-      belgeNo: 'TST2026000000001', uuid: '', alici: 'ÖRNEK YAPI A.Ş.', vergiNo: '1234567890',
+      belgeNo: 'TST2026000000001', uuid: 'AAAAAAAA-0000-4000-8000-000000000001', alici: 'ÖRNEK YAPI A.Ş.', vergiNo: '1234567890',
       belgeDate: '', tur: 'e-fatura', yon: 'gelen', durum: 'Fatura oluşturuldu', kaynak: 'mikro', raw: s,
     });
     expect('tutar' in kayit).toBe(false);
@@ -195,5 +195,59 @@ describe('eBelgeNormalize — Mikro liste çekiminin ölçülen satır şekli (t
     expect(eBelgeNormalize(irsaliyeSatiri(1, { irsaliyeDurumAciklamasi: '  ' }), 'e-irsaliye', 'gelen').kayit.durum).toBe('Bekliyor');
     expect(eBelgeNormalize({ fatura_no: 'ESK-1', durum: 'Onaylandı' }, 'e-fatura', 'gelen').kayit.durum).toBe('Onaylandı');
     expect(eBelgeNormalize({ fatura_no: 'ESK-1', durumKodu: '1000' }, 'e-fatura', 'gelen').kayit.durum).toBe('1000');
+  });
+});
+
+describe('eBelgeNormalize — gelen e-faturada belge kimliği liste satırının guid alanıdır', () => {
+  const GUID = 'AAAAAAAA-0000-4000-8000-000000000001';
+  const ZARF = 'BBBBBBBB-0000-4000-8000-000000000001';
+  const fatura = (ek: Record<string, unknown> = {}): Record<string, unknown> => ({
+    guid: GUID, zarfID: ZARF, faturaTipi: 'TEMELFATURA', eFaturaID: 'TST2026000000001', faturaTuru: 'SATIS',
+    faturaDurumKodu: '1000', faturaDurumAciklamasi: 'Fatura oluşturuldu', vergiKimlikNo: '1234567890', cariUnvan: 'ÖRNEK YAPI A.Ş.', ...ek,
+  });
+  const uuidDe = (s: Record<string, unknown>, tur: 'e-fatura' | 'e-irsaliye' | 'e-arsiv' = 'e-fatura', yon: 'gelen' | 'giden' = 'gelen'): unknown =>
+    eBelgeNormalize(s, tur, yon).kayit.uuid;
+
+  it('uuid = guid; büyük harf olduğu gibi kalır, zarfID hiçbir durumda uuid olmaz', () => {
+    expect(uuidDe(fatura())).toBe(GUID);
+    expect(uuidDe(fatura())).not.toBe(ZARF);
+    expect(uuidDe(fatura({ guid: null }))).toBe('');
+  });
+
+  it('öncelik: ölçülen satırda eski desene uyan ek anahtar (`ettn`, `uuid`) olsa da uuid guid alanından gelir; guid yoksa eski desene düşülür', () => {
+    expect(uuidDe(fatura({ ettn: 'eski-ettn' }))).toBe(GUID);
+    expect(uuidDe(fatura({ uuid: 'eski-uuid' }))).toBe(GUID);
+    expect(uuidDe(fatura({ guid: null, ettn: 'eski-ettn' }))).toBe('eski-ettn');
+  });
+
+  it('baş / son boşluk kırpılır; küçük harfli geçerli değer olduğu gibi gelir', () => {
+    expect(uuidDe(fatura({ guid: `  ${GUID}\t` }))).toBe(GUID);
+    const kucuk = 'aaaaaaaa-0000-4000-8000-00000000000a';
+    expect(uuidDe(fatura({ guid: kucuk }))).toBe(kucuk);
+  });
+
+  it('geçersiz guid → uuid boş: süslü parantez (soyulmaz), tire yeri bozuk, tiresiz, 35 karakter, sayı, null, sıfır kimlik', () => {
+    const gecersiz: unknown[] = [
+      `{${GUID}}`, 'AAAAAAAA0-000-4000-8000-000000000001', 'AAAAAAAA00004000800000000000000001', GUID.slice(0, 35),
+      123456789012345, null, '00000000-0000-0000-0000-000000000000',
+    ];
+    for (const g of gecersiz) expect(uuidDe(fatura({ guid: g })), String(g)).toBe('');
+  });
+
+  it('e-irsaliye satırı ve giden e-fatura satırı: uuid boş (ölçülmedi)', () => {
+    const irsaliye = { guid: GUID, zarfID: ZARF, irsaliyeTipi: 'SEVK', eIrsaliyeID: 'TST2026000000101', irsaliyeDurumAciklamasi: 'İrsaliye oluşturuldu' };
+    expect(uuidDe(irsaliye, 'e-irsaliye', 'gelen')).toBe('');
+    expect(uuidDe(fatura(), 'e-fatura', 'giden')).toBe('');
+  });
+
+  it('ölçülen şekle uymayan (eski) satırda guid anahtarı olsa da uuid eski desenin sonucudur', () => {
+    expect(uuidDe({ fatura_no: 'ESK-1', guid: GUID })).toBe('');
+    expect(uuidDe({ fatura_no: 'ESK-1', guid: GUID, ettn: 'eski-ettn' })).toBe('eski-ettn');
+  });
+
+  it('kayıt anahtar kümesi ve bilinmeyen değişmez', () => {
+    const { kayit, bilinmeyen } = eBelgeNormalize(fatura(), 'e-fatura', 'gelen');
+    expect(Object.keys(kayit)).toEqual(['belgeNo', 'uuid', 'alici', 'vergiNo', 'belgeDate', 'tur', 'yon', 'durum', 'kaynak', 'raw']);
+    expect(bilinmeyen).toEqual([]);
   });
 });

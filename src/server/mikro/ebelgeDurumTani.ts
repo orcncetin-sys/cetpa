@@ -14,7 +14,7 @@
 
 /** Tek bir EBelgeDurumSorgulamaV2 denemesinin özeti — alan adları ve ham içerik (kısaltılmış) aynen. */
 export interface DurumDenemesi {
-  eBelgeTipi: 0 | 1;
+  eBelgeTipi: 0 | 1 | 2;
   httpOk: boolean;
   httpDurum: number;
   /** 'zarf' = {result:[r0]}; 'result-yok' = nesne ama result[0] yok (stub vb.); 'metin' = JSON olmayan gövde; 'bos' = null. */
@@ -38,7 +38,7 @@ export interface DurumDenemesi {
 export const kes = (s: string, sinir: number) => (s.length > sinir ? `${s.slice(0, sinir)}…(+${s.length - sinir})` : s);
 const nesneMi = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-export function durumDenemesiOzeti(eBelgeTipi: 0 | 1, sonuc: { ok: boolean; status: number; data: unknown }, sinir = 2000): DurumDenemesi {
+export function durumDenemesiOzeti(eBelgeTipi: 0 | 1 | 2, sonuc: { ok: boolean; status: number; data: unknown }, sinir = 2000): DurumDenemesi {
   const govde = sonuc.data;
   const r0 = nesneMi(govde) && Array.isArray(govde.result) && nesneMi(govde.result[0]) ? govde.result[0] : undefined;
   const zarfTuru: DurumDenemesi['zarfTuru'] = r0 ? 'zarf' : typeof govde === 'string' ? 'metin' : govde === null || govde === undefined ? 'bos' : 'result-yok';

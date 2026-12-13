@@ -1119,37 +1119,48 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
       { ad: 'J_eirsaliye_gelen', yontem: 'EIrsaliyeListesiV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, Size: 5, Index: 0, EIrsaliyeTipi: 1 } },
     ];
     let gYaniti: { ok: boolean; data: unknown } | null = null;       // K7 sondası G'nin ham yanıtını okur
+    let jYaniti: { ok: boolean; data: unknown } | null = null;       // irsaliye sondası J'nin ham yanıtını okur
     for (const d of zarfIci) {
       try {
         const { ok, status, data } = await mikroPost(d.yontem, d.p, true);
         sonuc[d.ad] = { ok, status, hata: taniHatasi(ok, data), ham: data };
         if (d.ad === 'G_zarf_ici') gYaniti = { ok, data };
+        if (d.ad === 'J_eirsaliye_gelen') jYaniti = { ok, data };
       } catch (e) {
         sonuc[d.ad] = { hata: (e as Error).message };
       }
     }
-    // Kimlik sondası (yalnız `?kimlik=1`): G'nin ilk satırındaki `guid` ve `zarfID`, durum sorgusunun tanıyıp tanımadığını ölçer
+    // Kimlik sondası (yalnız `?kimlik=1`): listenin ilk satırındaki `guid` ve `zarfID`, durum sorgusunun tanıyıp tanımadığını ölçer
     // (belge durumuna yan etkisi olmayan okuma; PDF yöntemleri çağrılmaz). Kimlik kırpılır, harf büyüklüğü ve tireler korunur:
-    // amaç Mikro'nun kendi döndürdüğü kimliği olduğu gibi sınamak.
+    // amaç Mikro'nun kendi döndürdüğü kimliği olduğu gibi sınamak. Fatura (G, tür 0) ve e-irsaliye (J, tür 2) aynı yerel
+    // yardımcıdan geçer; her çağrı kendi neden dizisini tutar. Sıra: önce fatura (guid, zarfID), sonra e-irsaliye.
     if (req.query.kimlik === '1') {
-      const neden: string[] = [];
-      const ilk = gYaniti && taniHatasi(gYaniti.ok, gYaniti.data) === null ? mikroSatirlar(gYaniti.data)[0] : undefined;
-      if (!gYaniti || taniHatasi(gYaniti.ok, gYaniti.data) !== null) neden.push('G hatalı');
-      else if (!ilk || typeof ilk !== 'object' || Array.isArray(ilk)) neden.push('satır yok');
-      else {
-        for (const [alan, anahtar] of [['guid', 'K_durum_guid'], ['zarfID', 'K_durum_zarf']] as const) {
-          const ham = ilk[alan];
-          const kimlik = typeof ham === 'string' ? ham.trim() : '';
-          if (!ettnGecerli(kimlik)) { neden.push(`${alan} biçimsiz`); continue; }
-          try {
-            const o = durumDenemesiOzeti(0, await eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: kimlik } }, { zamanAsimiMs: 15000 }));
-            sonuc[anahtar] = { httpOk: o.httpOk, httpDurum: o.httpDurum, isError: o.isError, hata: o.hata, dataAnahtarlari: o.dataAnahtarlari };
-          } catch (e) {
-            sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: e instanceof Error ? `${e.name}: ${e.message}` : String(e), dataAnahtarlari: [] };
+      const kimlikSondasi = async (
+        yanit: { ok: boolean; data: unknown } | null, hataNedeni: string, eBelgeTipi: 0 | 2,
+        anahtarlar: { guid: string; zarf: string; atlandi: string },
+      ): Promise<void> => {
+        const neden: string[] = [];
+        const hatali = !yanit || taniHatasi(yanit.ok, yanit.data) !== null;
+        const ilk = !hatali && yanit ? mikroSatirlar(yanit.data)[0] : undefined;
+        if (hatali) neden.push(hataNedeni);
+        else if (!ilk || typeof ilk !== 'object' || Array.isArray(ilk)) neden.push('satır yok');
+        else {
+          for (const [alan, anahtar] of [['guid', anahtarlar.guid], ['zarfID', anahtarlar.zarf]] as const) {
+            const ham = ilk[alan];
+            const kimlik = typeof ham === 'string' ? ham.trim() : '';
+            if (!ettnGecerli(kimlik)) { neden.push(`${alan} biçimsiz`); continue; }
+            try {
+              const o = durumDenemesiOzeti(eBelgeTipi, await eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 1, EBelgeTipi: eBelgeTipi, UUID: kimlik } }, { zamanAsimiMs: 15000 }));
+              sonuc[anahtar] = { httpOk: o.httpOk, httpDurum: o.httpDurum, isError: o.isError, hata: o.hata, dataAnahtarlari: o.dataAnahtarlari };
+            } catch (e) {
+              sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: e instanceof Error ? `${e.name}: ${e.message}` : String(e), dataAnahtarlari: [] };
+            }
           }
         }
-      }
-      if (!('K_durum_guid' in sonuc) && !('K_durum_zarf' in sonuc)) sonuc.K_durum_atlandi = neden;
+        if (!(anahtarlar.guid in sonuc) && !(anahtarlar.zarf in sonuc)) sonuc[anahtarlar.atlandi] = neden;
+      };
+      await kimlikSondasi(gYaniti, 'G hatalı', 0, { guid: 'K_durum_guid', zarf: 'K_durum_zarf', atlandi: 'K_durum_atlandi' });
+      await kimlikSondasi(jYaniti, 'J hatalı', 2, { guid: 'K_durum_irs_guid', zarf: 'K_durum_irs_zarf', atlandi: 'K_durum_irs_atlandi' });
     }
     res.json({ success: true, sonuc });
   });
