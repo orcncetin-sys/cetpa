@@ -1,0 +1,92 @@
+{
+  "rota/kusur-earsiv-iptal-silme-istegi-metin": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000a\",\"IptalTarihi\":\"2026-07-10\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"false\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/kusur-earsiv-iptal-tarih-iso-disi": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000b\",\"IptalTarihi\":\"2026-07-15\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"false\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-earsiv-iptal-tarihli-silmeli": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000a\",\"IptalTarihi\":\"2026-07-10\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"true\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-earsiv-iptal-tarihli-silmesiz": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000a\",\"IptalTarihi\":\"2026-07-10\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"false\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-earsiv-iptal-tarihsiz-silmeli": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000a\",\"IptalTarihi\":\"2026-07-15\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"true\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-earsiv-iptal-tarihsiz-silmesiz": {
+    "mikroPost": [
+      {
+        "yontem": "EArsivIptalV2",
+        "govde": "{\"EArsiv\":{\"UUID\":\"00000000-0000-4000-8000-00000000000a\",\"IptalTarihi\":\"2026-07-15\",\"IptalAciklamasi\":\"Örnek iptal açıklaması\",\"FaturaSilinsin\":\"false\"}}",
+        "zarf": true,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-kabul": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturalarKabulV2",
+        "govde": "{\"FaturaGuid\":\"ORN-GUID-1\"}",
+        "zarf": false,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-ret-aciklamali": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturalarRedV2",
+        "govde": "{\"FaturaGuid\":\"ORN-GUID-2\",\"Aciklama\":\"Örnek ret açıklaması\"}",
+        "zarf": false,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  },
+  "rota/normal-ret-aciklamasiz": {
+    "mikroPost": [
+      {
+        "yontem": "GelenFaturalarRedV2",
+        "govde": "{\"FaturaGuid\":\"ORN-GUID-3\",\"Aciklama\":\"Fatura reddedildi.\"}",
+        "zarf": false,
+        "secenek": "{\"stubYenidenDeneme\":false}"
+      }
+    ]
+  }
+}

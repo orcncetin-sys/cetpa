@@ -1,0 +1,202 @@
+{
+  "istemci/kusur-dekont-tarih-iso-disi": {
+    "uretici": "dekontPayload",
+    "yontem": "DekontKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"cha_tarihi\":\"undefined.undefined.10.07.2026\",\"cha_tip\":0,\"cha_normal_Iade\":0,\"cha_evrak_tip\":29,\"cha_evrakno_seri\":\"CTP\",\"cha_cari_cins\":0,\"cha_kod\":\"ORN-C1\",\"cha_d_kurtar\":null,\"cha_d_cins\":0,\"cha_d_kur\":1,\"cha_srmrkkodu\":\"\",\"cha_projekodu\":\"\",\"cha_kasa_hizmet\":0,\"cha_kasa_hizkod\":\"\",\"cha_meblag\":100}]}]}"
+  },
+  "istemci/kusur-dekont-utc-gece-yarisi": {
+    "uretici": "dekontPayload",
+    "yontem": "DekontKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"cha_tarihi\":\"15.07.2026\",\"cha_tip\":1,\"cha_normal_Iade\":0,\"cha_evrak_tip\":29,\"cha_evrakno_seri\":\"CTP\",\"cha_cari_cins\":0,\"cha_kod\":\"ORN-C1\",\"cha_d_kurtar\":null,\"cha_d_cins\":0,\"cha_d_kur\":1,\"cha_srmrkkodu\":\"\",\"cha_projekodu\":\"\",\"cha_kasa_hizmet\":0,\"cha_kasa_hizkod\":\"\",\"cha_meblag\":100}]}]}"
+  },
+  "istemci/kusur-depo-transfer-miktar-verilmedi": {
+    "uretici": "depoTransferPayload",
+    "yontem": "DepolarArasiSiparisKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"ssip_tarih\":\"10.07.2026\",\"ssip_teslim_tarih\":\"10.07.2026\",\"ssip_belge_tarih\":\"10.07.2026\",\"ssip_belgeno\":\"\",\"ssip_evrakno_seri\":\"CTP\",\"ssip_stok_kod\":\"ORN-1\",\"ssip_b_fiyat\":0,\"ssip_tutar\":0,\"ssip_girdepo\":3,\"ssip_cikdepo\":2,\"ssip_aciklama\":\"\",\"ssip_birim_pntr\":1}]}]}"
+  },
+  "istemci/kusur-izin-talep-baslangic-tarihi-iso-disi": {
+    "uretici": "izinTalepPayload",
+    "yontem": "PersonelIzinTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"pit_talep_tarihi\":\"15.07.2026\",\"pit_baslangictarih\":\"undefined.undefined.20.07.2026\",\"pit_pers_kod\":\"ORN-P1\",\"pit_mali_yil\":2026,\"pit_izin_tipi\":2,\"pit_gun_sayisi\":2,\"pit_yol_izni\":0,\"pit_amac\":\"\",\"pit_aciklama1\":\"\",\"pit_aciklama2\":\"\",\"pit_saat\":0}]}]}"
+  },
+  "istemci/kusur-izin-talep-yil-siniri": {
+    "uretici": "izinTalepPayload",
+    "yontem": "PersonelIzinTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"pit_talep_tarihi\":\"31.12.2026\",\"pit_baslangictarih\":\"10.01.2027\",\"pit_pers_kod\":\"ORN-P1\",\"pit_mali_yil\":2027,\"pit_izin_tipi\":3,\"pit_gun_sayisi\":3,\"pit_yol_izni\":0,\"pit_amac\":\"\",\"pit_aciklama1\":\"\",\"pit_aciklama2\":\"\",\"pit_saat\":0}]}]}"
+  },
+  "istemci/kusur-satin-alma-talep-miktar-verilmedi": {
+    "uretici": "satinAlmaTalepPayload",
+    "yontem": "SatinAlmaTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"stl_tarihi\":\"15.07.2026\",\"stl_belge_no\":\"\",\"stl_teslim_tarihi\":\"15.07.2026\",\"stl_belge_tarihi\":\"15.07.2026\",\"stl_evrak_seri\":\"CTP\",\"stl_Stok_kodu\":\"ORN-1\",\"stl_Satici_Kodu\":\"\",\"stl_projekodu\":\"\",\"stl_Sor_Merk\":\"\",\"stl_teslim_miktari\":0,\"stl_cagrilabilir_fl\":1,\"stl_talep_eden\":\"\"}]}]}"
+  },
+  "istemci/kusur-servis-is-emri-kod-kirpilir": {
+    "uretici": "servisIsEmriPayload",
+    "yontem": "ServisIsEmriKaydetV2",
+    "govde": "{\"isemirleri\":[{\"sis_kodu\":\"ORN-SRV-KOD-yirmi-bes-kar\",\"sis_adi\":\"Örnek servis işi\",\"sis_tarih\":\"10.07.2026\",\"sis_tuketici_kodu\":\"\",\"sis_cihaz_serino\":\"\",\"sis_stok_kodu\":\"\",\"sis_yetkili\":\"\",\"sis_servis_yeri\":0,\"sis_servis_turu\":0,\"sis_istek_gelis_sekli\":0,\"ACIKLAMA\":\"\"}]}"
+  },
+  "istemci/kusur-teklif-sku-yok": {
+    "uretici": "teklifPayload",
+    "yontem": "VerilenTeklifKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"tkl_evrak_tarihi\":\"10.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"\",\"tkl_Aciklama\":\"Örnek satır\",\"tkl_Alisfiyati\":10,\"tkl_baslangic_tarihi\":\"10.07.2026\",\"tkl_miktar\":2,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"}]}]}"
+  },
+  "istemci/kusur-teklif-tarih-iso-disi": {
+    "uretici": "teklifPayload",
+    "yontem": "VerilenTeklifKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"tkl_evrak_tarihi\":\"undefined.undefined.10.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"ORN-1\",\"tkl_Aciklama\":\"\",\"tkl_Alisfiyati\":10,\"tkl_baslangic_tarihi\":\"undefined.undefined.10.07.2026\",\"tkl_miktar\":1,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"}]}]}"
+  },
+  "istemci/kusur-teklif-utc-gece-yarisi": {
+    "uretici": "teklifPayload",
+    "yontem": "VerilenTeklifKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"tkl_evrak_tarihi\":\"15.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"ORN-1\",\"tkl_Aciklama\":\"\",\"tkl_Alisfiyati\":10,\"tkl_baslangic_tarihi\":\"15.07.2026\",\"tkl_miktar\":1,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"}]}]}"
+  },
+  "istemci/kusur-ziyaret-kod-kirpilir": {
+    "uretici": "ziyaretPayload",
+    "yontem": "ZiyaretKaydetV2",
+    "govde": "{\"ziyaretler\":[{\"zyrt_bas_zamani\":\"2026-07-10T09:00:00.000Z\",\"zyrt_bit_zamani\":\"2026-07-10T09:00:00.000Z\",\"zyrt_CariKodu\":\"ORN-C-UZUN-KOD-yirmi-dort-karakteri-asar\",\"zyrt_PersonelKodu\":\"\",\"zyrt_kodu\":\"CTP-ORN-C-UZUN-KOD-yirmi\",\"zyrt_Sor_MrkKodu\":\"\"}]}"
+  },
+  "istemci/normal-bakim-sarfiyat-tam": {
+    "uretici": "bakimSarfiyatPayload",
+    "yontem": "BakimSarfiyatlariKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"bsrf_evraktarihi\":\"10.07.2026\",\"bsrf_belgeno\":\"\",\"bsrf_evrakseri\":\"CTP\",\"bsrf_isemri\":\"ORN-IE1\",\"bsrf_StokKodu\":\"ORN-1\",\"bsrf_Miktar\":3,\"bsrf_aciklama\":\"Örnek not\",\"bsrf_proje\":\"\",\"bsrf_srmmrkkodu\":\"\"}]}]}"
+  },
+  "istemci/normal-bakim-sarfiyat-tarihsiz-notsuz": {
+    "uretici": "bakimSarfiyatPayload",
+    "yontem": "BakimSarfiyatlariKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"bsrf_evraktarihi\":\"15.07.2026\",\"bsrf_belgeno\":\"\",\"bsrf_evrakseri\":\"CTP\",\"bsrf_isemri\":\"ORN-IE1\",\"bsrf_StokKodu\":\"ORN-1\",\"bsrf_Miktar\":1,\"bsrf_aciklama\":\"\",\"bsrf_proje\":\"\",\"bsrf_srmmrkkodu\":\"\"}]}]}"
+  },
+  "istemci/normal-bakim-talep-miktarsiz-yalniz-depo": {
+    "uretici": "bakimTalepPayload",
+    "yontem": "BakimTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"bkmkb_tarihi\":\"15.07.2026\",\"bkmkb_belgeno\":\"\",\"bkmkb_belge_tarihi\":\"15.07.2026\",\"bkmkb_teslim_alinma_tarihi\":\"15.07.2026\",\"bkmkb_teslim_edilme_tarihi\":\"15.07.2026\",\"bkmkb_evrakno_seri\":\"CTP\",\"bkmkb_tuketici_kodu\":\"\",\"bkmkb_teslim_edilme_sekli\":0,\"bkmkb_depono\":2,\"bkmkb_aciklama\":\"\",\"bkmkb_hareket_tipi\":0,\"bkmkb_stok_hizmet_kodu\":\"\",\"bkmkb_servis_turu\":0,\"bkmkb_servis_yeri\":0,\"bkmkb_talep_gelis_sekli\":0}]}]}"
+  },
+  "istemci/normal-bakim-talep-tam": {
+    "uretici": "bakimTalepPayload",
+    "yontem": "BakimTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"bkmkb_tarihi\":\"10.07.2026\",\"bkmkb_belgeno\":\"\",\"bkmkb_belge_tarihi\":\"10.07.2026\",\"bkmkb_teslim_alinma_tarihi\":\"10.07.2026\",\"bkmkb_teslim_edilme_tarihi\":\"10.07.2026\",\"bkmkb_evrakno_seri\":\"CTP\",\"bkmkb_tuketici_kodu\":\"ORN-C1\",\"bkmkb_teslim_edilme_sekli\":0,\"bkmkb_depono\":2,\"bkmkb_aciklama\":\"Örnek not\",\"bkmkb_hareket_tipi\":0,\"bkmkb_stok_hizmet_kodu\":\"ORN-1\",\"bkmkb_miktari\":2,\"bkmkb_servis_turu\":0,\"bkmkb_servis_yeri\":0,\"bkmkb_talep_gelis_sekli\":0}]}]}"
+  },
+  "istemci/normal-dekont-alacak-tarihsiz-aciklamasiz": {
+    "uretici": "dekontPayload",
+    "yontem": "DekontKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"cha_tarihi\":\"15.07.2026\",\"cha_tip\":1,\"cha_normal_Iade\":0,\"cha_evrak_tip\":29,\"cha_evrakno_seri\":\"CTP\",\"cha_cari_cins\":0,\"cha_kod\":\"ORN-C1\",\"cha_d_kurtar\":null,\"cha_d_cins\":0,\"cha_d_kur\":1,\"cha_srmrkkodu\":\"\",\"cha_projekodu\":\"\",\"cha_kasa_hizmet\":0,\"cha_kasa_hizkod\":\"\",\"cha_meblag\":100}]}]}"
+  },
+  "istemci/normal-dekont-borc-aciklamali-tarihli": {
+    "uretici": "dekontPayload",
+    "yontem": "DekontKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[{\"aciklama\":\"Örnek dekont açıklaması\"}],\"satirlar\":[{\"cha_tarihi\":\"10.07.2026\",\"cha_tip\":0,\"cha_normal_Iade\":0,\"cha_evrak_tip\":29,\"cha_evrakno_seri\":\"CTP\",\"cha_cari_cins\":0,\"cha_kod\":\"ORN-C1\",\"cha_d_kurtar\":null,\"cha_d_cins\":0,\"cha_d_kur\":1,\"cha_srmrkkodu\":\"\",\"cha_projekodu\":\"\",\"cha_kasa_hizmet\":0,\"cha_kasa_hizkod\":\"\",\"cha_meblag\":1250.5}]}]}"
+  },
+  "istemci/normal-dekont-evrak-tipi-ve-seri-verilmis": {
+    "uretici": "dekontPayload",
+    "yontem": "DekontKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"cha_tarihi\":\"10.07.2026\",\"cha_tip\":0,\"cha_normal_Iade\":0,\"cha_evrak_tip\":1,\"cha_evrakno_seri\":\"ORN\",\"cha_cari_cins\":0,\"cha_kod\":\"ORN-C1\",\"cha_d_kurtar\":null,\"cha_d_cins\":0,\"cha_d_kur\":1,\"cha_srmrkkodu\":\"\",\"cha_projekodu\":\"\",\"cha_kasa_hizmet\":0,\"cha_kasa_hizkod\":\"\",\"cha_meblag\":100}]}]}"
+  },
+  "istemci/normal-depo-transfer-tam": {
+    "uretici": "depoTransferPayload",
+    "yontem": "DepolarArasiSiparisKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"ssip_tarih\":\"10.07.2026\",\"ssip_teslim_tarih\":\"10.07.2026\",\"ssip_belge_tarih\":\"10.07.2026\",\"ssip_belgeno\":\"\",\"ssip_evrakno_seri\":\"CTP\",\"ssip_stok_kod\":\"ORN-1\",\"ssip_b_fiyat\":0,\"ssip_miktar\":8,\"ssip_tutar\":0,\"ssip_girdepo\":3,\"ssip_cikdepo\":2,\"ssip_aciklama\":\"Örnek not\",\"ssip_birim_pntr\":1}]}]}"
+  },
+  "istemci/normal-depo-transfer-tarihsiz-notsuz": {
+    "uretici": "depoTransferPayload",
+    "yontem": "DepolarArasiSiparisKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"ssip_tarih\":\"15.07.2026\",\"ssip_teslim_tarih\":\"15.07.2026\",\"ssip_belge_tarih\":\"15.07.2026\",\"ssip_belgeno\":\"\",\"ssip_evrakno_seri\":\"CTP\",\"ssip_stok_kod\":\"ORN-1\",\"ssip_b_fiyat\":0,\"ssip_miktar\":1,\"ssip_tutar\":0,\"ssip_girdepo\":2,\"ssip_cikdepo\":3,\"ssip_aciklama\":\"\",\"ssip_birim_pntr\":1}]}]}"
+  },
+  "istemci/normal-etiket-iki-kalem-depolu": {
+    "uretici": "etiketPayload",
+    "yontem": "EtiketBasimKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"Etkb_evrakno_seri\":\"CTP\",\"Etkb_evrak_tarihi\":\"15.07.2026\",\"Etkb_aciklama\":\"Cetpa etiket basımı\",\"Etkb_belge_no\":\"\",\"Etkb_belge_tarih\":\"15.07.2026\",\"Etkb_EtiketTip\":0,\"Etkb_BasimTipi\":0,\"Etkb_BasimAdet\":10,\"Etkb_DepoNo\":2,\"Etkb_StokKodu\":\"ORN-1\",\"Etkb_BasilacakMiktar\":10},{\"Etkb_evrakno_seri\":\"CTP\",\"Etkb_evrak_tarihi\":\"15.07.2026\",\"Etkb_aciklama\":\"Cetpa etiket basımı\",\"Etkb_belge_no\":\"\",\"Etkb_belge_tarih\":\"15.07.2026\",\"Etkb_EtiketTip\":0,\"Etkb_BasimTipi\":0,\"Etkb_BasimAdet\":4,\"Etkb_DepoNo\":2,\"Etkb_StokKodu\":\"ORN-2\",\"Etkb_BasilacakMiktar\":4}]}]}"
+  },
+  "istemci/normal-izin-talep-hastalik-gerekcesiz": {
+    "uretici": "izinTalepPayload",
+    "yontem": "PersonelIzinTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"pit_talep_tarihi\":\"15.07.2026\",\"pit_baslangictarih\":\"20.07.2026\",\"pit_pers_kod\":\"ORN-P1\",\"pit_mali_yil\":2026,\"pit_izin_tipi\":1,\"pit_gun_sayisi\":1.5,\"pit_yol_izni\":0,\"pit_amac\":\"\",\"pit_aciklama1\":\"\",\"pit_aciklama2\":\"\",\"pit_saat\":0}]}]}"
+  },
+  "istemci/normal-izin-talep-yillik": {
+    "uretici": "izinTalepPayload",
+    "yontem": "PersonelIzinTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"pit_talep_tarihi\":\"15.07.2026\",\"pit_baslangictarih\":\"20.07.2026\",\"pit_pers_kod\":\"ORN-P1\",\"pit_mali_yil\":2026,\"pit_izin_tipi\":0,\"pit_gun_sayisi\":5,\"pit_yol_izni\":0,\"pit_amac\":\"Örnek gerekçe\",\"pit_aciklama1\":\"Örnek gerekçe\",\"pit_aciklama2\":\"\",\"pit_saat\":0}]}]}"
+  },
+  "istemci/normal-recete-iki-bilesen": {
+    "uretici": "recetePayload",
+    "yontem": "UrunReceteKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"rec_anatipi\":0,\"rec_anakod\":\"ORN-A1\",\"rec_cinsi\":0,\"rec_anabirim\":1,\"rec_anamiktar\":1,\"rec_tuketim_tur\":0,\"rec_tuketim_kod\":\"ORN-1\",\"rec_tuketim_recete_cinsi\":0,\"rec_tuketim_miktar\":2,\"rec_tuketim_birim\":1}]},{\"satirlar\":[{\"rec_anatipi\":0,\"rec_anakod\":\"ORN-A1\",\"rec_cinsi\":0,\"rec_anabirim\":1,\"rec_anamiktar\":1,\"rec_tuketim_tur\":0,\"rec_tuketim_kod\":\"ORN-2\",\"rec_tuketim_recete_cinsi\":0,\"rec_tuketim_miktar\":0.5,\"rec_tuketim_birim\":1}]}]}"
+  },
+  "istemci/normal-satin-alma-talep-tam": {
+    "uretici": "satinAlmaTalepPayload",
+    "yontem": "SatinAlmaTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"stl_tarihi\":\"15.07.2026\",\"stl_belge_no\":\"ORN-SA1\",\"stl_teslim_tarihi\":\"01.08.2026\",\"stl_belge_tarihi\":\"15.07.2026\",\"stl_evrak_seri\":\"CTP\",\"stl_Stok_kodu\":\"ORN-1\",\"stl_Satici_Kodu\":\"ORN-S1\",\"stl_projekodu\":\"\",\"stl_Sor_Merk\":\"\",\"stl_miktari\":20,\"stl_teslim_miktari\":0,\"stl_cagrilabilir_fl\":1,\"stl_talep_eden\":\"Örnek Tedarikçi A\"}]}]}"
+  },
+  "istemci/normal-satin-alma-talep-yalniz-zorunlu": {
+    "uretici": "satinAlmaTalepPayload",
+    "yontem": "SatinAlmaTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"stl_tarihi\":\"15.07.2026\",\"stl_belge_no\":\"\",\"stl_teslim_tarihi\":\"15.07.2026\",\"stl_belge_tarihi\":\"15.07.2026\",\"stl_evrak_seri\":\"CTP\",\"stl_Stok_kodu\":\"ORN-1\",\"stl_Satici_Kodu\":\"\",\"stl_projekodu\":\"\",\"stl_Sor_Merk\":\"\",\"stl_miktari\":1,\"stl_teslim_miktari\":0,\"stl_cagrilabilir_fl\":1,\"stl_talep_eden\":\"\"}]}]}"
+  },
+  "istemci/normal-sayim-depolu-barkodlu-tarihli": {
+    "uretici": "sayimPayload",
+    "yontem": "SayimSonuclariKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"sym_tarihi\":\"10.07.2026\",\"sym_depono\":2,\"sym_Stokkodu\":\"ORN-1\",\"sym_miktar1\":12,\"sym_birim_pntr\":1,\"sym_barkod\":\"0000000000001\"},{\"sym_tarihi\":\"15.07.2026\",\"sym_depono\":2,\"sym_Stokkodu\":\"ORN-2\",\"sym_miktar1\":0,\"sym_birim_pntr\":1,\"sym_barkod\":\"\"}]}]}"
+  },
+  "istemci/normal-servis-is-emri-tam": {
+    "uretici": "servisIsEmriPayload",
+    "yontem": "ServisIsEmriKaydetV2",
+    "govde": "{\"isemirleri\":[{\"sis_kodu\":\"ORN-SRV1\",\"sis_adi\":\"Örnek servis işi\",\"sis_tarih\":\"10.07.2026\",\"sis_tuketici_kodu\":\"ORN-C1\",\"sis_cihaz_serino\":\"ORN-SN1\",\"sis_stok_kodu\":\"ORN-1\",\"sis_yetkili\":\"Örnek Kişi A\",\"sis_servis_yeri\":0,\"sis_servis_turu\":0,\"sis_istek_gelis_sekli\":0,\"ACIKLAMA\":\"Örnek açıklama\"}]}"
+  },
+  "istemci/normal-servis-is-emri-yalniz-zorunlu": {
+    "uretici": "servisIsEmriPayload",
+    "yontem": "ServisIsEmriKaydetV2",
+    "govde": "{\"isemirleri\":[{\"sis_kodu\":\"ORN-SRV2\",\"sis_adi\":\"Örnek servis işi\",\"sis_tarih\":\"15.07.2026\",\"sis_tuketici_kodu\":\"\",\"sis_cihaz_serino\":\"\",\"sis_stok_kodu\":\"\",\"sis_yetkili\":\"\",\"sis_servis_yeri\":0,\"sis_servis_turu\":0,\"sis_istek_gelis_sekli\":0,\"ACIKLAMA\":\"\"}]}"
+  },
+  "istemci/normal-servis-malzeme-tam": {
+    "uretici": "servisMalzemePayload",
+    "yontem": "ServisMalzemePlanKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"smpl_har_tarihi\":\"10.07.2026\",\"smpl_isemri_kodu\":\"ORN-SRV1\",\"smpl_malzeme_kodu\":\"ORN-1\",\"smpl_miktar\":2,\"smpl_tutar\":0,\"smpl_aciklama\":\"Örnek not\",\"smpl_depono\":2,\"smpl_garanti_dahili_fl\":0,\"smpl_onaylandi_fl\":1}]}]}"
+  },
+  "istemci/normal-servis-malzeme-tarihsiz-notsuz": {
+    "uretici": "servisMalzemePayload",
+    "yontem": "ServisMalzemePlanKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"smpl_har_tarihi\":\"15.07.2026\",\"smpl_isemri_kodu\":\"ORN-SRV1\",\"smpl_malzeme_kodu\":\"ORN-1\",\"smpl_miktar\":1,\"smpl_tutar\":0,\"smpl_aciklama\":\"\",\"smpl_depono\":3,\"smpl_garanti_dahili_fl\":0,\"smpl_onaylandi_fl\":1}]}]}"
+  },
+  "istemci/normal-stok-hareket-cikis-tarihsiz": {
+    "uretici": "stokHareketPayload",
+    "yontem": "DahiliStokHareketKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"sth_tarih\":\"15.07.2026\",\"sth_tip\":1,\"sth_cins\":9,\"sth_normal_iade\":0,\"sth_evraktip\":12,\"sth_evrakno_seri\":\"CTP\",\"sth_stok_kod\":\"ORN-1\",\"sth_cari_cinsi\":0,\"sth_cari_kodu\":\"\",\"sth_miktar\":2.5,\"sth_birim_pntr\":1,\"sth_tutar\":0,\"sth_vergi_pntr\":1,\"sth_vergisiz_fl\":1,\"sth_giris_depo_no\":0,\"sth_cikis_depo_no\":3}]}]}"
+  },
+  "istemci/normal-stok-hareket-giris-depolu": {
+    "uretici": "stokHareketPayload",
+    "yontem": "DahiliStokHareketKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"sth_tarih\":\"10.07.2026\",\"sth_tip\":0,\"sth_cins\":9,\"sth_normal_iade\":0,\"sth_evraktip\":12,\"sth_evrakno_seri\":\"CTP\",\"sth_stok_kod\":\"ORN-1\",\"sth_cari_cinsi\":0,\"sth_cari_kodu\":\"\",\"sth_miktar\":5,\"sth_birim_pntr\":1,\"sth_tutar\":0,\"sth_vergi_pntr\":1,\"sth_vergisiz_fl\":1,\"sth_giris_depo_no\":2,\"sth_cikis_depo_no\":0}]}]}"
+  },
+  "istemci/normal-teklif-iki-satir-notlu-tarihli": {
+    "uretici": "teklifPayload",
+    "yontem": "VerilenTeklifKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[{\"aciklama\":\"Örnek teklif notu\"}],\"satirlar\":[{\"tkl_evrak_tarihi\":\"10.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"ORN-T1\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"ORN-1\",\"tkl_Aciklama\":\"Örnek Ürün A\",\"tkl_Alisfiyati\":312.5,\"tkl_baslangic_tarihi\":\"10.07.2026\",\"tkl_miktar\":40,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"},{\"tkl_evrak_tarihi\":\"10.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"ORN-T1\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"ORN-2\",\"tkl_Aciklama\":\"Örnek Ürün B\",\"tkl_Alisfiyati\":1250.5,\"tkl_baslangic_tarihi\":\"10.07.2026\",\"tkl_miktar\":3,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"}]}]}"
+  },
+  "istemci/normal-teklif-notsuz-tarihsiz-uzun-ad": {
+    "uretici": "teklifPayload",
+    "yontem": "VerilenTeklifKaydetV2",
+    "govde": "{\"evraklar\":[{\"evrak_aciklamalari\":[],\"satirlar\":[{\"tkl_evrak_tarihi\":\"15.07.2026\",\"tkl_evrakno_seri\":\"CTP\",\"tkl_belge_no\":\"\",\"tkl_cari_kod\":\"ORN-C1\",\"tkl_harekettipi\":0,\"tkl_stok_kod\":\"ORN-1\",\"tkl_Aciklama\":\"Örnek ürün adı elli karakterden belirgin biçimde d\",\"tkl_Alisfiyati\":0,\"tkl_baslangic_tarihi\":\"15.07.2026\",\"tkl_miktar\":1,\"tkl_birim_pntr\":1,\"tkl_vergi_pntr\":4,\"tkl_cari_tipi\":\"0\",\"tkl_karorani\":0,\"tkl_ProjeKodu\":\"\"}]}]}"
+  },
+  "istemci/normal-uretim-is-emri-tek": {
+    "uretici": "uretimIsEmriPayload",
+    "yontem": "UretimIsEmriOlusturV2",
+    "govde": "{\"Satirlar\":[{\"UrunKodu\":\"ORN-1\",\"UretilecekMiktar\":25}]}"
+  },
+  "istemci/normal-uretim-talep-tam": {
+    "uretici": "uretimTalepPayload",
+    "yontem": "UretimTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"utl_tarihi\":\"15.07.2026\",\"utl_teslim_tarihi\":\"15.08.2026\",\"utl_evrak_seri\":\"CTP\",\"utl_belge_no\":\"ORN-UT1\",\"utl_belge_tarihi\":\"15.07.2026\",\"utl_Sor_Merk\":\"\",\"utl_Stok_kodu\":\"ORN-1\",\"utl_miktari\":100,\"utl_depo_no\":2,\"utl_projekodu\":\"\"}]}]}"
+  },
+  "istemci/normal-uretim-talep-yalniz-zorunlu": {
+    "uretici": "uretimTalepPayload",
+    "yontem": "UretimTalepKaydetV2",
+    "govde": "{\"evraklar\":[{\"satirlar\":[{\"utl_tarihi\":\"15.07.2026\",\"utl_teslim_tarihi\":\"15.07.2026\",\"utl_evrak_seri\":\"CTP\",\"utl_belge_no\":\"\",\"utl_belge_tarihi\":\"15.07.2026\",\"utl_Sor_Merk\":\"\",\"utl_Stok_kodu\":\"ORN-1\",\"utl_miktari\":1,\"utl_depo_no\":2,\"utl_projekodu\":\"\"}]}]}"
+  },
+  "istemci/normal-ziyaret-tam": {
+    "uretici": "ziyaretPayload",
+    "yontem": "ZiyaretKaydetV2",
+    "govde": "{\"ziyaretler\":[{\"zyrt_bas_zamani\":\"2026-07-10T09:00:00.000Z\",\"zyrt_bit_zamani\":\"2026-07-10T10:00:00.000Z\",\"zyrt_CariKodu\":\"ORN-C1\",\"zyrt_PersonelKodu\":\"ORN-P1\",\"zyrt_kodu\":\"ORN-Z1\",\"zyrt_Sor_MrkKodu\":\"\"}]}"
+  },
+  "istemci/normal-ziyaret-yalniz-zorunlu": {
+    "uretici": "ziyaretPayload",
+    "yontem": "ZiyaretKaydetV2",
+    "govde": "{\"ziyaretler\":[{\"zyrt_bas_zamani\":\"2026-07-10T09:00:00.000Z\",\"zyrt_bit_zamani\":\"2026-07-10T09:00:00.000Z\",\"zyrt_CariKodu\":\"ORN-C1\",\"zyrt_PersonelKodu\":\"\",\"zyrt_kodu\":\"CTP-ORN-C1\",\"zyrt_Sor_MrkKodu\":\"\"}]}"
+  }
+}
