@@ -163,6 +163,16 @@ $NONASCII"; fi
     echo "  --  ps1 salt-ASCII: degisen .ps1 yok, atlandi"
   fi
 
+  # PowerShell sınamaları (ciKimlikliCekim.test.ts) yalnız ci.yml ve deploy.ps1'i okur. pwsh yoksa o sınamalar
+  # koşamaz; bu denetim test koşturmaz, yalnız pwsh'in varlığını söyler.
+  if printf '%s\n' "$CHANGED" | grep -q -e '^\.github/workflows/ci\.yml$' -e '^deploy/windows/deploy\.ps1$'; then
+    if command -v pwsh >/dev/null 2>&1; then
+      pass "pwsh var (PowerShell sınamaları koşabilir)"
+    else
+      fail "pwsh yok: dağıtım betiği / iş akışı değişti ama PowerShell sınamaları bu makinede koşamaz; pwsh kurun ya da değişikliği çekme isteğiyle sınayın"
+    fi
+  fi
+
   # 3) server.ts değiştiyse lokal boot testi (build server'ı derlemez — tek kanıt boot)
   if printf '%s\n' "$CHANGED" | grep -q '^server\.ts$'; then
     PORT=5596 npx tsx server.ts >/tmp/verify-boot.log 2>&1 &
