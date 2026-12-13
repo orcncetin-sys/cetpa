@@ -354,10 +354,16 @@ describe('§ 2 — aynı siparişe iki eşzamanlı istek: Mikro\'ya TEK çağrı
     let birak: (r: Response) => void = () => {};
     sonraki(() => new Promise<Response>(c => { birak = c; }));
     const once = mikro.sayac;
-    const ikisi = Promise.all([kes(YONETICI, id), kes(SATIS, id)]);
+    const birinci = kes(YONETICI, id);
+    const ikinci = kes(SATIS, id);
     await bekle(() => mikro.sayac === once + 1, 30_000, 'biri Mikro\'ya ulaştı');
+    // Kazanan Mikro yanıtını BEKLERKEN kaybeden yanıtını almış olmalı. Mikro yanıtı ondan ÖNCE serbest bırakılırsa, geç ulaşan
+    // ikinci istek «gönderiliyor» yerine «gönderildi» görür (ikisi de doğru rettir) ve test zamanlamaya bağlı kalırdı.
+    const ilkBiten = await Promise.race([birinci, ikinci]);
+    expect([ilkBiten.s, ilkBiten.j.kod]).toEqual([409, 'FATURA_GONDERILIYOR']);
+    expect(mikro.sayac - once).toBe(1);
     birak(mikroBasari({ faturaNo: yeniNumara() }));
-    const [a, b] = await ikisi;
+    const [a, b] = await Promise.all([birinci, ikinci]);
     expect(mikro.sayac - once).toBe(1);
     expect([a.s, b.s].sort()).toEqual([200, 409]);
     expect((a.s === 409 ? a : b).j.kod).toBe('FATURA_GONDERILIYOR');
