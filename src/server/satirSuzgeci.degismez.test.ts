@@ -223,7 +223,7 @@ describe('siparişe dokunan özel uçlar personel kapılı (ya da dış rolü İ
     [R('reportsRoutes.ts'), /app\.get\('\/api\/reports\/stok-fiyat-karsilastirma\/:sku\/detay', C\.requireAuth, C\.requireStaff,/],
     [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/siparis\/kaydet', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/fatura\/kaydet', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
-    [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/fatura\/kalemler', C\.requireAuth, C\.requireStaff,/],
+    [R('mikro/okuma.ts'), /app\.post\('\/api\/mikro\/fatura\/kalemler', C\.requireAuth, C\.requireStaff,/],
     [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/import\/faturadan-siparis', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('kanalRoutes.ts'), /app\.post\('\/api\/trendyol\/sync', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('kanalRoutes.ts'), /app\.post\('\/api\/hepsiburada\/sync', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
@@ -278,7 +278,10 @@ describe('sunucuda `orders` okuyan / yazan yerlerin SAYISI sabit', () => {
     // faturaGonderimi 6 → 8 (2026-10-19, şartname «fatura gövde + gece MF» § 9.B B2 / B3): «ETTN ekle» karşılaştır-yaz UPDATE'i
     // ve «aynı ETTN başka Cetpa siparişinde» koşulu (`d2.coll = 'orders'` — ön denetim + yazımın NOT EXISTS'i). İkisi de yalnız
     // `requireStaff` kapılı `fatura/sonuc` ucundan çağrılır ve kiracı koşulunu taşır (aynı kiracı ya da etiketsiz).
-    'src/server/routes/mikroRoutes.ts': 13,
+    // 13 → 12 + 1 (yeniden yapılanma 2.3, dilim A1): `fatura-tani` ucunun tek `coll = 'orders'` SQL'i `mikro/tani.ts`'e taşındı
+    // (toplam 13, aynı); iki dosyanın sayıları birlikte eskisini verir. Taşınan okuma, kapısı değişmeden yerinde kalır.
+    'src/server/routes/mikroRoutes.ts': 12,
+    'src/server/routes/mikro/tani.ts': 1,
     'src/server/mikro/faturaGonderimi.ts': 8,
     'src/server/routes/opsRoutes.ts': 1,
     // Not (YY-2.5a): `/api/ops/alan-sayimi` ucu `orders`ı da sayar ama koleksiyon adı SQL parametresiyle gider; bu çitin deseni onu görmez, sayı değişmedi.

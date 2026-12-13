@@ -47,7 +47,13 @@ describe('mikroRotaDosyalari', () => {
     expect(goreli(a, mikroRotaDosyalari(a))).toEqual(goreli(b, mikroRotaDosyalari(b)));
   });
 
-  it('gerçek ağaçta bugün küme yalnız giriş noktasıdır (alt klasör asıl ağaçta yok)', () => {
-    expect(mikroRotaDosyalari()).toEqual([join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts')]);
+  it('gerçek ağaçta küme: giriş noktası + mikro/ altı, yol sırasıyla (yeni dilim listeye dosya ekler)', () => {
+    const routes = join(SRC_KOK, 'server', 'routes');
+    expect(mikroRotaDosyalari()).toEqual([
+      join(routes, 'mikroRoutes.ts'),
+      join(routes, 'mikro', 'okuma.ts'),
+      join(routes, 'mikro', 'ortak.ts'),
+      join(routes, 'mikro', 'tani.ts'),
+    ]);
   });
 });

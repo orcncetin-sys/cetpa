@@ -457,9 +457,28 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     expect(K()).toHaveLength(52);   // 2026-10-17: `fatura/sonuc` (e-Fatura çift kesim D6) — 51 → 52, ölçülerek
     expect(yazili()).toHaveLength(50);
     expect(fabrika()).toHaveLength(2);
+    // YY-2.3 K5: `app` sözcüğü yalnız (i) kayıt satırlarında, (ii) dosya başına TAM metinli kaydedici imzasında, (iii) giriş
+    // noktasındaki TAM metinli devretme çağrılarında geçer. Eski kural «kayıt + tek imza» idi (52 + 1); küme genelinde 52 kayıt kalır,
+    // imza / devretme satırları aşağıdaki AÇIK listedir (yeni dilim listeye satır ekler; takma ad, `app.use` / `app.all` / `app.route`
+    // ve `express.Router` yasağı aşağıda küme genelinde sürer).
+    const IZINLI_APP_SATIRLARI = [
+      'export function mikroRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function okumaRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>): void {',
+      'okumaRoutes(app, C);',
+      'taniRoutes(app, C, ortak);',
+    ];
     const appGecen = kod.filter(s => /\bapp\b/.test(s.kod));
-    expect(appGecen.map(s => s.kod).filter(k => !KAYIT.test(k))).toEqual(['export function mikroRoutes(app: Express, C: MikroRouteCtx): void {']);
-    expect(appGecen).toHaveLength(K().length + 1);
+    const kayitDisi = appGecen.filter(s => !KAYIT.test(s.kod));
+    expect(kayitDisi.map(s => s.kod).sort()).toEqual([...IZINLI_APP_SATIRLARI].sort());   // her izinli satır TAM bir kez
+    expect(appGecen).toHaveLength(K().length + IZINLI_APP_SATIRLARI.length);
+    // İmzalar yalnız kendi dosyasında, devretme çağrıları yalnız giriş noktasında.
+    const dosyaSatirlari = (ad: string) => kayitDisi.filter(s => s.dosya === ad).map(s => s.kod);
+    expect(dosyaSatirlari('src/server/routes/mikroRoutes.ts')).toEqual([IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);', 'taniRoutes(app, C, ortak);']);
+    expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IZINLI_APP_SATIRLARI[1]]);
+    expect(dosyaSatirlari('src/server/routes/mikro/tani.ts')).toEqual([IZINLI_APP_SATIRLARI[2]]);
+    expect(dosyaSatirlari('src/server/routes/mikro/ortak.ts')).toEqual([]);
+    expect(mikroSatir.filter(k => /\bconst\s+\w+\s*=\s*app\b|\bexpress\.Router\b|\bRouter\(/.test(k))).toEqual([]);
     expect(mikroSatir.filter(k => /\bapp\.(put|patch|delete|all|use|route)\(/.test(k))).toEqual([]);
   });
 
@@ -570,9 +589,16 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     // K1: arama metni kapıya GİRMEZ — ayıklayıcının tek çağıranı işleyicidir (kapı sabit `leads` yazma; Ç3 / Ç4 rota satırını kilitler).
     expect(mikroSatir.filter(k => /cariAramaMetni\(/.test(k))).toEqual(['const nameSearch = cariAramaMetni(req.body);']);
     // Evrak tablosunu kapı ve işleyici DIŞINDA okuyan yok (kapıyı atlayan ikinci yol doğmasın).
-    expect(mikroSatir.filter(k => /MIKRO_EVRAK_KAPILARI|evrakKapiKosullari/.test(k) && !k.startsWith('import '))).toEqual([
-      'const { icRol, kural } = evrakKapiKosullari(MIKRO_EVRAK_KAPILARI.get(evrakYontemi(req.body)));',
-      'if (!MIKRO_EVRAK_KAPILARI.has(method)) {',
+    // YY-2.3 K5: kapı artık `mikro/ortak.ts`'te, işleyici giriş noktasında: aynı iki satır, dosya adıyla ve sıra gözetmeden.
+    const evrakOkuyanlar = kod.filter(s => /MIKRO_EVRAK_KAPILARI|evrakKapiKosullari/.test(s.kod) && !s.kod.startsWith('import ')).map(s => `${s.dosya} | ${s.kod}`);
+    expect(evrakOkuyanlar.sort()).toEqual([
+      'src/server/routes/mikro/ortak.ts | const { icRol, kural } = evrakKapiKosullari(MIKRO_EVRAK_KAPILARI.get(evrakYontemi(req.body)));',
+      'src/server/routes/mikroRoutes.ts | if (!MIKRO_EVRAK_KAPILARI.has(method)) {',
+    ]);
+    // Kapı ile işleyici aynı ayıklayıcıyı (`evrakYontemi`) kullanır; kapı ortakta, işleyici girişte (ikisi ayrı dosyada olsa da tek tanım).
+    expect(kod.filter(s => /\bevrakYontemi\(/.test(s.kod)).map(s => `${s.dosya} | ${s.kod}`).sort()).toEqual([
+      'src/server/routes/mikro/ortak.ts | const { icRol, kural } = evrakKapiKosullari(MIKRO_EVRAK_KAPILARI.get(evrakYontemi(req.body)));',
+      'src/server/routes/mikroRoutes.ts | const method = evrakYontemi(req.body);',
     ]);
     expect(mikroSatir.filter(k => /MIKRO_PUSH_WHITELIST|\.nameSearch\b.*\.trim\(|req\.body.*\.method\b/.test(k) && !k.startsWith('const { method: hamYontem'))).toEqual([]);
     // Yönetici ara katmanı bu dosyada KULLANILMAZ: süper yöneticiyi geçirmez (sahip hesabı Ayarlar'ı rolünden bağımsız görür).

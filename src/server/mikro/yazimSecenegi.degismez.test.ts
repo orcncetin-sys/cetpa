@@ -115,7 +115,8 @@ const DEGISKENLI: ReadonlyArray<{ dosya: string; ilk: string; tur: 'yazan' | 'ok
   // 2026-11-05 («Mikro bağlantı B» BH19.4): cron'un sayfalayıcısı ortak gövdeye taşındı; cari-kod-tani kuru koşusu da onu çağırır.
   { dosya: 'src/server/mikro/listeSayfalari.ts', ilk: 'method', tur: 'okuyan', neden: 'mikroListeTumu (eski cronPullAll) · StokListesiV2 / CariListesiV2' },
   { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'opts.method', tur: 'okuyan', neden: 'makeMikroListImport — liste importu' },
-  { dosya: 'src/server/routes/mikroRoutes.ts', ilk: 'd.yontem', tur: 'okuyan', neden: "ebelge-tani zarf içi denemeleri: aynı iki liste yöntemi, Size 5, salt okuma (08.12.2026)" },
+  // YY-2.3 A1: `ebelge-tani` ucu `mikro/tani.ts`'e taşındı; iki adlı istisna (burası ve `OKUYAN_ISTISNALARI`) yeni dosya adıyla, sayılar aynı.
+  { dosya: 'src/server/routes/mikro/tani.ts', ilk: 'd.yontem', tur: 'okuyan', neden: "ebelge-tani zarf içi denemeleri: aynı iki liste yöntemi, Size 5, salt okuma (08.12.2026)" },
 ];
 
 const dizeSabiti = (a: string): string | null => {
@@ -199,7 +200,7 @@ describe('K0a kaynak çiti — yazan her mikroPost çağrısı MIKRO_YAZIM_SECEN
 const OKUYAN_ISTISNALARI: ReadonlyArray<{ dosya: string; ad: string; govde: string; neden: string; zarfMuaf?: true }> = [
   { dosya: 'src/server/mikroClient.ts', ad: 'SqlVeriOkuV2', govde: '{ SQLSorgu: sorgu }', neden: 'mikroSql (imza değişmez)' },
   { dosya: 'src/server/mikroClient.ts', ad: 'VergiListesiV2', govde: '{}', neden: 'mikroVergiOranlari (imza değişmez)' },
-  { dosya: 'src/server/routes/mikroRoutes.ts', ad: 'GelenFaturalarV2', govde: 'd.p', neden: 'ebelge-tani zarf DIŞI teşhis denemeleri (bilerek)', zarfMuaf: true },
+  { dosya: 'src/server/routes/mikro/tani.ts', ad: 'GelenFaturalarV2', govde: 'd.p', neden: 'ebelge-tani zarf DIŞI teşhis denemeleri (bilerek)', zarfMuaf: true },
 ];
 
 type Tablo = ReadonlyMap<string, YontemKaydi>;
@@ -307,7 +308,7 @@ describe('YY-2.2a K5 — okuyan çağrılar tipli istemcide; zarf tabloyla uyuml
       // mikroSql tipli istemcinin dışında kalır ama zarfı denetlenir; teşhis çağrısı bilerek muaftır.
       expect(zarfHatalari(cagri("await mikroPost('SqlVeriOkuV2', { SQLSorgu: sorgu }, false, secenek);", 'src/server/mikroClient.ts'), YONTEM_TABLOSU)).toEqual([]);
       expect(zarfHatalari(cagri("await mikroPost('SqlVeriOkuV2', { SQLSorgu: sorgu }, true, secenek);", 'src/server/mikroClient.ts'), YONTEM_TABLOSU)).toHaveLength(1);
-      expect(zarfHatalari(cagri("await mikroPost('GelenFaturalarV2', d.p);", 'src/server/routes/mikroRoutes.ts'), YONTEM_TABLOSU)).toEqual([]);
+      expect(zarfHatalari(cagri("await mikroPost('GelenFaturalarV2', d.p);", 'src/server/routes/mikro/tani.ts'), YONTEM_TABLOSU)).toEqual([]);
       expect(zarfHatalari(cagri("await mikroPost('HealthCheck', {}, true);"), YONTEM_TABLOSU)).toEqual([]);
     });
 

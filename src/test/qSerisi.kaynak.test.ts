@@ -59,11 +59,15 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
     ]);
   });
   it('`mikroFaturalar` okuyan üretim dosyaları', () => {
+    // YY-2.3 A1: kümedeki `src/server/routes/mikroRoutes.ts` yerine `src/server/routes/mikro/tani.ts` geldi — YENİ okuyucu DEĞİL:
+    // `mikroFaturalar` simgesini dize dışında okuyan tek yer `seri-ozet` (Cetpa tarafı fatura özeti; satır 796 ve 808) uçlarıydı ve
+    // o uç `mikroRoutes.ts`'ten taşındı. Giriş noktasında kalan okumalar dize içi koleksiyon adıdır (ölçüldü: simge eşleşmesi 0),
+    // çit onları görmez; bu yüzden giriş noktası kümeden çıktı. Öteki 19 üye değişmedi, küme boyu aynı (20).
     expect(okuyucular(/\bmikroFaturalar\b/)).toEqual([
     'src/components/AccountingModule.tsx', 'src/components/DemandForecastPanel.tsx', 'src/components/EBelgeMerkezi.tsx', 'src/components/FinancePanel.tsx',
     'src/components/FiyatKarsilastirmaPanel.tsx', 'src/components/ProductDetail.tsx', 'src/components/SubeModule.tsx',
     'src/components/accounting/FaturalarTab.tsx', 'src/hooks/useMikroTedarikciler.ts', 'src/lib/rbac.ts', 'src/pages/DashboardPage.tsx',
-    'src/pages/MuhasebePage.tsx', 'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx', 'src/server/routes/mikroRoutes.ts',
+    'src/pages/MuhasebePage.tsx', 'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx', 'src/server/routes/mikro/tani.ts',
     'src/utils/muhasebe/faturaUstBilgisi.ts', 'src/utils/muhasebe/finansalOranlar.ts', 'src/utils/muhasebe/gelirGider.ts',
     'src/utils/muhasebe/kdvBeyan.ts', 'src/utils/pano/mikroBirlesim.ts',
     ]);

@@ -173,8 +173,8 @@ describe('mikro-bolme-karsilastir.mjs', () => {
     expect(calistir(dizin, ['--bilinmeyen', 'x']).kod).toBe(2);
   });
 
-  it('GERÇEK ağaç, bölünme yok: giriş noktası kendisiyle karşılaştırılınca 0 (alt klasör yoksa yalnız giriş noktası taranır)', () => {
-    const r = spawnSync('node', [BETIK, '--eski-dosya', 'src/server/routes/mikroRoutes.ts'], { cwd: KOK, encoding: 'utf8' });
+  it('GERÇEK ağaç: giriş noktası kendisiyle, alt klasörsüz karşılaştırılınca 0 (alt dosyalar bilerek taranmaz: taban karşılaştırması CI\'da koşmaz)', () => {
+    const r = spawnSync('node', [BETIK, '--eski-dosya', 'src/server/routes/mikroRoutes.ts', '--dizin', join(tmpdir(), 'mikro-bolme-olmayan-klasor')], { cwd: KOK, encoding: 'utf8' });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     expect(r.stdout).toContain('SONUÇ: TEMİZ');
     expect(r.stdout).toContain('İzinli ek satırlar: yok');

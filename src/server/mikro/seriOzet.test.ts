@@ -67,7 +67,8 @@ describe('kolon adları: yalnız depoda ZATEN geçen adlar, yalnız şemada VARS
     cha_aratoplam: 'lib/faturaMatrahi.ts', cha_vergi: 'server/mikroMirror.ts', cha_uuid: 'server/mikro/ebelgeDurumTani.ts',
     cha_ebelge_turu: 'server/mikro/ebelgeDurumTani.ts', cha_efatura_belge_tipi: 'server/mikro/ebelgeDurumTani.ts',
     cha_ebelge_Islemturu: 'server/mikro/ebelgeDurumTani.ts',
-    ...Object.fromEntries(FT_ISKONTO_ADLARI.map(ad => [ad, 'server/routes/mikroRoutes.ts'])),
+    // YY-2.3 A1: altı iskonto adının hepsi `iskonto-tutarsizlik` ucuyla birlikte `mikro/tani.ts`'e taşındı (eski kanıt: `mikroRoutes.ts`).
+    ...Object.fromEntries(FT_ISKONTO_ADLARI.map(ad => [ad, 'server/routes/mikro/tani.ts'])),
     sth_evrakno_seri: 'server/mikro/faturaListesiSorgusu.ts', sth_evrakno_sira: 'server/mikro/faturaListesiSorgusu.ts',
     sth_evraktip: 'server/mikro/faturaListesiSorgusu.ts', sth_tutar: 'lib/faturaMatrahi.ts', sth_vergi: 'server/mikro/faturaListesiSorgusu.ts',
     sth_vergi_pntr: 'server/mikro/faturaListesiSorgusu.ts', sth_giris_depo_no: 'server/mikro/govdeFaturaIrsaliye.ts',
