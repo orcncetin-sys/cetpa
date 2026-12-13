@@ -30,8 +30,6 @@ Sıra: **yeni box'ı tam kur → test et → EN SON DNS'i çevir.** DNS çevrilm
 
 **Durum (bu satırı güncel tut):** [1] ✅ tamamlandı (Node, NSSM, OpenSSH, PostgreSQL 15.18 kuruldu, `cetpa` servisi oluşturuldu — henüz başlamadı). Sırada [2].
 
-> **Not (13.12.2026):** depo kimliksiz okunamıyorsa aşağıdaki elle `git pull origin main` satırları kimlik ister. Dağıtım iş akışı commit'i kendisi getirir; elle çalıştırılan `deploy.ps1` yeni commit getirmez, diskteki sürümü yeniden kurar ve bunu sarı bir uyarı satırıyla söyler.
-
 ---
 
 ## [1] Sunucu bootstrap — ✅ TAMAMLANDI

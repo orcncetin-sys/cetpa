@@ -28,17 +28,7 @@ function Info($m){ Write-Host "==> $m" -ForegroundColor Cyan }
 Set-Location $AppDir
 
 Info "git fetch + reset --hard origin/$Branch"
-# The CI workflow fetches the commit with a short-lived token before it calls this script.
-# The fetch below needs no credentials while the repository can be read without them. When it
-# cannot, it has to fail right away: nobody can answer a credential prompt in this session.
-$env:GIT_TERMINAL_PROMPT = '0'
-$env:GCM_INTERACTIVE = 'never'
-$env:GIT_ASKPASS = ''
-$env:SSH_ASKPASS = ''
-git -c credential.helper= -c core.askPass= fetch origin $Branch --quiet
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "    git fetch FAILED (exit $LASTEXITCODE). Continuing with the origin/$Branch that is already on disk; it is OLD unless the CI workflow fetched it just now." -ForegroundColor Yellow
-}
+git fetch origin $Branch --quiet
 git reset --hard "origin/$Branch"
 
 Info 'Cleaning up ROTATED logs (active files are left alone on purpose)...'
