@@ -39,7 +39,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { yorumsuz, yorumsuzParca, sertIhlalleri, ihlalYaz } from '../../test/degismezTarayici';
 import { kahinSatirlari } from '../../test/yorumKahini';
-import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, suclular as bul, type Suclu as Bulgu } from '../../test/kaynakTarama';
+import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, mikroRotaDosyalari, suclular as bul, type Suclu as Bulgu } from '../../test/kaynakTarama';
 
 const ROTA   = join(SRC, 'server', 'routes', 'mikroRoutes.ts');
 const HELPER = join(SRC, 'server', 'mikro', 'arkaPlanIsi.ts');
@@ -480,9 +480,13 @@ describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döng
   const cagrilar = sqlImportCagrilari(satirlar.map(x => x.kod));
 
   it('rota gövdesinde doğrudan await YOK (502 sınıfı: iş HTTP isteği içinde biter)', () => {
-    const ihlal = cagrilar
-      .filter(c => !c.izinli && !izinli({ site: `${gorece(ROTA)}:${c.satir}`, kod: satirlar[c.satir - 1].kod }))
-      .map(c => `${gorece(ROTA)}:${c.satir} işaret=${c.isaret}`);
+    // Olumsuz iddia: bütün Mikro rota kaynak kümesi taranır (kod alt dosyalara taşınınca da çit boşa yeşil kalmaz).
+    const ihlal = mikroRotaDosyalari().flatMap(yol => {
+      const dosyaSatirlari = kodSatirlari(yol);
+      return sqlImportCagrilari(dosyaSatirlari.map(x => x.kod))
+        .filter(c => !c.izinli && !izinli({ site: `${gorece(yol)}:${c.satir}`, kod: dosyaSatirlari[c.satir - 1].kod }))
+        .map(c => `${gorece(yol)}:${c.satir} işaret=${c.isaret}`);
+    });
     expect(ihlal).toEqual([]);
   });
 
@@ -493,8 +497,13 @@ describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döng
   const gecisler = sqlCagriGecisleri(satirlar.map(x => x.kod));
 
   it('ateşle-unut YOK (hakem 3): tanım hariç her `mikroSqlImportCalistir(` geçişi `await`li — `.catch(() => {})` kilitsiz, jobs\'suz arka plan işi kurardı', () => {
-    expect(gecisler.filter(g => g.awaitsiz > 0).map(g => `${gorece(ROTA)}:${g.satir} ${satirlar[g.satir - 1].kod.trim().slice(0, 140)}`))
-      .toEqual([]);
+    const awaitsiz = mikroRotaDosyalari().flatMap(yol => {
+      const dosyaSatirlari = kodSatirlari(yol);
+      return sqlCagriGecisleri(dosyaSatirlari.map(x => x.kod))
+        .filter(g => g.awaitsiz > 0)
+        .map(g => `${gorece(yol)}:${g.satir} ${dosyaSatirlari[g.satir - 1].kod.trim().slice(0, 140)}`);
+    });
+    expect(awaitsiz).toEqual([]);
   });
 
   it('tanım hariç çağrı TAM 3 (hakem 3; ölçüm 2026-09-25: fabrika kapanışı + 2 cron) — ek çağrı ya da ikinci yol sayıyı değiştirir', () => {
@@ -614,7 +623,7 @@ describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN ba�
     expect(adliImportVar(rota, 'mikroIsAdi', '../../lib/mikroIsAdi.js')).toBe(true);
     expect(say(ROTA, /\bmikroIsAdi\(/)).toBeGreaterThanOrEqual(4);
     // Sözlük dışı literal (`'stokImport'`, `'cariImport'`, `sqlImport-`) = ikinci liste = kopya.
-    expect(bul([ROTA], /'(?:stokImport|cariImport)'|sqlImport-/).map(yaz)).toEqual([]);
+    expect(bul(mikroRotaDosyalari(), /'(?:stokImport|cariImport)'|sqlImport-/).map(yaz)).toEqual([]);
   });
 
   it('MikroSyncPanel.tsx: `<ArkaPlanIsiKarti` ≥ 4 (stok, cari, miktar, extraPullDefs döngüsü) + `mikroImportBaslat(` ≥ 1 + `arkaPlan: true` ≥ 1', () => {
@@ -684,6 +693,6 @@ describe('H2 · DEĞİŞMEZ: yardımcıda SERT1 = 0; `guidsizSatir` sayılmadıy
   // yolunda `guidsizSatir` null/yok) sunucu grubunun `mikroRoutes.arkaPlan.test.ts`'indedir; bu satır kaynak
   // tarafını kilitler (`let guidsizSatir = 0;` sayaç başlangıcı `=` ile yazıldığı için eşleşmez).
   it('mikroRoutes.ts: `guidsizSatir … ?? 0` / `|| 0` / `guidsizSatir: 0` = 0', () => {
-    expect(bul([ROTA], DESEN.guidsizSifir).map(yaz)).toEqual([]);
+    expect(bul(mikroRotaDosyalari(), DESEN.guidsizSifir).map(yaz)).toEqual([]);
   });
 });

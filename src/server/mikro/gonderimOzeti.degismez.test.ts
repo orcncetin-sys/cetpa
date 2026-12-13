@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
-import { SRC_KOK, gorece, kaynakDosyalari, kodSatirlari } from '../../test/kaynakTarama';
+import { SRC_KOK, gorece, kaynakDosyalari, kodSatirlari, mikroRotaDosyalari } from '../../test/kaynakTarama';
 
 const DOSYALAR = [...kaynakDosyalari(join(SRC_KOK, 'server')), join(SRC_KOK, '..', 'server.ts')];
 const OZET_DOSYASI = 'src/server/mikro/gonderimOzeti.ts';
@@ -28,7 +28,7 @@ describe('K22 çiti — gönderim özetleri (sha256 + kanonik JSON) YALNIZ gonde
   it('Mikro gönderim modüllerinde (`src/server/mikro/**`) ve evrak işleyicisinde (`mikroRoutes.ts`) `createHash` yalnız gonderimOzeti.ts\'te', () => {
     const mikroDosyalari = [
       ...kaynakDosyalari(join(SRC_KOK, 'server', 'mikro')),
-      join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts'),
+      ...mikroRotaDosyalari(),
     ];
     expect(dosyalari(/\bcreateHash\s*\(/, mikroDosyalari)).toEqual([OZET_DOSYASI]);
   });

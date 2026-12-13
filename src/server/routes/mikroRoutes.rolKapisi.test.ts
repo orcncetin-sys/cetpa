@@ -33,7 +33,7 @@ import {
 import { MIKRO_EVRAK_KAPILARI, evrakKapiKosullari, evrakKapisindanGecer, evrakYontemi, type EvrakKapisi } from '../../lib/mikroEvrakKapilari.js';
 import * as ucKapilariModulu from '../../lib/mikroUcKapilari.js';
 import { MIKRO_UC_KAPILARI, ucKapisindanGecer, type MikroKapiliUc } from '../../lib/mikroUcKapilari.js';
-import { SRC_KOK, gorece, kaynakDosyalari, kodSatirlari, oku } from '../../test/kaynakTarama';
+import { SRC_KOK, gorece, kaynakDosyalari, kodSatirlari, mikroRotaDosyalari, oku } from '../../test/kaynakTarama';
 
 vi.mock('node-cron', () => ({ default: { schedule: vi.fn() } }));
 vi.mock('../pgShim.js', () => ({ pgServerTimestamp: () => 'TS' }));
@@ -384,9 +384,10 @@ const etiketKosullari = (etiket: string): { icRol: boolean; kural: [string, DbOp
 // KAYNAK ÇİTİ
 // ════════════════════════════════════════════════════════════════════════════
 
-const MIKRO = join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts');
+/** Mikro rota kaynak kümesi (giriş noktası + `routes/mikro/**`): kayıt çitleri bütün kümeyi tarar. */
+const MIKRO_KUMESI = mikroRotaDosyalari();
 const SERVER = join(SRC_KOK, '..', 'server.ts');
-const kod = kodSatirlari(MIKRO).map(s => ({ n: s.n, kod: s.kod.trim() }));
+const kod = MIKRO_KUMESI.flatMap(y => kodSatirlari(y).map(s => ({ dosya: gorece(y), n: s.n, kod: s.kod.trim() })));
 const serverKod = kodSatirlari(SERVER).map(s => s.kod.trim());
 const adet = (satirlar: string[], tam: string): number => satirlar.filter(k => k === tam).length;
 const mikroSatir = kod.map(s => s.kod);
@@ -398,7 +399,7 @@ const BASLIK = new RegExp(String.raw`^app\.(get|post)\((?:'(\/api\/mikro\/[A-Za-
 const HALKA_AYIR = new RegExp(`, (${HALKA})`, 'g');
 const ROL_HALKASI = /^(?:C\.requireStaff|cariHedefKapisi|evrakYontemKapisi|C\.requireCollectionAccess\(.+\))$/;
 
-interface Kayit { n: number; baslik: string; yontem: string; yol: string | null; fabrika: boolean; halkalar: string[]; sonraki: string }
+interface Kayit { dosya: string; n: number; baslik: string; yontem: string; yol: string | null; fabrika: boolean; halkalar: string[]; sonraki: string }
 /** Her kayıt satırından `=> {` ile biten satıra kadar birleştirilmiş başlık. Başlık bir sonraki kayıt satırını AŞAMAZ. */
 function kayitlar(): Kayit[] {
   const out: Kayit[] = [];
@@ -408,15 +409,15 @@ function kayitlar(): Kayit[] {
     let baslik = kod[i].kod;
     while (!baslik.endsWith('=> {')) {
       j++;
-      if (j >= kod.length || KAYIT.test(kod[j].kod)) throw new Error(`${gorece(MIKRO)}:${kod[i].n} kaydının başlığı '=> {' ile bitmeden başka kayda taştı: ${baslik}`);
+      if (j >= kod.length || KAYIT.test(kod[j].kod)) throw new Error(`${kod[i].dosya}:${kod[i].n} kaydının başlığı '=> {' ile bitmeden başka kayda taştı: ${baslik}`);
       if (kod[j].kod) baslik += ` ${kod[j].kod}`;
     }
     const m = BASLIK.exec(baslik);
-    if (!m) throw new Error(`${gorece(MIKRO)}:${kod[i].n} kayıt başlığı tanınmıyor (yol sabit dize olmalı, halkalar bilinen kümeden, işleyici satır içi ok işlevi): ${baslik}`);
+    if (!m) throw new Error(`${kod[i].dosya}:${kod[i].n} kayıt başlığı tanınmıyor (yol sabit dize olmalı, halkalar bilinen kümeden, işleyici satır içi ok işlevi): ${baslik}`);
     let s = j + 1;
     while (s < kod.length && !kod[s].kod) s++;
     out.push({
-      n: kod[i].n, baslik, yontem: m[1].toUpperCase(), yol: m[2] ?? null, fabrika: !!m[3],
+      dosya: kod[i].dosya, n: kod[i].n, baslik, yontem: m[1].toUpperCase(), yol: m[2] ?? null, fabrika: !!m[3],
       halkalar: [...m[4].matchAll(HALKA_AYIR)].map(x => x[1]), sonraki: kod[s]?.kod ?? '',
     });
   }
@@ -428,7 +429,7 @@ function etiketCikar(k: Kayit): string {
   if (h.shift() !== 'C.requireAuth') throw new Error(`${k.baslik}: ilk halka C.requireAuth değil`);
   if (h[0] === 'C.requireMfaVerified') h.shift();
   if (h[h.length - 1] === 'C.mikroLimiter') h.pop();
-  if (h.length === 0) throw new Error(`KAPISIZ UÇ — ${gorece(MIKRO)}:${k.n} rol kapısı taşımıyor: ${k.baslik}`);
+  if (h.length === 0) throw new Error(`KAPISIZ UÇ — ${k.dosya}:${k.n} rol kapısı taşımıyor: ${k.baslik}`);
   const tanimsiz = h.filter(x => !ROL_HALKASI.test(x));
   if (tanimsiz.length) throw new Error(`${k.baslik}: zincir sırası bozuk (kimlik → MFA → rol kapısı → hız sınırı) — rol kapısı yerinde: ${tanimsiz.join(', ')}`);
   const ince = (x: string) => /^C\.requireCollectionAccess\((?:'([A-Za-z]+)'|opts\.collection), '(read|write|delete)'\)$/.exec(x);
@@ -580,7 +581,7 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
 
   it('Ç8 — /api/mikro yolu kaydeden başka üretim dosyası yok; server.ts\'te tam 2 kayıt (token + önek sınırlayıcı) ve tek mikroRoutes çağrısı', () => {
     const KAYIT_MIKRO = /\.(get|post|put|patch|delete|all|use|route)\(\s*\[?\s*['"`]\/api\/mikro/;
-    const dosyalar = [...kaynakDosyalari(SRC_KOK), SERVER].filter(y => y !== MIKRO);
+    const dosyalar = [...kaynakDosyalari(SRC_KOK), SERVER].filter(y => !MIKRO_KUMESI.includes(y));
     const bulunan = dosyalar.flatMap(y => kodSatirlari(y).filter(s => KAYIT_MIKRO.test(s.kod)).map(s => `${gorece(y)} | ${s.kod.trim()}`));
     expect(bulunan).toEqual([
       "server.ts | app.use(['/api/mikro/import', '/api/mikro/stok', '/api/mikro/cari', '/api/mikro/fatura',",
@@ -600,7 +601,7 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const metinde = dosyalar.flatMap(y => (kodSatirlari(y).map(s => s.kod).join('\n').match(new RegExp(KAYIT_MIKRO.source, 'g')) ?? []).map(() => gorece(y)));
     expect(metinde).toEqual(['server.ts', 'server.ts']);
     // Değişken / şablon yol: sunucu tarafında `/api/mikro` ile BAŞLAYAN dize sabiti yalnız bilinen satırlarda.
-    const sunucuDosyalari = [...kaynakDosyalari(join(SRC_KOK, 'server')), SERVER].filter(y => y !== MIKRO);
+    const sunucuDosyalari = [...kaynakDosyalari(join(SRC_KOK, 'server')), SERVER].filter(y => !MIKRO_KUMESI.includes(y));
     const sabitler = sunucuDosyalari.flatMap(y => kodSatirlari(y).filter(s => /['"`]\/api\/mikro/.test(s.kod)).map(s => `${gorece(y)} | ${s.kod.trim()}`));
     expect(sabitler).toEqual([
       "src/server/mikro/arkaPlanIsi.ts | const ESKI_BICIM_ISLER: ReadonlySet<string> = new Set([mikroIsAdi('/api/mikro/import/stok-miktar')]);",

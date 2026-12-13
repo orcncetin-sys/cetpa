@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
-import { SRC_KOK as SRC, kodSatirlari } from '../test/kaynakTarama';
+import { SRC_KOK as SRC, kodSatirlari, mikroRotaDosyalari } from '../test/kaynakTarama';
 
 describe('writeSyncLog ayrıntıyı dokümana yazar', () => {
   const kod = kodSatirlari(join(SRC, '..', 'server.ts')).map(s => s.kod).join('\n');
@@ -16,7 +16,7 @@ describe('writeSyncLog ayrıntıyı dokümana yazar', () => {
     expect(govde).toMatch(/\.\.\.\(ayrinti \? \{ ayrinti \} : \{\}\)/);
   });
   it('FaturaKaydetV2: anahtar yolu hesabı try/catch içinde — tanı yardımcısı yasal belge yolunu düşürmez', () => {
-    const rota = kodSatirlari(join(SRC, 'server', 'routes', 'mikroRoutes.ts')).map(s => s.kod).join('\n');
+    const rota = mikroRotaDosyalari().flatMap(y => kodSatirlari(y).map(s => s.kod)).join('\n');
     expect(rota).toMatch(/try \{ yanitAnahtarlari = yanitAnahtarYollari\(data\); \} catch \{ yanitAnahtarlari = \['…\(yol çıkarılamadı\)'\]; \}/);
     expect(rota).not.toMatch(/\{ yanitAnahtarlari: yanitAnahtarYollari\(/);
   });

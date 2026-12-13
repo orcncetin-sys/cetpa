@@ -20,7 +20,7 @@ import { join } from 'path';
 import cron from 'node-cron';
 import { duzenekKur, type Duzenek } from './mikroRoutes.testDuzenegi';
 import { getMikroCreds, mikroKolonlar, mikroPost, mikroSql } from '../mikroClient.js';
-import { SRC_KOK, kodSatirlari } from '../../test/kaynakTarama';
+import { SRC_KOK, kodSatirlari, mikroRotaDosyalari } from '../../test/kaynakTarama';
 
 vi.mock('node-cron', () => ({ default: { schedule: vi.fn() } }));
 vi.mock('../pgShim.js', () => ({ pgServerTimestamp: () => 'TS', resolveSentinels: (v: unknown) => v }));
@@ -242,8 +242,9 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
   });
 
   it('ETTN anahtarı TEK kaynaktan (`guidAnahtari`): mikroRoutes.ts\'te yerel süslü-parantez soyucu YOK', () => {
-    expect(kod).not.toMatch(/replace\(\/\^\\\{\|\\\}\$\/g/);
-    expect(kod).not.toMatch(/const ettnAnahtari\s*=/);
+    const rotaKumesi = mikroRotaDosyalari().flatMap(y => kodSatirlari(y).map(s => s.kod)).join('\n');
+    expect(rotaKumesi).not.toMatch(/replace\(\/\^\\\{\|\\\}\$\/g/);
+    expect(rotaKumesi).not.toMatch(/const ettnAnahtari\s*=/);
   });
 
   it('tek «geçerli ETTN» ölçütü (§ 9.B B4): ortak işlev, bekletme modülü ve `fatura/sonuc` rotası YALNIZ `cetpaEttnAnahtari` ile sınar', () => {

@@ -14,7 +14,7 @@ import {
   serilerBicimle, eBelgeBicimle, sonBasliklarBicimle, cetpaFaturaOzeti, cetpaSiparisOzeti,
   type SorguPlani,
 } from './seriOzet';
-import { SRC_KOK } from '../../test/kaynakTarama';
+import { SRC_KOK, mikroRotaDosyalari } from '../../test/kaynakTarama';
 
 // Şemadaki GERÇEK yazım kodda geçenden farklı olabilir (Türkçe harmanlama): fikstür bilerek karışık harfli.
 const CHA_TAM = ['cha_Guid', 'cha_evrakno_seri', 'cha_evrakno_sira', 'cha_evrak_tip', 'cha_cinsi', 'cha_tip', 'cha_meblag', 'cha_tarihi',
@@ -354,7 +354,7 @@ describe('biçimleyiciler: sayı olmayan değer null (bilinmeyen ≠ 0)', () => 
   // AH10 (2026-11-05): sabit artık bu işlevden TÜRETİLİR; çit (1) türetme satırının varlığını, (2) takma adlı tam literalin
   // dosyada YOKLUĞUNU doğrular. Bayt eşitliği lib/faturaEvrakKosulu.test.ts'te. Takma adsız tanı kopyaları bu çitin dışında.
   it('ÇİT · fatura koşulu TEK küme: `mikroRoutes.ts` `FATURA_EVRAK_KOSULU` bu işlevden türetilir; takma adlı literal kopya YOK', () => {
-    const rota = readFileSync(join(SRC_KOK, 'server/routes/mikroRoutes.ts'), 'utf8');
+    const rota = mikroRotaDosyalari().map(y => readFileSync(y, 'utf8')).join('\n');
     expect(rota).toContain("const FATURA_EVRAK_KOSULU = faturaKosuluIfadesi('cha_evrak_tip', 'cha_cinsi');");
     expect(rota).not.toContain('(cha.cha_evrak_tip = 63 OR (cha.cha_evrak_tip = 0 AND cha.cha_cinsi = 6))');
   });

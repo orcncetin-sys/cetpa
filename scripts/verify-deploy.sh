@@ -403,6 +403,40 @@ else
     *)   fail "hata okuma ucu sondası beklenmedik yanıt: $HATA_OKUMA_KOD (GET /api/istemci-hatalari; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4f) MİKRO ROTA KAYDEDİCİLERİ KAYITLI MI? (YY-2.3, 13.12.2026 — «yazıldı ama bağlanmadı» sondası)
+  #
+  # `mikroRoutes.ts` bölünürken her alt kaydedici çağrılmazsa o grubun rotaları SESSİZCE düşer: adım 3 yalnız `server.ts` farkına
+  # bakar, yukarıdaki tek Mikro sondası (BODY_PROBES'taki gelen-fatura/kabul) yalnız bir yolu görür. Burada kaydedici grubu başına
+  # en az bir uç sabit listedir (grup adı = bölünme adaylarının kümeleri; gece / aylık işler rota değildir, sondası yoktur).
+  #   POST … kimliksiz, GEÇERLİ JSON `{}`  → 401 = rota kayıtlı ve kimlik kapısı arkasında · 404 = kaydedici çağrılmamış
+  #   GET  … kimliksiz / jetonsuz           → 401 (kimlik kapısı) ya da 403 (ops jetonu kapısı); 404 aynı anlama gelir
+  # Hiçbir sonda kimlik, jeton ya da çerez taşımaz; kapı veritabanından ve Mikro'dan ÖNCE reddeder, kayıt yazılmaz.
+  MIKRO_SONDALARI="tani|GET|/api/mikro/matrah-tani|401 403
+okuma|GET|/api/mikro/status|401
+sql-ice-aktarma|POST|/api/mikro/import/siparis|401
+tam-ice-aktarma|POST|/api/mikro/import/stok|401
+pull|POST|/api/mikro/pull/mizan|401
+e-belge|POST|/api/mikro/ebelge/gelen|401
+yazan|POST|/api/mikro/fatura/kaydet|401"
+  while IFS='|' read -r MGRUP MYONTEM MYOL MBEKLENEN; do
+    [ -z "$MGRUP" ] && continue
+    if [ "$MYONTEM" = GET ]; then
+      MKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$MYOL" 2>/dev/null || echo 000)
+    else
+      MKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+        -X POST -H 'Content-Type: application/json' --data-binary '{}' "$BASE_URL$MYOL" 2>/dev/null || echo 000)
+    fi
+    case " $MBEKLENEN " in
+      *" $MKOD "*) pass "mikro $MGRUP ucu kayıtlı ve kapı arkasında: $MYONTEM $MYOL (kimliksiz -> $MKOD)" ;;
+      *) case "$MKOD" in
+           404) fail "MİKRO $MGRUP UCU KAYITLI DEĞİL: $MYONTEM $MYOL -> 404 (routes/mikroRoutes.ts: bu gruba ait kaydedici çağrılmamış ya da uç adı değişmiş)" ;;
+           429) fail "mikro $MGRUP sondası ÖLÇÜLEMEDİ: $MYONTEM $MYOL -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+           000) fail "mikro $MGRUP sondası ÖLÇÜLEMEDİ: $MYONTEM $MYOL -> yanıt yok" ;;
+           *)   fail "mikro $MGRUP ucu sondası beklenmedik yanıt: $MKOD ($MYONTEM $MYOL; beklenen: $MBEKLENEN — kimlik kapısı zincirde değil)" ;;
+         esac ;;
+    esac
+  done <<<"$MIKRO_SONDALARI"
+
   # 5) HIZ SINIRI IP BAŞINA MI SAYIYOR? (2026-10-08'de canlıda ölçülen arıza)
   #
   # IIS / ARR X-Forwarded-For'a istemciyi 'IP:kapı' diye yazar. Kapı ayıklanmazsa

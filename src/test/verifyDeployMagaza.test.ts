@@ -59,6 +59,16 @@ const PANEL_SONDALARI = ['liste', 'oturum', 'kalem teslim', 'etiket basıldı', 
 /** Tarayıcı hata bildirimi (YY-1.1): yazan uç ve Yönetici kartının okuma ucu (betik adım 4e + BODY_PROBES). */
 const HATA_BILDIRIM_UCU = '/api/istemci-hatasi';
 const HATA_OKUMA_UCU = '/api/istemci-hatalari';
+/** Mikro rota kaydedicisi sondaları (YY-2.3, betik adım 4f): grup, yöntem, yol ve sağlıklı sunucunun kimliksiz yanıtı. */
+const MIKRO_SONDALARI: ReadonlyArray<{ grup: string; yontem: 'GET' | 'POST'; yol: string; kabul: number[] }> = [
+  { grup: 'tani', yontem: 'GET', yol: '/api/mikro/matrah-tani', kabul: [401, 403] },
+  { grup: 'okuma', yontem: 'GET', yol: '/api/mikro/status', kabul: [401] },
+  { grup: 'sql-ice-aktarma', yontem: 'POST', yol: '/api/mikro/import/siparis', kabul: [401] },
+  { grup: 'tam-ice-aktarma', yontem: 'POST', yol: '/api/mikro/import/stok', kabul: [401] },
+  { grup: 'pull', yontem: 'POST', yol: '/api/mikro/pull/mizan', kabul: [401] },
+  { grup: 'e-belge', yontem: 'POST', yol: '/api/mikro/ebelge/gelen', kabul: [401] },
+  { grup: 'yazan', yontem: 'POST', yol: '/api/mikro/fatura/kaydet', kabul: [401] },
+];
 const TAKIP_GOVDESI = '{"no":"T000000-AAAA","telefon":"0000000000"}';
 const ANA_BETIK = '/assets/index-AbC_12-x9.js';
 /** «Yeni sürüm» sondası (9): yayındaki paketin kimliği — index.html meta'sı ve `GET /api/surum` aynı değeri taşır. */
@@ -133,6 +143,8 @@ function saglikli(i: Istek): Yanit {
   // Tarayıcı hata bildirimi (YY-1.1): uca özel 16 KB ayrıştırıcı kimlikten ÖNCE → bozuk JSON 400; geçerli JSON kimliksiz → 401. Okuma ucu kimliksiz 401.
   if (i.yontem === 'POST' && i.yol === HATA_BILDIRIM_UCU) return jsonMu(i.govde) ? json(401, { error: 'Missing Authorization header.' }) : json(400, { error: 'Gövde JSON olarak okunamadı.' });
   if (i.yontem === 'GET' && i.yol === HATA_OKUMA_UCU) return json(401, { error: 'Missing Authorization header.' });
+  // Mikro rota kaydedicileri (YY-2.3): kimliksiz POST (geçerli JSON) ve GET → 401 (kimlik kapısı; tanı ucu jetonsuz 401).
+  if (MIKRO_SONDALARI.some(m => m.yontem === i.yontem && m.yol === i.yol)) return json(401, { error: 'Missing Authorization header.' });
   // ERP kökeni: genel gövde ayrıştırıcı rotadan ÖNCE; kayıtlı rota kimliksiz isteğe 401 verir.
   if (i.yontem === 'POST' && i.yol.startsWith('/api/')) {
     if (!jsonMu(i.govde)) return json(400, { error: 'bozuk JSON' });
@@ -647,6 +659,95 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — tarayı
     expect(iceren(k.fail, 'POST /api/istemci-hatasi -> 429', 'bekleyip yeniden çalıştırın')).toHaveLength(1);
     expect(iceren(k.fail, 'KAYITLI DEĞİL', HATA_BILDIRIM_UCU)).toEqual([]);
     expect(bildirim(k).length).toBeGreaterThan(0);
+  });
+});
+
+// ── Mikro rota kaydedicisi sondaları (YY-2.3 A0, betik adım 4f): `mikroRoutes.ts` bölünürken çağrılmayan alt kaydedici o grubun rotalarını
+//    SESSİZCE düşürür; adım 3 yalnız `server.ts` farkına bakar. Aynı düzenek, aynı betik; sahte sunucu kayıtlı / kayıtsız (404) uç taklit eder. ──
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — Mikro rota kaydedicisi sondaları (YY-2.3)', { timeout: 60_000 }, () => {
+  const mikroSatirlari = (satirlar: string[]): string[] => satirlar.filter(l => /mikro [a-z-]+ ucu|MİKRO [a-z-]+ UCU|mikro [a-z-]+ sondası/.test(l));
+  const mikroIstekleri = (): Istek[] => istekler.filter(i => MIKRO_SONDALARI.some(m => m.yol === i.yol));
+  const sondaIstegi = (i: Istek, m: { yontem: string; yol: string }): boolean => i.yontem === m.yontem && i.yol === m.yol;
+
+  it('sağlıklı sunucu: her kaydedici grubu için bir PASS satırı, FAIL yok, çıkış kodu 0', async () => {
+    const k = await post();
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(k.kod).toBe(0);
+    expect(MIKRO_SONDALARI.map(m => m.grup)).toEqual(['tani', 'okuma', 'sql-ice-aktarma', 'tam-ice-aktarma', 'pull', 'e-belge', 'yazan']);
+    for (const m of MIKRO_SONDALARI) {
+      expect(iceren(k.pass, `mikro ${m.grup} ucu kayıtlı ve kapı arkasında`, `${m.yontem} ${m.yol} (kimliksiz -> 401)`), m.grup).toHaveLength(1);
+    }
+    expect(mikroSatirlari(k.pass)).toHaveLength(MIKRO_SONDALARI.length);
+  });
+
+  it('sondalar canlıya YAZMAZ: kimlik / jeton / çerez taşımaz; istek kümesi kapalıdır (POST yalnız `{}`, GET gövdesiz)', async () => {
+    await post();
+    const m = mikroIstekleri();
+    for (const i of m) {
+      expect(i.basliklar.authorization, `${i.yontem} ${i.yol}`).toBeUndefined();
+      expect(i.basliklar.cookie, `${i.yontem} ${i.yol}`).toBeUndefined();
+      expect(i.basliklar['x-ops-token'], `${i.yontem} ${i.yol}`).toBeUndefined();
+    }
+    expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${i.govde}`))).toEqual(sirali(
+      MIKRO_SONDALARI.map(s => `${s.yontem} ${s.yol} ${s.yontem === 'POST' ? '{}' : ''}`),
+    ));
+  });
+
+  for (const hedef of MIKRO_SONDALARI) {
+    it(`${hedef.grup}: uç canlıda YOK (404) → yalnız o grup FAIL «KAYITLI DEĞİL», teşhis kaydediciyi söyler; betik KIRMIZI; öbür altı grup yeşil kalır`, async () => {
+      const k = await post((i): Yanit | null => (sondaIstegi(i, hedef) ? json(404, { error: 'yok' }) : null));
+      expect(k.kod).toBe(1);
+      expect(iceren(k.fail, `MİKRO ${hedef.grup} UCU KAYITLI DEĞİL`, `${hedef.yontem} ${hedef.yol} -> 404`, 'kaydedici çağrılmamış')).toHaveLength(1);
+      expect(k.fail).toHaveLength(1);
+      expect(mikroSatirlari(k.pass)).toHaveLength(MIKRO_SONDALARI.length - 1);
+    });
+  }
+
+  it('tanı ucu jetonsuz 403 (ops jetonu kapısı) PASS; öbür uçlar 403 dönerse FAIL (kimlik kapısı 401 verir; 403 başka bir kapıyı gösterir)', async () => {
+    const tani = MIKRO_SONDALARI[0];
+    const k = await post((i): Yanit | null => (sondaIstegi(i, tani) ? json(403, { error: 'forbidden' }) : null));
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(iceren(k.pass, 'mikro tani ucu kayıtlı', `${tani.yontem} ${tani.yol} (kimliksiz -> 403)`)).toHaveLength(1);
+    const yazan = MIKRO_SONDALARI[6];
+    const k2 = await post((i): Yanit | null => (sondaIstegi(i, yazan) ? json(403, { error: 'forbidden' }) : null));
+    expect(k2.kod).toBe(1);
+    expect(iceren(k2.fail, 'mikro yazan ucu sondası beklenmedik yanıt: 403', 'beklenen: 401')).toHaveLength(1);
+  });
+
+  it('kimlik kapısı YOK (kimliksiz 200 / 400): FAIL ve beklenmedik yanıtı söyler — «kayıtlı değil» DENMEZ; tanı ucu 200 ise de FAIL', async () => {
+    const k = await post((i): Yanit | null => {
+      if (sondaIstegi(i, MIKRO_SONDALARI[0])) return json(200, { rapor: [] });
+      if (sondaIstegi(i, MIKRO_SONDALARI[3])) return json(400, { error: 'gövde' });
+      if (sondaIstegi(i, MIKRO_SONDALARI[6])) return json(200, { kaydedildi: true });
+      return null;
+    });
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, 'mikro tani ucu sondası beklenmedik yanıt: 200', 'beklenen: 401 403')).toHaveLength(1);
+    expect(iceren(k.fail, 'mikro tam-ice-aktarma ucu sondası beklenmedik yanıt: 400')).toHaveLength(1);
+    expect(iceren(k.fail, 'mikro yazan ucu sondası beklenmedik yanıt: 200', 'kimlik kapısı zincirde değil')).toHaveLength(1);
+    expect(k.fail).toHaveLength(3);
+    expect(iceren(k.fail, 'KAYITLI DEĞİL')).toEqual([]);
+  });
+
+  it('429 (kimliksiz tavan): FAIL «ÖLÇÜLEMEDİ» ve «bekleyip yeniden çalıştırın» der — «kayıtlı değil» DENMEZ', async () => {
+    const hedef = MIKRO_SONDALARI[2];
+    const k = await post((i): Yanit | null => (sondaIstegi(i, hedef) ? json(429, { error: 'çok fazla' }) : null));
+    expect(k.kod).toBe(1);
+    expect(iceren(k.fail, `mikro ${hedef.grup} sondası ÖLÇÜLEMEDİ`, '429', 'bekleyip yeniden çalıştırın')).toHaveLength(1);
+    expect(iceren(k.fail, 'KAYITLI DEĞİL')).toEqual([]);
+  });
+
+  it('yedi kaydedici grubu betikte sabit listedir: her grubun yolu kayıt dosyasında (mikro-rota-kumesi.json) var ve kapısı betiğin beklediği türde', () => {
+    const kayit = JSON.parse(readFileSync(join(KOK, 'src', 'server', 'routes', 'kayit', 'mikro-rota-kumesi.json'), 'utf8')) as string[];
+    const betik = readFileSync(BETIK, 'utf8');
+    for (const m of MIKRO_SONDALARI) {
+      expect(betik, m.grup).toContain(`${m.grup}|${m.yontem}|${m.yol}|${m.kabul.join(' ')}`);
+      const satir = kayit.find(r => r.startsWith(`${m.yontem} ${m.yol} ::`));
+      expect(satir, `${m.yontem} ${m.yol} kayıtta yok`).toBeDefined();
+      // POST sondaları ve `status` kimlik kapısı arkasındadır (zincirin ilk halkası `auth`); tanı ucu ops jetonu kapısında (`H` yalnız).
+      if (m.grup === 'tani') expect(satir).toMatch(/:: H$/);
+      else expect(satir, m.grup).toMatch(/:: auth > /);
+    }
   });
 });
 
