@@ -216,23 +216,25 @@ describe('gece adımının kiracısı = işin zaten çözdüğü `companyId` (§
 
 // ── Çit: «yazıldı ama bağlanmadı» ve «kopya gövde» ───────────────────────────────────────────────────────────────────────────
 describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya gövde / kopya ETTN yardımcısı yok', () => {
-  // YY-2.3 A4: ortak işlev, panel ucu ve türetme gövdesi `mikro/ebelge.ts`'e taşındı; gece işi (`faturadanSiparisCalistir(companyId, {})`)
-  // ve `fatura/sonuc` rotası giriş noktasında kaldı. Sayım ve gövde iddiaları dosya başına yazılır; TEK / TAM N iddiaları küme genelinde sürer.
+  // YY-2.3 A4: ortak işlev, panel ucu ve türetme gövdesi `mikro/ebelge.ts`'e taşındı; A5: gece işi (`faturadanSiparisCalistir(companyId, {})`)
+  // `mikro/gece.ts`'e taşındı; `fatura/sonuc` rotası giriş noktasında kaldı. Sayım ve gövde iddiaları dosya başına yazılır; TEK / TAM N iddiaları küme genelinde sürer.
   const GIRIS = join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts');
   const EBELGE = join(SRC_KOK, 'server', 'routes', 'mikro', 'ebelge.ts');
+  const GECE = join(SRC_KOK, 'server', 'routes', 'mikro', 'gece.ts');
   const satirlar = kodSatirlari(GIRIS);
   const kod = satirlar.map(s => s.kod).join('\n');
   const ebelgeKod = kodSatirlari(EBELGE).map(s => s.kod).join('\n');
-  const kumeSatirNo = (desen: RegExp): string[] => mikroRotaDosyalari().flatMap(y => kodSatirlari(y).filter(s => desen.test(s.kod)).map(s => `${y === GIRIS ? 'mikroRoutes' : y === EBELGE ? 'ebelge' : y}:${s.n}`));
+  const geceKod = kodSatirlari(GECE).map(s => s.kod).join('\n');
+  const kumeSatirNo = (desen: RegExp): string[] => mikroRotaDosyalari().flatMap(y => kodSatirlari(y).filter(s => desen.test(s.kod)).map(s => `${y === GIRIS ? 'mikroRoutes' : y === EBELGE ? 'ebelge' : y === GECE ? 'gece' : y}:${s.n}`));
   const dosyaOnek = (liste: string[]): string[] => liste.map(x => x.slice(0, x.lastIndexOf(':')));
 
   it('`faturadanSiparisCalistir`: TEK tanım, TAM İKİ çağrı (uç + gece)', () => {
-    // Küme genelinde TEK tanım ve TAM İKİ çağrı; dağılım: tanım + uç çağrısı `ebelge.ts`, gece çağrısı giriş noktası. Yapı bozumu
+    // Küme genelinde TEK tanım ve TAM İKİ çağrı; dağılım: tanım + uç çağrısı `ebelge.ts`, gece çağrısı `gece.ts`. Yapı bozumu
     // satırı (giriş noktası) ve dönüş nesnesi satırı (`ebelge.ts`) çağrı parantezi taşımaz, sayılmaz.
     expect(dosyaOnek(kumeSatirNo(/async function faturadanSiparisCalistir\(/))).toEqual(['ebelge']);
     const cagrilar = dosyaOnek(kumeSatirNo(/(?<!function )\bfaturadanSiparisCalistir\(/));
     expect(cagrilar).toHaveLength(2);
-    expect([...cagrilar].sort()).toEqual(['ebelge', 'mikroRoutes']);
+    expect([...cagrilar].sort()).toEqual(['ebelge', 'gece']);
   });
 
   it('uç gövdesi ortak işlevi çağırır; türetme gövdesi (`faturadanSiparis(x, k.kalemler`) dosyada TEK', () => {
@@ -243,9 +245,10 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
   });
 
   it('gece işi (03:20) ortak işlevi GİB taramasından SONRA, bakım kilidi yazıcısı içinde çağırır', () => {
-    const bas = kod.indexOf("zamanla('20 3 * * *'");
+    // Sıra iddiası `gece.ts` metninde (iki işaret de orada; çağrı artık giriş noktasında değil).
+    const bas = geceKod.indexOf("zamanla('20 3 * * *'");
     expect(bas).toBeGreaterThan(-1);
-    const gece = kod.slice(bas, kod.indexOf("zamanla('0 2 1 * *'"));
+    const gece = geceKod.slice(bas, geceKod.indexOf("zamanla('0 2 1 * *'"));
     const gib = gece.indexOf('gibDurumCalistir(companyId');
     const adim = gece.indexOf('faturadanSiparisCalistir(companyId, {})');
     expect([gib > -1, adim > gib]).toEqual([true, true]);
@@ -284,7 +287,7 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
     expect(govde).toMatch(/cetpaBaglariniKur\(mevcutSiparisler, siparisAdi, \{ bekletme: !yalnizKalem, simdi: new Date\(\) \}\)/);
   });
 
-  it("crons.ts gece adımını İÇE AKTARMAZ (bağlam nesnesi kuralı; adım mikroRoutes kapanışında)", () => {
+  it("crons.ts gece adımını İÇE AKTARMAZ (bağlam nesnesi kuralı; adım gece kaydedicisinde: mikro/gece.ts)", () => {
     const cronlar = kodSatirlari(join(SRC_KOK, 'server', 'crons.ts')).map(s => s.kod).join('\n');
     expect(cronlar).not.toMatch(/faturadanSiparis|faturadan-siparis/);
   });

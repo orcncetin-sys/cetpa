@@ -44,6 +44,7 @@ import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, mikroRotaDo
 const ROTA   = join(SRC, 'server', 'routes', 'mikroRoutes.ts');
 const SQL_IMPORT = join(SRC, 'server', 'routes', 'mikro', 'sqlImport.ts');
 const EBELGE = join(SRC, 'server', 'routes', 'mikro', 'ebelge.ts');
+const GECE = join(SRC, 'server', 'routes', 'mikro', 'gece.ts');
 const ICE_AKTARMA = join(SRC, 'server', 'routes', 'mikro', 'iceAktarma.ts');
 const PULL = join(SRC, 'server', 'routes', 'mikro', 'pull.ts');
 const HELPER = join(SRC, 'server', 'mikro', 'arkaPlanIsi.ts');
@@ -389,7 +390,7 @@ describe('§0b · izin listesi disiplini (liste boşken de kural yaşar)', () =>
 
 describe('bayatlama koruması: taranan dosyalar var ve yorumsuz DOLU', () => {
   // Eşik: > 100 dolu satır; yardımcı saf ve küçük → > 30 (degismez.md "bayatlama").
-  const ESIK: Array<[string, number]> = [[ROTA, 100], [EBELGE, 100], [ICE_AKTARMA, 100], [PULL, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
+  const ESIK: Array<[string, number]> = [[ROTA, 100], [EBELGE, 100], [GECE, 100], [ICE_AKTARMA, 100], [PULL, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
   for (const [yol, esik] of ESIK) {
     it(`${gorece(yol)} · dolu satır > ${esik}`, () => {
       expect(existsSync(yol), gorece(yol)).toBe(true);
@@ -480,7 +481,7 @@ describe('§0d · yorum süzgeci ≡ kâhin: eski kör bölgenin fikstüründe i
 // ---------------------------------------------------------------------------
 
 describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döngüsü / `arkaPlanIsiBaslat` kapanışı', () => {
-  // YY-2.3 A2: kaynak kümesi (giriş noktası + `mikro/**`) taranır. Çağrıların dağılımı: 2 cron çağrısı giriş noktasında
+  // YY-2.3 A2: kaynak kümesi (giriş noktası + `mikro/**`) taranır. Çağrıların dağılımı: 2 cron çağrısı `mikro/gece.ts`'te
   // (gece + aylık tam), fabrika kapanışındaki çağrı `mikro/sqlImport.ts`'te; toplam eskisiyle aynı (3).
   const kume = mikroRotaDosyalari().map(yol => ({ yol, dosya: gorece(yol), satirlar: kodSatirlari(yol) }));
   const cagrilar = kume.flatMap(k => sqlImportCagrilari(k.satirlar.map(x => x.kod)).map(c => ({ ...c, dosya: k.dosya })));
@@ -498,11 +499,11 @@ describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döng
 
   it('izinli çağrı TAM 3: 2 cron (gece + aylık tam) + fabrika kapanışı — sayı değişirse şartname güncellenir', () => {
     expect(cagrilar.filter(c => c.izinli).map(c => c.isaret).sort()).toEqual(['arkaPlanIsiBaslat', 'cron', 'cron']);
-    // Dosya başına dağılım: cron çağrıları giriş noktasında, fabrika kapanışı sqlImport.ts'te (toplam yukarıda 3).
+    // Dosya başına dağılım (YY-2.3 A5): cron çağrıları gece.ts'te, fabrika kapanışı sqlImport.ts'te, giriş noktasında çağrı yok (toplam yukarıda 3).
     expect(cagrilar.filter(c => c.izinli).map(c => `${c.dosya} ${c.isaret}`).sort()).toEqual([
+      'src/server/routes/mikro/gece.ts cron',
+      'src/server/routes/mikro/gece.ts cron',
       'src/server/routes/mikro/sqlImport.ts arkaPlanIsiBaslat',
-      'src/server/routes/mikroRoutes.ts cron',
-      'src/server/routes/mikroRoutes.ts cron',
     ]);
   });
 
@@ -655,16 +656,16 @@ describe('§6 · DEĞİŞMEZ: `yaziciyiIstegeBagla(` mikroRoutes.ts TAM 6 (senkr
 // ---------------------------------------------------------------------------
 
 describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN bağlı', () => {
-  const rota = yorumsuz(ROTA, oku(ROTA));
-
-  it("`arkaPlanIsiBaslat` '../mikro/arkaPlanIsi.js'ten adlı import + ≥ 4 çağrı (stok, cari, stok-miktar, fabrika); gece çağrısı giriş noktasında", () => {
-    expect(adliImportVar(rota, 'arkaPlanIsiBaslat', '../mikro/arkaPlanIsi.js')).toBe(true);
-    // Küme toplamı ≥ 4 (bugün 5: giriş noktasında 1 gece çağrısı, `mikro/iceAktarma.ts`'te 3 uç, `mikro/sqlImport.ts` fabrika kapanışında 1).
+  it("`arkaPlanIsiBaslat` '../mikro/arkaPlanIsi.js'ten adlı import + ≥ 4 çağrı (stok, cari, stok-miktar, fabrika); gece çağrısı `mikro/gece.ts`'te", () => {
+    // Küme toplamı ≥ 4 (bugün 5: `mikro/gece.ts`'te 1 gece çağrısı, `mikro/iceAktarma.ts`'te 3 uç, `mikro/sqlImport.ts` fabrika kapanışında 1).
     expect(mikroRotaDosyalari().reduce((t, y) => t + say(y, DESEN.isaretHelper), 0)).toBeGreaterThanOrEqual(4);
     // Taşınan çağrılar kendi dosyalarında adlı importla (taşınan çağrı sessizce düşmesin): üç uç iceAktarma.ts'te, fabrika sqlImport.ts'te.
     expect(adliImportVar(yorumsuz(ICE_AKTARMA, oku(ICE_AKTARMA)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
     expect(say(ICE_AKTARMA, DESEN.isaretHelper)).toBeGreaterThanOrEqual(3);
-    expect(say(ROTA, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
+    // YY-2.3 A5: gece çağrısı `mikro/gece.ts`'e taşındı (adlı içe aktarma + ≥ 1 çağrı orada); giriş noktasında çağrı KALMADI (gerçek sayı 0).
+    expect(adliImportVar(yorumsuz(GECE, oku(GECE)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
+    expect(say(GECE, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
+    expect(say(ROTA, DESEN.isaretHelper)).toBe(0);
     expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
     expect(say(SQL_IMPORT, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
   });

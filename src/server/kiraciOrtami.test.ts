@@ -91,11 +91,12 @@ describe('taramadanKiraci — `users` taramasında yalnız ROLÜ olan belgeler s
   });
 });
 
-describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `serverTenantId`, crons.ts `cronCompanyId`, mikroRoutes.ts `sqlSenkronHedefTenant`)', () => {
+describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `serverTenantId`, crons.ts `cronCompanyId`, mikro/gece.ts `sqlSenkronHedefTenant`)', () => {
   const kok = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const sunucu = readFileSync(join(kok, 'server.ts'), 'utf8');
   const cronlar = readFileSync(join(kok, 'src', 'server', 'crons.ts'), 'utf8');
-  const mikro = readFileSync(join(kok, 'src', 'server', 'routes', 'mikroRoutes.ts'), 'utf8');
+  // `sqlSenkronHedefTenant` gece / aylık iş kaydıyla birlikte `mikro/gece.ts`'e taşındı (yeniden yapılanma 2.3, A5).
+  const mikro = readFileSync(join(kok, 'src', 'server', 'routes', 'mikro', 'gece.ts'), 'utf8');
   const govde = (metin: string, bas: RegExp, uzunluk: number): string => {
     const i = metin.search(bas);
     expect(i, `bulunamadı: ${bas}`).toBeGreaterThan(-1);
@@ -105,7 +106,7 @@ describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `server
   it('dosyalar okunuyor (çit boş metne bakmasın)', () => {
     expect(sunucu.length).toBeGreaterThan(100_000);
     expect(cronlar.length).toBeGreaterThan(10_000);
-    expect(mikro.length).toBeGreaterThan(100_000);
+    expect(mikro.length).toBeGreaterThan(10_000);
   });
 
   it('`sqlSenkronHedefTenant` (gece + aylık SQL senkronu): ortam → `users` taraması → `rolluKiracilar(...)`; elle kurulmuş kiracı kümesi yok', () => {
@@ -137,7 +138,7 @@ describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `server
     expect(ELLE_KUME.test("const cids = new Set<string>(snap.docs.map((d: { data: () => Record<string, unknown>; id: string }) =>\n        (d.data().companyId as string) || d.id));")).toBe(true);
     // Taramayı yapan yerler tam olarak bu üçü (yardımcıyı çağıran dosyalar).
     const cagiran = dosyalar.filter(yol => /\b(rolluKiracilar|taramadanKiraci)\(/.test(readFileSync(yol, 'utf8'))).map(yol => yol.slice(kok.length + 1)).sort();
-    expect(cagiran).toEqual(['server.ts', 'src/server/crons.ts', 'src/server/kiraciOrtami.ts', 'src/server/routes/mikroRoutes.ts']);
+    expect(cagiran).toEqual(['server.ts', 'src/server/crons.ts', 'src/server/kiraciOrtami.ts', 'src/server/routes/mikro/gece.ts']);
   });
 
   it('`serverTenantId`: ortam → `users` taraması → `taramadanKiraci(...)`; elle kurulmuş kiracı kümesi yok', () => {

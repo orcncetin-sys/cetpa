@@ -464,17 +464,19 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const IZINLI_APP_SATIRLARI = [
       'export function mikroRoutes(app: Express, C: MikroRouteCtx): void {',
       'export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {',
+      'export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>, sqlImport: ReturnType<typeof sqlImportRoutes>, iceAktarma: ReturnType<typeof iceAktarmaRoutes>, pull: ReturnType<typeof pullRoutes>, ebelge: ReturnType<typeof ebelgeRoutes>): void {',
       'export function iceAktarmaRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function okumaRoutes(app: Express, C: MikroRouteCtx): void {',
       'export function pullRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>): void {',
       'okumaRoutes(app, C);',
-      'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);',
+      'const sqlImport = sqlImportRoutes(app, C, ortak);',
       'taniRoutes(app, C, ortak);',
-      'const { gibDurumCalistir, faturadanSiparisCalistir, eBelgeGelenCek, eBelgeIrsaliyeCek } = ebelgeRoutes(app, C);',
-      'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
-      'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
+      'const ebelge = ebelgeRoutes(app, C);',
+      'const iceAktarma = iceAktarmaRoutes(app, C, ortak);',
+      'const pull = pullRoutes(app, C, ortak);',
+      'geceRoutes(app, C, ortak, sqlImport, iceAktarma, pull, ebelge);',
     ];
     const appGecen = kod.filter(s => /\bapp\b/.test(s.kod));
     const kayitDisi = appGecen.filter(s => !KAYIT.test(s.kod));
@@ -485,12 +487,14 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const IMZA = (ad: string): string => IZINLI_APP_SATIRLARI.find(k => k.startsWith(`export function ${ad}(`)) ?? '(imza listede yok)';
     expect(dosyaSatirlari('src/server/routes/mikroRoutes.ts')).toEqual([
       IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);',
-      'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
-      'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);', 'taniRoutes(app, C, ortak);',
-      'const { gibDurumCalistir, faturadanSiparisCalistir, eBelgeGelenCek, eBelgeIrsaliyeCek } = ebelgeRoutes(app, C);',
-      'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
+      'const iceAktarma = iceAktarmaRoutes(app, C, ortak);',
+      'const sqlImport = sqlImportRoutes(app, C, ortak);', 'taniRoutes(app, C, ortak);',
+      'const ebelge = ebelgeRoutes(app, C);',
+      'const pull = pullRoutes(app, C, ortak);',
+      'geceRoutes(app, C, ortak, sqlImport, iceAktarma, pull, ebelge);',
     ]);
     expect(dosyaSatirlari('src/server/routes/mikro/ebelge.ts')).toEqual([IMZA('ebelgeRoutes')]);
+    expect(dosyaSatirlari('src/server/routes/mikro/gece.ts')).toEqual([IMZA('geceRoutes')]);   // gece / aylık iş kaydı: rota kaydı YOK, yalnız imza
     expect(dosyaSatirlari('src/server/routes/mikro/iceAktarma.ts')).toEqual([IMZA('iceAktarmaRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IMZA('okumaRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/pull.ts')).toEqual([IMZA('pullRoutes')]);
