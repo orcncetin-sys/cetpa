@@ -51,6 +51,7 @@ describe('mikroRotaDosyalari', () => {
     const routes = join(SRC_KOK, 'server', 'routes');
     expect(mikroRotaDosyalari()).toEqual([
       join(routes, 'mikroRoutes.ts'),
+      join(routes, 'mikro', 'ebelge.ts'),
       join(routes, 'mikro', 'iceAktarma.ts'),
       join(routes, 'mikro', 'okuma.ts'),
       join(routes, 'mikro', 'ortak.ts'),

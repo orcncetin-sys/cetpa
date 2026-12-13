@@ -224,7 +224,7 @@ describe('siparişe dokunan özel uçlar personel kapılı (ya da dış rolü İ
     [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/siparis\/kaydet', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/fatura\/kaydet', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('mikro/okuma.ts'), /app\.post\('\/api\/mikro\/fatura\/kalemler', C\.requireAuth, C\.requireStaff,/],
-    [R('mikroRoutes.ts'), /app\.post\('\/api\/mikro\/import\/faturadan-siparis', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
+    [R('mikro/ebelge.ts'), /app\.post\('\/api\/mikro\/import\/faturadan-siparis', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('kanalRoutes.ts'), /app\.post\('\/api\/trendyol\/sync', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('kanalRoutes.ts'), /app\.post\('\/api\/hepsiburada\/sync', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
     [R('epostaRoutes.ts'), /app\.post\('\/api\/email\/order-notification', C\.requireAuth, C\.requireMfaVerified, C\.requireStaff,/],
@@ -280,7 +280,11 @@ describe('sunucuda `orders` okuyan / yazan yerlerin SAYISI sabit', () => {
     // `requireStaff` kapılı `fatura/sonuc` ucundan çağrılır ve kiracı koşulunu taşır (aynı kiracı ya da etiketsiz).
     // 13 → 12 + 1 (yeniden yapılanma 2.3, dilim A1): `fatura-tani` ucunun tek `coll = 'orders'` SQL'i `mikro/tani.ts`'e taşındı
     // (toplam 13, aynı); iki dosyanın sayıları birlikte eskisini verir. Taşınan okuma, kapısı değişmeden yerinde kalır.
-    'src/server/routes/mikroRoutes.ts': 12,
+    // 12 → 4 + 8 (yeniden yapılanma 2.3, dilim A4): GİB durum taraması, faturadan sipariş ve MF iptal eşlemesinin sekiz
+    // `orders` okuma / yazma yeri `mikro/ebelge.ts`'e taşındı (kapıları: `import/faturadan-siparis` `requireStaff`, `import/gib-durum`
+    // `mikroFaturalar` yazma kapısı, gece işi sistem). Üç dosyanın toplamı 13, aynı.
+    'src/server/routes/mikroRoutes.ts': 4,
+    'src/server/routes/mikro/ebelge.ts': 8,
     'src/server/routes/mikro/tani.ts': 1,
     'src/server/mikro/faturaGonderimi.ts': 8,
     'src/server/routes/opsRoutes.ts': 1,

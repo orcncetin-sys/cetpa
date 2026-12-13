@@ -216,19 +216,30 @@ describe('gece adımının kiracısı = işin zaten çözdüğü `companyId` (§
 
 // ── Çit: «yazıldı ama bağlanmadı» ve «kopya gövde» ───────────────────────────────────────────────────────────────────────────
 describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya gövde / kopya ETTN yardımcısı yok', () => {
-  const satirlar = kodSatirlari(join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts'));
+  // YY-2.3 A4: ortak işlev, panel ucu ve türetme gövdesi `mikro/ebelge.ts`'e taşındı; gece işi (`faturadanSiparisCalistir(companyId, {})`)
+  // ve `fatura/sonuc` rotası giriş noktasında kaldı. Sayım ve gövde iddiaları dosya başına yazılır; TEK / TAM N iddiaları küme genelinde sürer.
+  const GIRIS = join(SRC_KOK, 'server', 'routes', 'mikroRoutes.ts');
+  const EBELGE = join(SRC_KOK, 'server', 'routes', 'mikro', 'ebelge.ts');
+  const satirlar = kodSatirlari(GIRIS);
   const kod = satirlar.map(s => s.kod).join('\n');
-  const satirNo = (desen: RegExp): number[] => satirlar.filter(s => desen.test(s.kod)).map(s => s.n);
+  const ebelgeKod = kodSatirlari(EBELGE).map(s => s.kod).join('\n');
+  const kumeSatirNo = (desen: RegExp): string[] => mikroRotaDosyalari().flatMap(y => kodSatirlari(y).filter(s => desen.test(s.kod)).map(s => `${y === GIRIS ? 'mikroRoutes' : y === EBELGE ? 'ebelge' : y}:${s.n}`));
+  const dosyaOnek = (liste: string[]): string[] => liste.map(x => x.slice(0, x.lastIndexOf(':')));
 
   it('`faturadanSiparisCalistir`: TEK tanım, TAM İKİ çağrı (uç + gece)', () => {
-    expect(satirNo(/async function faturadanSiparisCalistir\(/)).toHaveLength(1);
-    expect(satirNo(/(?<!function )\bfaturadanSiparisCalistir\(/)).toHaveLength(2);
+    // Küme genelinde TEK tanım ve TAM İKİ çağrı; dağılım: tanım + uç çağrısı `ebelge.ts`, gece çağrısı giriş noktası. Yapı bozumu
+    // satırı (giriş noktası) ve dönüş nesnesi satırı (`ebelge.ts`) çağrı parantezi taşımaz, sayılmaz.
+    expect(dosyaOnek(kumeSatirNo(/async function faturadanSiparisCalistir\(/))).toEqual(['ebelge']);
+    const cagrilar = dosyaOnek(kumeSatirNo(/(?<!function )\bfaturadanSiparisCalistir\(/));
+    expect(cagrilar).toHaveLength(2);
+    expect([...cagrilar].sort()).toEqual(['ebelge', 'mikroRoutes']);
   });
 
   it('uç gövdesi ortak işlevi çağırır; türetme gövdesi (`faturadanSiparis(x, k.kalemler`) dosyada TEK', () => {
-    const uc = kod.slice(kod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
+    const uc = ebelgeKod.slice(ebelgeKod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
     expect(uc.slice(0, uc.indexOf('\n  });')).match(/faturadanSiparisCalistir\(cid, /g)).toHaveLength(1);
-    expect(kod.match(/\bfaturadanSiparis\(x, k\.kalemler/g)).toHaveLength(1);
+    // Türetme gövdesi küme genelinde TEK (kopya başka dosyada da olamaz) ve `ebelge.ts`'te.
+    expect(dosyaOnek(kumeSatirNo(/\bfaturadanSiparis\(x, k\.kalemler/))).toEqual(['ebelge']);
   });
 
   it('gece işi (03:20) ortak işlevi GİB taramasından SONRA, bakım kilidi yazıcısı içinde çağırır', () => {
@@ -248,7 +259,7 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
   });
 
   it('tek «geçerli ETTN» ölçütü (§ 9.B B4): ortak işlev, bekletme modülü ve `fatura/sonuc` rotası YALNIZ `cetpaEttnAnahtari` ile sınar', () => {
-    const govde = kod.slice(kod.indexOf('async function faturadanSiparisCalistir('), kod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
+    const govde = ebelgeKod.slice(ebelgeKod.indexOf('async function faturadanSiparisCalistir('), ebelgeKod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
     expect(govde.length).toBeGreaterThan(1000);
     expect(govde).not.toMatch(/\bettnGecerli\(|\bguidBicimli\(/);
     const sonuc = kod.slice(kod.indexOf("app.post('/api/mikro/fatura/sonuc'"));
@@ -261,7 +272,8 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
   });
 
   it('bekletmenin YERİ (§ 9.A A5): G3a satırının ardında, kalem sayaçlarından / `created`\'dan / mezar bloğundan ÖNCE; küme yalnız varsayılan modda', () => {
-    const govde = kod.slice(kod.indexOf('async function faturadanSiparisCalistir('), kod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
+    // Sıra iddiası `ebelge.ts` metninde (üç satır da orada; iki dosyaya bölünse sıra iddia edilemezdi).
+    const govde = ebelgeKod.slice(ebelgeKod.indexOf('async function faturadanSiparisCalistir('), ebelgeKod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
     const g3a = govde.indexOf('else { cetpaSiparisineBagli++; continue; }');
     const bekletme = govde.indexOf('const bekleten = bekletmeKarari(baglar, t.doc.mikroCariKod, t.doc.orderDate);');
     const kalem = govde.indexOf('if (hareket.length === 0) kalemKaynagiYok++;');

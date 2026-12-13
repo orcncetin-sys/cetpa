@@ -43,6 +43,7 @@ import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, mikroRotaDo
 
 const ROTA   = join(SRC, 'server', 'routes', 'mikroRoutes.ts');
 const SQL_IMPORT = join(SRC, 'server', 'routes', 'mikro', 'sqlImport.ts');
+const EBELGE = join(SRC, 'server', 'routes', 'mikro', 'ebelge.ts');
 const ICE_AKTARMA = join(SRC, 'server', 'routes', 'mikro', 'iceAktarma.ts');
 const PULL = join(SRC, 'server', 'routes', 'mikro', 'pull.ts');
 const HELPER = join(SRC, 'server', 'mikro', 'arkaPlanIsi.ts');
@@ -388,7 +389,7 @@ describe('§0b · izin listesi disiplini (liste boşken de kural yaşar)', () =>
 
 describe('bayatlama koruması: taranan dosyalar var ve yorumsuz DOLU', () => {
   // Eşik: > 100 dolu satır; yardımcı saf ve küçük → > 30 (degismez.md "bayatlama").
-  const ESIK: Array<[string, number]> = [[ROTA, 100], [ICE_AKTARMA, 100], [PULL, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
+  const ESIK: Array<[string, number]> = [[ROTA, 100], [EBELGE, 100], [ICE_AKTARMA, 100], [PULL, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
   for (const [yol, esik] of ESIK) {
     it(`${gorece(yol)} · dolu satır > ${esik}`, () => {
       expect(existsSync(yol), gorece(yol)).toBe(true);
@@ -613,7 +614,20 @@ describe('§6 · DEĞİŞMEZ: `yaziciyiIstegeBagla(` mikroRoutes.ts TAM 6 (senkr
     // YY-2.3 A3: dağılım eski → yeni: giriş noktası 6 → 2 (`import/gib-durum`, `import/faturadan-siparis`), `mikro/iceAktarma.ts` 2
     // (`cari/listesi`, `import/faturalar`), `mikro/pull.ts` 2 (`pull/bakiye`, `pull/cari-adres`); toplam 6 aynı.
     expect(bul(mikroRotaDosyalari(), DESEN.yaziciBagla).map(b => b.site)).toHaveLength(6);
-    expect(say(ROTA, DESEN.yaziciBagla)).toBe(2);
+    // YY-2.3 A4: dağılım eski → yeni: giriş noktası 2 → 0 (`import/gib-durum`, `import/faturadan-siparis` `mikro/ebelge.ts`'e gitti),
+    // `mikro/ebelge.ts` 2; toplam 6 aynı.
+    expect(say(ROTA, DESEN.yaziciBagla)).toBe(0);
+    expect(say(EBELGE, DESEN.yaziciBagla)).toBe(2);
+    // İki senkron uç kendi gövdesinde kaydı alır (sayım tek başına yetmez: kayıt başka uca kayarsa toplam 6 kalırdı).
+    const ebelgeMetni = kodSatirlari(EBELGE).map(x => x.kod).join('\n');
+    for (const uc of ['/api/mikro/import/gib-durum', '/api/mikro/import/faturadan-siparis']) {
+      const bas = ebelgeMetni.indexOf(`app.post('${uc}',`);
+      expect(bas, `${uc} ebelge.ts'te kayıtlı`).toBeGreaterThan(-1);
+      const sonra = ebelgeMetni.slice(bas + 1).search(/\n  (?:app\.|async function |type |const |let )/);
+      const govde = ebelgeMetni.slice(bas, sonra === -1 ? undefined : bas + 1 + sonra);
+      expect(govde.length, `${uc} gövdesi boş değil`).toBeGreaterThan(200);
+      expect(govde, uc).toMatch(DESEN.yaziciBagla);
+    }
     expect(say(ICE_AKTARMA, DESEN.yaziciBagla)).toBe(2);
     expect(say(PULL, DESEN.yaziciBagla)).toBe(2);
     // Arka plana alınan üç uç artık `mikro/iceAktarma.ts`'te: kayıt satırından sonraki uç kaydına kadar olan gövdede kayıt YOK

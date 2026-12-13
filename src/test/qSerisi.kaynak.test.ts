@@ -24,10 +24,14 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
     expect(okuyucular(/\bfaturali\b/)).toEqual([
     // 2026-11-05 «Mikro bağlantı B» B2: VergiTakvimi'nin KDV önerisi `utils/muhasebe/vergiTakvimiKdv.ts`'e taşındı (kaynaksız MF
     // kapısıyla) ve B2 kuralını bilir.
+    // YY-2.3 A4: `src/server/routes/mikro/ebelge.ts` eklendi — YENİ okuyucu DEĞİL: faturadan sipariş eşlemesindeki iki okuma (seçim ve
+    // yazım, `faturaliHedefi`) `mikroRoutes.ts`'ten taşındı (ölçüldü: dize dışı 3 okuma → giriş noktasında 1, `ebelge.ts`'te 2).
+    // Giriş noktası listede KALIR (sevkiyat ucundaki `shipment.faturali` okuması). Öteki üç kümede (`hasInvoice`, `mikroFaturaGonderimi`,
+    // `mikroFaturalar`) `ebelge.ts` yok (ölçüldü: dize dışı 0).
     'src/App.tsx', 'src/components/AddOrderModal.tsx', 'src/components/FinancePanel.tsx',
     'src/components/accounting/SatislarTab.tsx', 'src/components/reports/genel/GenelBloklar4.tsx', 'src/i18n/orders.ts',
     'src/pages/MuhasebePage.tsx', 'src/pages/OrdersPage.tsx', 'src/pages/RaporlarPage.tsx', 'src/server/mikro/eslemeFatura.ts',
-    'src/server/mikro/seriOzet.ts', 'src/server/routes/mikroRoutes.ts', 'src/server/schemas.ts', 'src/types.ts',
+    'src/server/mikro/seriOzet.ts', 'src/server/routes/mikro/ebelge.ts', 'src/server/routes/mikroRoutes.ts', 'src/server/schemas.ts', 'src/types.ts',
     'src/utils/durumEtiketi.ts', 'src/utils/export.ts', 'src/utils/muhasebe/arYaslandirma.ts', 'src/utils/muhasebe/butceVaryans.ts',
     'src/utils/muhasebe/faturaTakipTahmin.ts', 'src/utils/muhasebe/faturalar.ts', 'src/utils/muhasebe/karZarar.ts',
     'src/utils/muhasebe/kdvAylik.ts', 'src/utils/muhasebe/mikroCiro.ts', 'src/utils/muhasebe/mutabakatMasraf.ts',

@@ -463,6 +463,7 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     // ve `express.Router` yasağı aşağıda küme genelinde sürer).
     const IZINLI_APP_SATIRLARI = [
       'export function mikroRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {',
       'export function iceAktarmaRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function okumaRoutes(app: Express, C: MikroRouteCtx): void {',
       'export function pullRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
@@ -471,6 +472,7 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
       'okumaRoutes(app, C);',
       'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);',
       'taniRoutes(app, C, ortak);',
+      'const { gibDurumCalistir, faturadanSiparisCalistir, eBelgeGelenCek, eBelgeIrsaliyeCek } = ebelgeRoutes(app, C);',
       'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
       'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
     ];
@@ -485,8 +487,10 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
       IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);',
       'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
       'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);', 'taniRoutes(app, C, ortak);',
+      'const { gibDurumCalistir, faturadanSiparisCalistir, eBelgeGelenCek, eBelgeIrsaliyeCek } = ebelgeRoutes(app, C);',
       'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
     ]);
+    expect(dosyaSatirlari('src/server/routes/mikro/ebelge.ts')).toEqual([IMZA('ebelgeRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/iceAktarma.ts')).toEqual([IMZA('iceAktarmaRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IMZA('okumaRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/pull.ts')).toEqual([IMZA('pullRoutes')]);
