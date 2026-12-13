@@ -580,7 +580,12 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
       // DEĞİLDİR ("EF-2026-0001" her firmada olabilir) — docs tablosunun PK'sı
       // (coll,id) olduğu için kiracı öneki olmadan iki firma birbirinin
       // belgesini ezer. Bu, recurringBilling'de bir kez yaşandı.
-      const id = uuid || `${companyId}__${k.yon}-${belgeNo}`;
+      // UUID'siz kimlik: `<kiracı>__<yön>-<tür>-<vergiNo>-<belgeNo>`. Belge numarası yalnız DÜZENLEYENE özgüdür: farklı
+      // tedarikçilerin aynı numarası ya da aynı numaralı e-fatura ile e-irsaliye `merge: true` ile tek belgeye ezilirdi.
+      // `vergiNo` yalnız 10 / 11 haneli rakamsa kimliğe girer (kayıttaki alan değişmez); değilse kimlik vergi no'suz kurulur.
+      const vergiNo = String(k.vergiNo ?? '').trim();
+      const vergiParcasi = /^\d{10,11}$/.test(vergiNo) ? `${vergiNo}-` : '';
+      const id = uuid || `${companyId}__${k.yon}-${k.tur}-${vergiParcasi}${belgeNo}`;
       batch.set(C.getAdminDb().collection('eBelgeler').doc(id.replace(/[/\\]/g, '_')), {
         ...k, companyId, syncedAt: pgServerTimestamp(),
       }, { merge: true });
@@ -592,6 +597,10 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
   }
   const EBELGE_SAYFA = 100;
   const EBELGE_SAYFA_TAVANI = 50;
+  /** Mikro'nun boş liste için verdiği reddin metni (HTTP 200 + `IsError: true`; giden e-irsaliyede 13.12.2026'da ölçüldü).
+   *  Meşru boş sayfadır: hata değil. Eşleşme baş / son boşluk dışında TAM metindir. */
+  const VERI_YOK_METNI = 'Listelenecek veri bulunamadı!';
+  const VERI_YOK_NOTU = 'Mikro: listelenecek veri yok';
   async function eBelgeListeCek(p: {
     tur: 'e-fatura' | 'e-irsaliye'; yon: 'gelen' | 'giden';
     companyId: string; blok: EBelgeDurumBlogu; hataOneki: string; etiket: string; sonZaman?: number;
@@ -611,13 +620,18 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
         const sayfa = { Size: EBELGE_SAYFA, Index: index };
         const { ok, data } = p.yontem === 'GelenFaturalarV2' ? await gelenFaturalar(p.govde, sayfa) : await eIrsaliyeListesi(p.govde, sayfa);
         const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
+        // «Veri yok» yanıtı hata değil, meşru boş sayfadır (K5). İlk sayfada: erken dönüş; sonraki sayfada: döngü biter, toplananlar yazılır.
+        if (ok === true && r0 && r0.IsError === true && typeof r0.ErrorMessage === 'string' && r0.ErrorMessage.trim() === VERI_YOK_METNI) {
+          if (index === 0) return await bitir({ tur: 'tamam', yazilan: 0, kimliksiz: 0, not: VERI_YOK_NOTU });
+          break;
+        }
         // Hiçbir şey yazma — yarım liste "tam liste" gibi görünmesin.
         if (!ok || !r0 || r0.IsError) return await bitir({ tur: 'mikroHata', mesaj: `${p.hataOneki}: ${mikroHata(data)}` });
         const rows = mikroSatirlar(data);
         if (!rows.length) {
           // «Satır dizisi boş» (meşru 0 kayıt) ≠ «yanıt dolu, satır dizisi bulunamadı» (EK1): bu iki yöntemin BAŞARILI yanıt şekli
-          // canlıda hiç ölçülmedi (Ö2, Ö5). Satırlar sarmalsız düz dizi gelirse (`Data: [{UUID…}, …]`) `mikroSatirlar` dış diziyi
-          // sarmal sayıp [] döner; koruma olmasa çekim sessizce «0 kayıt, başarılı» yazardı. Boş dizi / boş nesne meşru 0'dır.
+          // 13.12.2026'da gelen yönde ölçüldü: `Data = { list: [...] }`. Satırlar sarmalsız düz dizi gelirse (`Data: [{UUID…}, …]`)
+          // `mikroSatirlar` dış diziyi sarmal sayıp [] döner; koruma olmasa çekim sessizce «0 kayıt, başarılı» yazardı. Boş dizi / boş nesne meşru 0'dır.
           const d = (r0.Data ?? r0.data ?? {}) as unknown;
           const parcalar = (Array.isArray(d) ? d : [d]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x));
           const diziVar = (Array.isArray(d) && d.some(Array.isArray)) || parcalar.some(x => Object.values(x).some(Array.isArray));

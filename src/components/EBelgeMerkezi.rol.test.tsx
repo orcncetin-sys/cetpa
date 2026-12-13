@@ -61,7 +61,7 @@ const XML_IPUCU = 'XML indir — e-belgenin yasal aslı (PDF yalnız görüntüs
 
 const UUID_GELEN = '11111111-2222-3333-4444-555555555555';
 const UUID_GIDEN = '66666666-7777-8888-9999-000000000000';
-/** Dört satır: Mikro kaynaklı gelen + giden (UUID'li), Mikro kaynaklı UUID'siz (yalnız PDF), elle girilmiş (indirme yok). */
+/** Dört satır: Mikro kaynaklı gelen + giden (UUID'li), Mikro kaynaklı UUID'siz (indirme yok: PDF ucu 36 karakterlik kimlik ister), elle girilmiş (indirme yok). */
 const BELGELER = [
   { id: UUID_GELEN, veri: { belgeNo: 'SZN2026000001284', alici: 'SİZGEN YAPI', vergiNo: '1234567890', tutar: 202419, belgeDate: '2026-08-31', tur: 'e-fatura', durum: 'Gönderildi', notes: '', kaynak: 'mikro', yon: 'gelen', uuid: UUID_GELEN } },
   { id: UUID_GIDEN, veri: { belgeNo: 'CTP2026000000359', alici: 'ACCADO KİLİT SİSTEMLERİ', vergiNo: '0040488682', tutar: 4270.01, belgeDate: '2026-09-03', tur: 'e-fatura', durum: 'Gönderildi', notes: '', kaynak: 'mikro', yon: 'giden', uuid: UUID_GIDEN } },
@@ -193,12 +193,12 @@ describe('e-Belge Merkezi — K6: iki «çek» düğmesi ortak tablodan (ölü d
 });
 
 describe('e-Belge Merkezi — K7 / H1: satırdaki PDF / XML indirme düğmeleri ortak tablodan', () => {
-  it.each(GECEN)('geçen rol %s: Mikro kaynaklı satırlarda PDF (3) ve UUID\'li satırlarda XML (2); elle girilen satırda indirme yok', async (rol) => {
+  it.each(GECEN)('geçen rol %s: UUID\'li Mikro satırlarında PDF (2) ve XML (2); UUID\'siz Mikro satırında ve elle girilen satırda indirme yok', async (rol) => {
     await ciz(rol);
-    expect(screen.getAllByTitle(PDF_IPUCU)).toHaveLength(3);
+    expect(screen.getAllByTitle(PDF_IPUCU)).toHaveLength(2);
     expect(screen.getAllByTitle(XML_IPUCU)).toHaveLength(2);
     expect(within(satirOf('EF-2026-0001')).queryByTitle(PDF_IPUCU)).toBeNull();
-    expect(within(satirOf('CTP2026000000360')).queryByTitle(PDF_IPUCU)).not.toBeNull();   // UUID yok, belge no var → yalnız PDF
+    expect(within(satirOf('CTP2026000000360')).queryByTitle(PDF_IPUCU)).toBeNull();   // UUID yok → PDF düğmesi çizilmez (K6)
     expect(within(satirOf('CTP2026000000360')).queryByTitle(XML_IPUCU)).toBeNull();
   });
 
@@ -226,16 +226,13 @@ describe('e-Belge Merkezi — K7 / H1: satırdaki PDF / XML indirme düğmeleri 
     await ciz(UserRole.Accounting);
     fireEvent.click(within(satirOf('SZN2026000001284')).getByTitle(PDF_IPUCU));
     await waitFor(() => expect(indirilen).toEqual(['SZN2026000001284.pdf']));
-    fireEvent.click(within(satirOf('CTP2026000000360')).getByTitle(PDF_IPUCU));
-    await waitFor(() => expect(indirilen).toHaveLength(2));
     fireEvent.click(within(satirOf('SZN2026000001284')).getByTitle(XML_IPUCU));
-    await waitFor(() => expect(indirilen).toHaveLength(3));
+    await waitFor(() => expect(indirilen).toHaveLength(2));
     expect(mikroIstekleri()).toEqual([
       { yol: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { uuid: UUID_GELEN } },
-      { yol: '/api/mikro/ebelge/pdf', yontem: 'POST', govde: { faturaGuid: 'kiraci__giden-CTP2026000000360' } },
       { yol: '/api/mikro/ebelge/xml', yontem: 'POST', govde: { uuid: UUID_GELEN, tur: 'e-fatura', yon: 'gelen' } },
     ]);
-    expect(indirilen).toEqual(['SZN2026000001284.pdf', 'CTP2026000000360.pdf', 'SZN2026000001284.xml']);
+    expect(indirilen).toEqual(['SZN2026000001284.pdf', 'SZN2026000001284.xml']);
   });
 });
 
@@ -346,9 +343,9 @@ describe('kaynak çiti — e-belge uçlarının istemci çağıranları ve rol k
     }
     expect(adet(merkez, 'onClick={() => cek(')).toBe(2);
     expect(adet(merkez, 'CEKIM_UCU.giden')).toBe(0);
-    // PDF: koşulun veri kısmı tek değişkende (`pdfVar`); türetilmiş giden satırda fatura kimliği, ötekilerde UUID ya da belge no.
+    // PDF: koşulun veri kısmı tek değişkende (`pdfVar`); türetilmiş giden satırda fatura kimliği, ötekilerde yalnız UUID (K6).
     expect(adet(merkez, '{pdfIndirebilir && mikroKaynakli && pdfVar && (')).toBe(1);
-    expect(adet(merkez, 'const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!(belge.uuid || belge.belgeNo);')).toBe(1);
+    expect(adet(merkez, 'const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!belge.uuid;')).toBe(1);
     expect(adet(merkez, '{xmlIndirebilir && mikroKaynakli && belge.uuid && (')).toBe(1);
     // «Yeniden gönder» ve elle GİB anahtarı kod satırı olarak kalmadı (EG10): yerel alanı «Gönderildi» yapan yol yok.
     expect(merkez.filter(s => /handleResend|canResend|toggleGib|updateDoc|setDoc/.test(s))).toEqual([]);

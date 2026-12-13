@@ -108,6 +108,26 @@ describe('YY-1.2 K3 · gece 03:20: gövdenin tamamı koşturucuda', () => {
     expect(bitenKayit()).toMatchObject({ sonuc: 'tamam', ozet: { adim: 7, dusen: 1 } });
   });
 
+  it('e-belge adımı canlı yanıt şekliyle (giden e-irsaliye «veri yok», gelenlerde `Data.list`) DÜŞMEZ: yalnız stok miktarı düşer → dusen: 1', async () => {
+    // Taban «yalnız BİR adım düşer» ile aynı: PG havuzu ayarlı; stok miktarı adımı bu düzenekte her zaman düşer (V17 yoklaması geçmedi).
+    const satir = (n: number, ek: Record<string, unknown>): Record<string, unknown> => ({
+      guid: `AAAAAAAA-0000-4000-8000-00000000000${n}`, zarfID: `CCCCCCCC-0000-4000-8000-00000000000${n}`, vergiKimlikNo: `1234500${n}00`, cariUnvan: 'ÖRNEK YAPI A.Ş.', ...ek,
+    });
+    const liste = (satirlar: Record<string, unknown>[]): MikroYanit => ({ ok: true, status: 200, data: { result: [{ StatusCode: 200, IsError: false, ErrorMessage: '', Data: { list: satirlar } }] } });
+    vi.mocked(mikroPost).mockImplementation((async (yontem: string, govde: Record<string, unknown>) => {
+      if (yontem === 'GelenFaturalarV2') return liste([satir(1, { eFaturaID: 'TST2026000000001', faturaDurumAciklamasi: 'Fatura oluşturuldu' })]);
+      if (yontem === 'EIrsaliyeListesiV2') {
+        return govde.EIrsaliyeTipi === 1
+          ? liste([satir(2, { eIrsaliyeID: 'TST2026000000002', irsaliyeDurumAciklamasi: 'İrsaliye oluşturuldu' })])
+          : { ok: true, status: 200, data: { result: [{ StatusCode: 400, IsError: true, ErrorMessage: 'Listelenecek veri bulunamadı!' }] } };
+      }
+      return BOS;
+    }) as never);
+    const { kostur } = isiKur(GECE, { hazirla: d => d.pgAyarla(async () => ({ rows: [], rowCount: 0 })) });
+    await kostur();
+    expect(bitenKayit()).toMatchObject({ sonuc: 'tamam', ozet: { adim: 7, dusen: 1 } });
+  });
+
   it('hiçbir adım başarılı olmadıysa: hata + adim-hatasi; GİB taraması düştüyse gibDustu: 1', async () => {
     vi.mocked(mikroPost).mockResolvedValue({ ok: false, status: 500, data: null });
     vi.mocked(mikroSql).mockResolvedValue({ rows: [], hata: 'Mikro erişilemiyor' });

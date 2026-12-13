@@ -216,8 +216,9 @@ export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
       // «N kayıt» ile başlar (açılış tanısının `kayit` deseni). e-İrsaliye satırı TEKTİR: iki yön de tamam → başarılı; en az biri
       // düştü → başarısız, hata yalnız düşen yönleri sayar, özet tamamlanan yönün yazdığını taşır («yarım liste yazılmaz» çekim
       // başınadır). Durum blokları (kart / rozet) çekim işlevinin içinde, yön başına ayrı yazılır.
-      // BİLİNEN (ölçü 08.12.2026): Mikro `GelenFaturalarV2`'yi kendi hatasıyla reddediyor; gelen satırı Mikro tarafı düzelene kadar
-      // her gece başarısız yazılır. Bilerek: durum gerçeği gösterir, Mikro düzelince kod değişmeden çalışır.
+      // ÖLÇÜ (13.12.2026): zarf içi istek çalışıyor; Mikro «listelenecek veri yok» yanıtı verirse bu meşru boş sayfadır (çekim
+      // `tamam`, 0 kayıt). İki e-irsaliye yönü de bu notu taşırsa özete TEK kez yazılır; öteki notlar yöne özgü sayılar taşıdığı
+      // için iki yön ayrı ayrı eklenir.
       {
         const tE = Date.now();
         const hataMetni = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -243,12 +244,15 @@ export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
           const k: GeceCekimi = { tur: 'kosmadi', mesaj: hataMetni(e) }; gelen = k; irsGiden = k; irsGelen = k;
         }
         const notEki = (s: GeceCekimi): string => (s.tur === 'tamam' && s.not ? ` — ${s.not}` : '');
+        /** `ebelge.ts` `VERI_YOK_NOTU` ile AYNI metin (yalnız bu sabit tekilleştirilir). */
+        const VERI_YOK_NOTU = 'Mikro: listelenecek veri yok';
+        const notVeriYok = (s: GeceCekimi): boolean => s.tur === 'tamam' && s.not === VERI_YOK_NOTU;
         await geceGunlugu('GelenFaturalarV2', 'eBelgeler', 'Gelen e-fatura',
           gelen.tur === 'tamam' ? { ozet: `${gelen.yazilan} kayıt${notEki(gelen)}`, basarili: true, hata: null } : { ozet: GECE_ADIMI, basarili: false, hata: gelen.mesaj }, tE);
         const yazG = irsGiden.tur === 'tamam' ? irsGiden.yazilan : null;
         const yazL = irsGelen.tur === 'tamam' ? irsGelen.yazilan : null;
         const parcalar = [yazG !== null ? `giden ${yazG}` : null, yazL !== null ? `gelen ${yazL}` : null].filter((x): x is string => !!x);
-        const irsOzet = `${(yazG === null ? 0 : yazG) + (yazL === null ? 0 : yazL)} kayıt${parcalar.length ? ` (${parcalar.join(', ')})` : ''}${notEki(irsGiden)}${notEki(irsGelen)}`;
+        const irsOzet = `${(yazG === null ? 0 : yazG) + (yazL === null ? 0 : yazL)} kayıt${parcalar.length ? ` (${parcalar.join(', ')})` : ''}${notEki(irsGiden)}${notVeriYok(irsGiden) && notVeriYok(irsGelen) ? '' : notEki(irsGelen)}`;
         const dusen = [irsGiden.tur !== 'tamam' ? `giden: ${irsGiden.mesaj}` : null, irsGelen.tur !== 'tamam' ? `gelen: ${irsGelen.mesaj}` : null].filter((x): x is string => !!x);
         // Adım hiç koşmadıysa (bakım kilidi / istisna) iki yönün nedeni aynıdır: özet «0 kayıt» DEĞİL adım adı, neden TEK kez yazılır.
         const irsSatiri: GeceSatiri = dusen.length === 0 ? { ozet: irsOzet, basarili: true, hata: null }

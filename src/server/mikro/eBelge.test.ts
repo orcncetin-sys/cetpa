@@ -87,3 +87,113 @@ describe('cariHareketYonOzeti — import notu', () => {
     expect(cariHareketYonOzeti([{ cha_tip: 0 }, { cha_tip: 1 }, { cha_tip: 1 }])).toBe('1 borç / 2 alacak hareketi');
   });
 });
+
+describe('eBelgeNormalize — Mikro liste çekiminin ölçülen satır şekli (tam ad önce)', () => {
+  const faturaSatiri = (n: number, ek: Record<string, unknown> = {}): Record<string, unknown> => ({
+    guid: `AAAAAAAA-0000-4000-8000-00000000000${n}`, zarfID: `BBBBBBBB-0000-4000-8000-00000000000${n}`,
+    faturaTipi: 'TEMELFATURA', eFaturaID: `TST202600000000${n}`, faturaTuru: 'SATIS',
+    faturaDurumKodu: '1000', faturaDurumAciklamasi: 'Fatura oluşturuldu',
+    vergiKimlikNo: '1234567890', cariUnvan: 'ÖRNEK YAPI A.Ş.',
+    gIBDurumKodu: '1200', gIBDurumAciklamasi: 'Zarf başarıyla işlendi', ...ek,
+  });
+  const irsaliyeSatiri = (n: number, ek: Record<string, unknown> = {}): Record<string, unknown> => ({
+    guid: `AAAAAAAA-0000-4000-8000-00000000000${n}`, zarfID: `BBBBBBBB-0000-4000-8000-00000000000${n}`,
+    irsaliyeTipi: 'SEVK', eIrsaliyeID: `TST202600000010${n}`, irsaliyeTuru: 'SEVK',
+    irsaliyeDurumKodu: '1000', irsaliyeDurumAciklamasi: 'İrsaliye oluşturuldu',
+    vergiKimlikNo: '9876543210', cariUnvan: 'DENEME LTD. ŞTİ.',
+    gIBDurumKodu: '1200', gIBDurumAciklamasi: 'Zarf başarıyla işlendi', ...ek,
+  });
+
+  it('ölçülen gelen e-fatura satırı: belge numarası eFaturaID, durum açıklama metni, tutar alanı yok, bilinmeyen boş', () => {
+    const s = faturaSatiri(1);
+    const { kayit, bilinmeyen } = eBelgeNormalize(s, 'e-fatura', 'gelen');
+    expect(kayit).toEqual({
+      belgeNo: 'TST2026000000001', uuid: '', alici: 'ÖRNEK YAPI A.Ş.', vergiNo: '1234567890',
+      belgeDate: '', tur: 'e-fatura', yon: 'gelen', durum: 'Fatura oluşturuldu', kaynak: 'mikro', raw: s,
+    });
+    expect('tutar' in kayit).toBe(false);
+    expect(bilinmeyen).toEqual([]);
+  });
+
+  it('ölçülen gelen e-irsaliye satırı: eIrsaliyeID ve irsaliyeDurumAciklamasi; bilinmeyen boş', () => {
+    const { kayit, bilinmeyen } = eBelgeNormalize(irsaliyeSatiri(1), 'e-irsaliye', 'gelen');
+    expect(kayit.belgeNo).toBe('TST2026000000101');
+    expect(kayit.durum).toBe('İrsaliye oluşturuldu');
+    expect(kayit.uuid).toBe('');
+    expect('tutar' in kayit).toBe(false);
+    expect(bilinmeyen).toEqual([]);
+  });
+
+  it('tam beş ölçülen e-fatura satırı (eşik): tutarsız 0, okuma arızası yok, not yok; e-irsaliyede de tutarsız 0', () => {
+    const f = eBelgeleriNormalize([1, 2, 3, 4, 5].map(n => faturaSatiri(n)), 'e-fatura', 'gelen');
+    expect(f).toMatchObject({ tutarsiz: 0, okumaArizasi: false, not: null });
+    expect(f.kayitlar).toHaveLength(5);
+    const i = eBelgeleriNormalize([1, 2, 3, 4, 5].map(n => irsaliyeSatiri(n)), 'e-irsaliye', 'gelen');
+    expect(i).toMatchObject({ tutarsiz: 0, okumaArizasi: false, not: null });
+  });
+
+  it('beş ESKİ şekil satır (tutar kolonu yok): okuma arızası UYARI olarak sürer', () => {
+    const eski = [1, 2, 3, 4, 5].map(n => ({ fatura_no: `ESK${n}`, cari_unvan: 'DENEME LTD. ŞTİ.' }));
+    const r = eBelgeleriNormalize(eski, 'e-fatura', 'gelen');
+    expect(r.okumaArizasi).toBe(true);
+    expect(r.not).toMatch(/^UYARI/);
+  });
+
+  it('karışık parti: 3 ölçülen + 2 eski şekil tutarsız satır → tutarsız 2, arıza yok, «2 belgenin tutarı okunamadı»', () => {
+    const rows = [
+      ...[1, 2, 3].map(n => faturaSatiri(n)),
+      ...[4, 5].map(n => ({ fatura_no: `ESK${n}`, cari_unvan: 'DENEME LTD. ŞTİ.' })),
+    ];
+    const r = eBelgeleriNormalize(rows, 'e-fatura', 'gelen');
+    expect(r.tutarsiz).toBe(2);
+    expect(r.okumaArizasi).toBe(false);
+    expect(r.not).toBe('2 belgenin tutarı okunamadı');
+  });
+
+  it('ölçülen satıra tutar adayı kolon eklenip değeri okunamaz olursa bilinmeyen [tutar] (K4 sınırı)', () => {
+    const { bilinmeyen, kayit } = eBelgeNormalize(faturaSatiri(1, { odenecekTutar: 'yok' }), 'e-fatura', 'gelen');
+    expect(bilinmeyen).toEqual(['tutar']);
+    expect('tutar' in kayit).toBe(false);
+  });
+
+  it('tam ad değeri null / boşluk / nesne / boolean ise belge numarası bu değerden gelmez', () => {
+    for (const v of [null, '   ', {}, true]) {
+      const { kayit } = eBelgeNormalize({ eFaturaID: v, cariUnvan: 'ÖRNEK YAPI A.Ş.' }, 'e-fatura', 'gelen');
+      expect(kayit.belgeNo).toBe('');
+    }
+    const { kayit } = eBelgeNormalize({ eFaturaID: undefined, eIrsaliyeID: 'TST2026000000102' }, 'e-fatura', 'gelen');
+    expect(kayit.belgeNo).toBe('TST2026000000102');
+  });
+
+  it('tam ad sayı ise dizgiye çevrilir; dizgi kırpılır', () => {
+    expect(eBelgeNormalize({ eFaturaID: 1234567890123 }, 'e-fatura', 'gelen').kayit.belgeNo).toBe('1234567890123');
+    expect(eBelgeNormalize({ eFaturaID: '  TST2026000000001 ' }, 'e-fatura', 'gelen').kayit.belgeNo).toBe('TST2026000000001');
+  });
+
+  it('anahtar adının harf büyüklüğü önemsiz (EFATURAID, eIrsaliyeId, EIRSALIYEID)', () => {
+    expect(eBelgeNormalize({ EFATURAID: 'TST2026000000001' }, 'e-fatura', 'gelen').kayit.belgeNo).toBe('TST2026000000001');
+    expect(eBelgeNormalize({ eIrsaliyeId: 'TST2026000000101' }, 'e-irsaliye', 'gelen').kayit.belgeNo).toBe('TST2026000000101');
+    expect(eBelgeNormalize({ EIRSALIYEID: 'TST2026000000102' }, 'e-irsaliye', 'gelen').kayit.belgeNo).toBe('TST2026000000102');
+  });
+
+  it('öncelik: iki tam ad doluysa eFaturaID; desenle eşleşen ek anahtar tam adı geçmez; ek durum anahtarı açıklamayı geçmez', () => {
+    expect(eBelgeNormalize({ eIrsaliyeID: 'TST2026000000101', eFaturaID: 'TST2026000000001' }, 'e-fatura', 'gelen').kayit.belgeNo)
+      .toBe('TST2026000000001');
+    const { kayit } = eBelgeNormalize(faturaSatiri(1, { fatura_no: 'BASKA-1', durum: 'Başka' }), 'e-fatura', 'gelen');
+    expect(kayit.belgeNo).toBe('TST2026000000001');
+    expect(kayit.durum).toBe('Fatura oluşturuldu');
+  });
+
+  it('eFaturaID boş + desenle bulunan alan dolu → desenin sonucu', () => {
+    const { kayit } = eBelgeNormalize({ eFaturaID: '', fatura_no: 'ESK-9' }, 'e-fatura', 'gelen');
+    expect(kayit.belgeNo).toBe('ESK-9');
+  });
+
+  it('K3: açıklama boş / null ise durum «Bekliyor» (durum kodu DEĞİL); açıklama anahtarı hiç yoksa eski desen', () => {
+    expect(eBelgeNormalize(faturaSatiri(1, { faturaDurumAciklamasi: '' }), 'e-fatura', 'gelen').kayit.durum).toBe('Bekliyor');
+    expect(eBelgeNormalize(faturaSatiri(1, { faturaDurumAciklamasi: null }), 'e-fatura', 'gelen').kayit.durum).toBe('Bekliyor');
+    expect(eBelgeNormalize(irsaliyeSatiri(1, { irsaliyeDurumAciklamasi: '  ' }), 'e-irsaliye', 'gelen').kayit.durum).toBe('Bekliyor');
+    expect(eBelgeNormalize({ fatura_no: 'ESK-1', durum: 'Onaylandı' }, 'e-fatura', 'gelen').kayit.durum).toBe('Onaylandı');
+    expect(eBelgeNormalize({ fatura_no: 'ESK-1', durumKodu: '1000' }, 'e-fatura', 'gelen').kayit.durum).toBe('1000');
+  });
+});

@@ -63,7 +63,7 @@ const YOL_GELEN = '/api/mikro/ebelge/gelen';
 const YOL_IRSALIYE = '/api/mikro/ebelge/eirsaliye';
 const YOL_OZET = '/api/mikro/ebelge/ozet';
 const YOL_GIB = '/api/mikro/import/gib-durum';
-/** Mikro'nun `GelenFaturalarV2`'ye canlıda verdiği yanıt (ölçü 08.12.2026, şartname Ö2). */
+/** Mikro'nun zarf DIŞINDA gönderilen istekte (eski istek biçimi) verdiği yanıt (ölçü 08.12.2026). */
 const MIKRO_METNI = 'İstenilen aralıktaki kayıtlar getirilirken hata oluştu. Lütfen tekrar deneyin.';
 /** Sayfa tavanına (50 dolu sayfa) ulaşan çekimin notu (EK2). */
 const TAVAN_NOTU = '⚠ SAYFA TAVANINA ÇARPTI, veri eksik olabilir';
@@ -308,8 +308,8 @@ describe('03:20 gece işi — e-belge çekimi adımı (EG6)', () => {
 
   it('hedef kiracı işin çözdüğü kiracıdır (EH2): belgeler, durum belgesi ve denetim kiracısı `MIKRO_CRON_COMPANY_ID`', async () => {
     const d = await geceKostur({ ortamKiracisi: 'ORTAM', gelen: liste([gelenSatiri(1), gelenSatiri(2, { UUID: '' })]) });
-    // UUID'siz belge kiracı önekli kimlik alır: `<kiracı>__<yön>-<belgeNo>` (belge numarası küresel benzersiz DEĞİL).
-    expect(d.koleksiyon('eBelgeler').map(y => [y.ref.id, y.data?.companyId])).toEqual([[U(1), 'ORTAM'], ['ORTAM__gelen-TDR2026000000002', 'ORTAM']]);
+    // UUID'siz belge kiracı önekli kimlik alır: `<kiracı>__<yön>-<tür>-<vergiNo>-<belgeNo>` (belge numarası küresel benzersiz DEĞİL).
+    expect(d.koleksiyon('eBelgeler').map(y => [y.ref.id, y.data?.companyId])).toEqual([[U(1), 'ORTAM'], ['ORTAM__gelen-e-fatura-1234567890-TDR2026000000002', 'ORTAM']]);
     expect(gunlukSatirlari(d, 'GelenFaturalarV2')).toEqual([gunluk('GelenFaturalarV2', '2 kayıt', true, null, 'ORTAM')]);
     expect(gunlukSatirlari(d, 'EIrsaliyeListesiV2')).toEqual([gunluk('EIrsaliyeListesiV2', '0 kayıt (giden 0, gelen 0)', true, null, 'ORTAM')]);
     expect(durumBelgesi(d, 'ORTAM')).toMatchObject({ gelen: blok(true, '2 kayıt') });
@@ -610,10 +610,10 @@ describe('POST /api/mikro/ebelge/gelen — ortak işlevi koşar, HTTP davranış
     expect(tutarsiz?.data).not.toHaveProperty('tutar');
   });
 
-  it('aynı çekim İKİ kez → belge sayısı ARTMAZ: kimlik UUID ya da `<kiracı>__<yön>-<belgeNo>` (eğik çizgi `_` olur); kimliksiz satır iki çekimde de yazılmaz', async () => {
+  it('aynı çekim İKİ kez → belge sayısı ARTMAZ: kimlik UUID ya da `<kiracı>__<yön>-<tür>-<vergiNo>-<belgeNo>` (eğik çizgi `_` olur); kimliksiz satır iki çekimde de yazılmaz', async () => {
     const SATIRLAR = [gelenSatiri(1), gelenSatiri(2, { UUID: null, FaturaNo: 'KGT/2026\\7' }), kimliksizSatir(1), gelenSatiri(3, { FaturaNo: '' })];
     const d = ucKur({ gelen: liste(SATIRLAR) });
-    const BEKLENEN = [U(1), 'A__gelen-KGT_2026_7', U(3)];
+    const BEKLENEN = [U(1), 'A__gelen-e-fatura-1234567890-KGT_2026_7', U(3)];
     expect((await d.cagir('POST', YOL_GELEN, {})).govde).toMatchObject({ success: true, total: 3, note: '⚠ 1 satır kimliksiz, yazılmadı' });
     expect(belgeKimlikleri(d)).toEqual(BEKLENEN);
     expect((await d.cagir('POST', YOL_GELEN, {})).govde).toMatchObject({ success: true, total: 3 });
@@ -704,7 +704,7 @@ describe('POST /api/mikro/ebelge/gelen — ortak işlevi koşar, HTTP davranış
   it('kiracı çağıranın kiracısıdır (EH2): B kullanıcısının çekimi B\'ye yazılır, durum belgesi `B__gib`; kiracısı çözülemeyen çağrıda durum belgesi YAZILMAZ', async () => {
     const d = ucKur({ gelen: liste([gelenSatiri(1), gelenSatiri(2, { UUID: '' })]) });
     await d.cagir('POST', YOL_GELEN, {}, { companyId: 'B' });
-    expect(d.koleksiyon('eBelgeler').map(y => [y.ref.id, y.data?.companyId])).toEqual([[U(1), 'B'], ['B__gelen-TDR2026000000002', 'B']]);
+    expect(d.koleksiyon('eBelgeler').map(y => [y.ref.id, y.data?.companyId])).toEqual([[U(1), 'B'], ['B__gelen-e-fatura-1234567890-TDR2026000000002', 'B']]);
     expect(d.koleksiyon('settings').map(y => y.ref.id)).toEqual(['B__gib']);
     duzBlokIddiasi(d, 'B');
     // `__gib` kimliği kiracısız sayılır (`ayarSahibi`): akış olayı bütün kiracılara giderdi.
@@ -738,7 +738,7 @@ describe('POST /api/mikro/ebelge/eirsaliye — ortak işlevi koşar, HTTP davran
       ['EIrsaliyeListesiV2', { ...GOVDE, EIrsaliyeTipi: 0 }], ['EIrsaliyeListesiV2', { ...GOVDE, EIrsaliyeTipi: 1 }], ['EIrsaliyeListesiV2', { ...GOVDE, EIrsaliyeTipi: 0 }],
     ]);
     expect(d.koleksiyon('eBelgeler').slice(0, 3).map(y => [y.ref.id, y.data?.tur, y.data?.yon, y.data?.companyId])).toEqual([
-      [I(1), 'e-irsaliye', 'giden', 'A'], ['A__giden-IRS2026000000002', 'e-irsaliye', 'giden', 'A'], [I(3), 'e-irsaliye', 'gelen', 'A'],
+      [I(1), 'e-irsaliye', 'giden', 'A'], ['A__giden-e-irsaliye-IRS2026000000002', 'e-irsaliye', 'giden', 'A'], [I(3), 'e-irsaliye', 'gelen', 'A'],
     ]);
     // e-İrsaliye sevk belgesidir: tutar alanı yazılmaz, «tutarı okunamadı» notu da üretilmez.
     expect(d.koleksiyon('eBelgeler').filter(y => 'tutar' in (y.data ?? {}))).toEqual([]);
@@ -1085,5 +1085,280 @@ describe('GET /api/mikro/ebelge-tani — e-irsaliye ham ölçümü (EG7)', () =>
     const d = ucKur();
     expect((await d.cagir('GET', '/api/mikro/ebelge-tani')).kod).toBe(401);
     expect(mikroPost).not.toHaveBeenCalled();
+  });
+
+  // ── K7: isteğe bağlı kimlik sondası (`?kimlik=1`) ─────────────────────────────────────────────────────────────────────────
+  describe('kimlik sondası (K7)', () => {
+    const GUID_HAM = 'AAAAAAAA-0000-4000-8000-000000000001';
+    const ZARF_HAM = 'ccccCCCC-0000-4000-8000-00000000000a';
+    const BESLI = ['dataAnahtarlari', 'hata', 'httpDurum', 'httpOk', 'isError'];
+    const tani = async (d: Duzenek, query?: Record<string, unknown>) => {
+      const res = await d.cagir('GET', '/api/mikro/ebelge-tani', undefined, undefined, { headers: { 'x-ops-token': JETON }, query });
+      expect(res.kod).toBe(200);
+      return (res.govde as { sonuc: Record<string, unknown> }).sonuc;
+    };
+    const durumCagrilari = () => vi.mocked(mikroPost).mock.calls.filter(c => c[0] === 'EBelgeDurumSorgulamaV2');
+    /** Gövdedeki kimliğe göre ayrılan sahte durum yanıtı: guid → durum yanıtı, zarfID → «bulunamadı» reddi. */
+    const durumYaniti = (govde: Record<string, unknown>): MikroYanit => {
+      const uuid = (govde.EBelge as { UUID: string }).UUID;
+      return uuid === GUID_HAM ? gibYaniti('1300', 'Başarıyla tamamlandı') : mikroReddi('Kayıt bulunamadı');
+    };
+    const GELEN_SATIR = (ek: Record<string, unknown> = {}) => olculenListe([olculenFatura(1, ek)]);
+    const KIMLIKLI = { guid: `  ${GUID_HAM}  `, zarfID: ` ${ZARF_HAM}\t` };
+
+    it('bayraksız çağrı: durum sorgusu HİÇ çağrılmaz, anahtarlar bugünkü küme; `?kimlik=0` ve `?kimlik=true` bayrak sayılmaz', async () => {
+      vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+      for (const query of [undefined, { kimlik: '0' }, { kimlik: 'true' }]) {
+        const d = ucKur({ gelen: GELEN_SATIR(KIMLIKLI), durum: durumYaniti });
+        const sonuc = await tani(d, query);
+        expect(Object.keys(sonuc), JSON.stringify(query)).toEqual(['A_tam_parametre', 'B_size_index_yok', 'C_gibfaturano_yok', 'D_dar_aralik_1gun', 'G_zarf_ici', 'I_eirsaliye_giden', 'J_eirsaliye_gelen']);
+        expect(mikroCagrilari('EBelgeDurumSorgulamaV2'), JSON.stringify(query)).toEqual([]);
+      }
+    });
+
+    it('`?kimlik=1`: tam iki çağrı sırayla guid, zarfID; değer kırpılmış, harf büyüklüğü KORUNMUŞ; seçenek 15 sn; beş alan; PDF çağrısı ve yazım yok', async () => {
+      vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+      const d = ucKur({ gelen: GELEN_SATIR(KIMLIKLI), durum: durumYaniti });
+      const sonuc = await tani(d, { kimlik: '1' });
+      const cagri = durumCagrilari();
+      expect(cagri.map(c => c[1])).toEqual([
+        { EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: GUID_HAM } },
+        { EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: ZARF_HAM } },
+      ]);
+      expect(cagri.map(c => c[3])).toEqual([{ zamanAsimiMs: 15000 }, { zamanAsimiMs: 15000 }]);
+      expect(Object.keys(sonuc.K_durum_guid as object).sort()).toEqual(BESLI);
+      expect(Object.keys(sonuc.K_durum_zarf as object).sort()).toEqual(BESLI);
+      expect(sonuc.K_durum_guid).toEqual({ httpOk: true, httpDurum: 200, isError: false, hata: null,
+        dataAnahtarlari: ['BelgeDurumKodu', 'BelgeDurumAciklamasi', 'ZarfDurumKodu', 'ZarfDurumAciklamasi', 'GIBDurumKodu', 'GIBDurumAciklamasi'] });
+      expect(sonuc.K_durum_zarf).toEqual({ httpOk: true, httpDurum: 200, isError: true, hata: 'Kayıt bulunamadı', dataAnahtarlari: [] });
+      expect('K_durum_atlandi' in sonuc).toBe(false);
+      expect(vi.mocked(mikroPost).mock.calls.filter(c => /Pdf/.test(String(c[0])))).toEqual([]);
+      expect(d.yazilan).toEqual([]);
+    });
+
+    it('yalnız guid geçerli (zarfID 36 karakter değil): tek çağrı, yalnız `K_durum_guid`, `K_durum_atlandi` yok', async () => {
+      vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+      const d = ucKur({ gelen: GELEN_SATIR({ guid: GUID_HAM, zarfID: 'kisa-kimlik' }), durum: durumYaniti });
+      const sonuc = await tani(d, { kimlik: '1' });
+      expect(durumCagrilari().map(c => (c[1].EBelge as { UUID: string }).UUID)).toEqual([GUID_HAM]);
+      expect('K_durum_guid' in sonuc).toBe(true);
+      expect('K_durum_zarf' in sonuc).toBe(false);
+      expect('K_durum_atlandi' in sonuc).toBe(false);
+    });
+
+    it('hiçbir sonda çalışmazsa `K_durum_atlandi` nedeni söyler: G hatalı; satır yok; iki değer de biçimsiz', async () => {
+      vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+      const durumlar: Array<[string, MikroSahnesi, string[]]> = [
+        ['G hatalı', { gelen: mikroReddi(MIKRO_METNI), durum: durumYaniti }, ['G hatalı']],
+        ['satır yok', { gelen: olculenListe([]), durum: durumYaniti }, ['satır yok']],
+        ['iki değer biçimsiz', { gelen: GELEN_SATIR({ guid: 'biçimsiz', zarfID: 42 }), durum: durumYaniti }, ['guid biçimsiz', 'zarfID biçimsiz']],
+      ];
+      for (const [ad, sahne, beklenen] of durumlar) {
+        const d = ucKur(sahne);
+        const sonuc = await tani(d, { kimlik: '1' });
+        expect(sonuc.K_durum_atlandi, ad).toEqual(beklenen);
+        expect(['K_durum_guid' in sonuc, 'K_durum_zarf' in sonuc], ad).toEqual([false, false]);
+        expect(mikroCagrilari('EBelgeDurumSorgulamaV2'), ad).toEqual([]);
+      }
+    });
+
+    it('tipli istemci fırlatırsa her sonda için beş alanlı istisna nesnesi yazılır', async () => {
+      vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+      const d = ucKur({ gelen: GELEN_SATIR(KIMLIKLI), durum: () => { throw new Error('zaman aşımı'); } });
+      const sonuc = await tani(d, { kimlik: '1' });
+      const istisna = { httpOk: false, httpDurum: 0, isError: null, hata: 'Error: zaman aşımı', dataAnahtarlari: [] };
+      expect(sonuc.K_durum_guid).toEqual(istisna);
+      expect(sonuc.K_durum_zarf).toEqual(istisna);
+      expect('K_durum_atlandi' in sonuc).toBe(false);
+    });
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// 7. CANLI YANIT ŞEKLİ (13.12.2026): `Data = { list: [...] }`, ölçülen alan adları, «veri yok» yanıtı
+//    Şartname `.wf/SARTNAME-ebelge-liste-sekli.md` K2, K5 (T2). Fikstür değerleri uydurmadır; alan adları ve sırası ölçülendir.
+// ════════════════════════════════════════════════════════════════════════════
+
+/** Ölçülen başarılı yanıt şekli: `Data` bir NESNE, satırlar `list` anahtarında. */
+const olculenListe = (satirlar: Record<string, unknown>[]): MikroYanit =>
+  ({ ok: true, status: 200, data: { result: [{ StatusCode: 200, IsError: false, ErrorMessage: '', Data: { list: satirlar } }] } });
+const VERI_YOK = 'Listelenecek veri bulunamadı!';
+/** Mikro'nun boş liste için verdiği ret: HTTP 200 + `IsError: true` (giden e-irsaliyede ölçüldü). */
+const veriYok = (): MikroYanit => mikroReddi(VERI_YOK);
+const VERI_YOK_NOTU = 'Mikro: listelenecek veri yok';
+const SABIT_VKN = '1234567890';
+/** Satır numarasına göre değişen, açıkça uydurma on haneli vergi no. */
+const vknOrnek = (n: number): string => `12345${String(n).padStart(5, '0')}`;
+const belgeNoOrnek = (n: number): string => `TST2026${String(n).padStart(9, '0')}`;
+/** Gelen e-fatura satırı: Ö4'teki alanlar, o sırayla. */
+const olculenFatura = (n: number, ek: Record<string, unknown> = {}): Record<string, unknown> => ({
+  guid: U(n), zarfID: I(n), faturaTipi: 'TEMEL', eFaturaID: belgeNoOrnek(n), faturaTuru: 'SATIS', faturaDurumKodu: '1000',
+  faturaDurumAciklamasi: 'Fatura oluşturuldu', vergiKimlikNo: vknOrnek(n), cariUnvan: 'ÖRNEK YAPI A.Ş.', gIBDurumKodu: '1300', gIBDurumAciklamasi: 'Başarıyla tamamlandı', ...ek,
+});
+/** Gelen e-irsaliye satırı: Ö5'teki alanlar, o sırayla. */
+const olculenIrsaliye = (n: number, ek: Record<string, unknown> = {}): Record<string, unknown> => ({
+  guid: U(n), zarfID: I(n), irsaliyeTipi: 'SEVK', eIrsaliyeID: belgeNoOrnek(n), irsaliyeTuru: 'NORMAL', irsaliyeDurumKodu: '1200',
+  irsaliyeDurumAciklamasi: 'İrsaliye oluşturuldu', vergiKimlikNo: vknOrnek(n), cariUnvan: 'DENEME LTD. ŞTİ.', gIBDurumKodu: '1300', gIBDurumAciklamasi: 'Zarf başarıyla işlendi', ...ek,
+});
+const olculenFaturalar = (taban: number, adet: number): Record<string, unknown>[] => Array.from({ length: adet }, (_, i) => olculenFatura(taban + i));
+const olculenIrsaliyeler = (taban: number, adet: number): Record<string, unknown>[] => Array.from({ length: adet }, (_, i) => olculenIrsaliye(taban + i));
+const faturaKimligi = (n: number, kiraci = 'A'): string => `${kiraci}__gelen-e-fatura-${vknOrnek(n)}-${belgeNoOrnek(n)}`;
+
+describe('canlı yanıt şekli: ölçülen alan adları (K1 / K2 / K4 uçtan uca, gece)', () => {
+  it('gelen e-fatura N ölçülen satır → satır BAŞARILI, özet «N kayıt» (tutar notu YOK), kimlik `<kiracı>__gelen-e-fatura-<vergiNo>-<eFaturaID>`, durum bloğu başarılı', async () => {
+    const d = await geceKostur({ gelen: olculenListe(olculenFaturalar(1, 3)) });
+    expect(gunlukSatirlari(d, 'GelenFaturalarV2')).toEqual([gunluk('GelenFaturalarV2', '3 kayıt', true, null)]);
+    expect(belgeKimlikleri(d)).toEqual([faturaKimligi(1), faturaKimligi(2), faturaKimligi(3)]);
+    expect(durumBelgesi(d)).toMatchObject({ gelen: blok(true, '3 kayıt') });
+    const ilk = d.koleksiyon('eBelgeler')[0].data ?? {};
+    expect(ilk).toMatchObject({ belgeNo: belgeNoOrnek(1), uuid: '', vergiNo: vknOrnek(1), alici: 'ÖRNEK YAPI A.Ş.', durum: 'Fatura oluşturuldu', tur: 'e-fatura', yon: 'gelen' });
+    expect(ilk).not.toHaveProperty('tutar');
+    duzBlokIddiasi(d);
+  });
+
+  it('gelen e-irsaliye ölçülen satırlar → kimlik `…__gelen-e-irsaliye-<vergiNo>-<eIrsaliyeID>`; satır «N kayıt (giden 0, gelen N)», tutar notu YOK', async () => {
+    const d = await geceKostur({ irsGelen: olculenListe(olculenIrsaliyeler(1, 2)) });
+    expect(gunlukSatirlari(d, 'EIrsaliyeListesiV2')).toEqual([gunluk('EIrsaliyeListesiV2', '2 kayıt (giden 0, gelen 2)', true, null)]);
+    expect(belgeKimlikleri(d)).toEqual([1, 2].map(n => `A__gelen-e-irsaliye-${vknOrnek(n)}-${belgeNoOrnek(n)}`));
+    expect(d.koleksiyon('eBelgeler')[0].data).toMatchObject({ durum: 'İrsaliye oluşturuldu', tur: 'e-irsaliye' });
+  });
+
+  it('kimlik çakışması YOK: aynı numara + farklı vergi no → İKİ belge; aynı numara + aynı vergi no, e-fatura ile e-irsaliye → İKİ belge', async () => {
+    const ayniNo = { eFaturaID: belgeNoOrnek(7) };
+    const d1 = await geceKostur({ gelen: olculenListe([olculenFatura(1, ayniNo), olculenFatura(2, ayniNo)]) });
+    expect(gunlukSatirlari(d1, 'GelenFaturalarV2')).toEqual([gunluk('GelenFaturalarV2', '2 kayıt', true, null)]);
+    expect(belgeKimlikleri(d1)).toEqual([`A__gelen-e-fatura-${vknOrnek(1)}-${belgeNoOrnek(7)}`, `A__gelen-e-fatura-${vknOrnek(2)}-${belgeNoOrnek(7)}`]);
+    expect(new Set(belgeKimlikleri(d1)).size).toBe(2);
+
+    const d2 = await geceKostur({
+      gelen: olculenListe([olculenFatura(1, { vergiKimlikNo: SABIT_VKN, eFaturaID: belgeNoOrnek(9) })]),
+      irsGelen: olculenListe([olculenIrsaliye(1, { vergiKimlikNo: SABIT_VKN, eIrsaliyeID: belgeNoOrnek(9) })]),
+    });
+    expect(belgeKimlikleri(d2)).toEqual([`A__gelen-e-fatura-${SABIT_VKN}-${belgeNoOrnek(9)}`, `A__gelen-e-irsaliye-${SABIT_VKN}-${belgeNoOrnek(9)}`]);
+    expect(new Set(belgeKimlikleri(d2)).size).toBe(2);
+  });
+});
+
+describe('«Listelenecek veri bulunamadı!» meşru boş sayfadır (K5)', () => {
+  it('e-irsaliye giden «veri yok» + gelen M ölçülen satır → TEK satır BAŞARILI, özet tam «M kayıt (giden 0, gelen M) — Mikro: listelenecek veri yok»; iki blok başarılı', async () => {
+    const d = await geceKostur({ irsGiden: veriYok(), irsGelen: olculenListe(olculenIrsaliyeler(1, 3)) });
+    expect(gunlukSatirlari(d, 'EIrsaliyeListesiV2')).toEqual([gunluk('EIrsaliyeListesiV2', `3 kayıt (giden 0, gelen 3) — ${VERI_YOK_NOTU}`, true, null)]);
+    expect(durumBelgesi(d)).toMatchObject({ eIrsaliyeGiden: blok(true, `0 kayıt — ${VERI_YOK_NOTU}`), eIrsaliyeGelen: blok(true, '3 kayıt') });
+    expect(belgeKimlikleri(d)).toHaveLength(3);
+    duzBlokIddiasi(d);
+  });
+
+  it('e-irsaliye iki yön de «veri yok» → özet tam «0 kayıt (giden 0, gelen 0) — Mikro: listelenecek veri yok» (not TEK kez)', async () => {
+    const d = await geceKostur({ irsGiden: veriYok(), irsGelen: veriYok() });
+    expect(gunlukSatirlari(d, 'EIrsaliyeListesiV2')).toEqual([gunluk('EIrsaliyeListesiV2', `0 kayıt (giden 0, gelen 0) — ${VERI_YOK_NOTU}`, true, null)]);
+    expect(durumBelgesi(d)).toMatchObject({ eIrsaliyeGiden: blok(true, `0 kayıt — ${VERI_YOK_NOTU}`), eIrsaliyeGelen: blok(true, `0 kayıt — ${VERI_YOK_NOTU}`) });
+    expect(belgeKimlikleri(d)).toEqual([]);
+  });
+
+  it('gelen e-fatura ilk sayfada «veri yok» → satır BAŞARILI, özet tam «0 kayıt — Mikro: listelenecek veri yok»; blok başarılı', async () => {
+    const d = await geceKostur({ gelen: veriYok() });
+    expect(gunlukSatirlari(d, 'GelenFaturalarV2')).toEqual([gunluk('GelenFaturalarV2', `0 kayıt — ${VERI_YOK_NOTU}`, true, null)]);
+    expect(durumBelgesi(d)).toMatchObject({ gelen: blok(true, `0 kayıt — ${VERI_YOK_NOTU}`) });
+    expect(d.koleksiyon('eBelgeler')).toEqual([]);
+    expect(mikroCagrilari('GelenFaturalarV2')).toHaveLength(1);
+  });
+
+  it('sayfalama: ilk sayfa TAM 100 ölçülen satır, ikinci sayfa «veri yok» → 100 belge yazılır, çekim tamam, `Index` değerleri tam [0, 1]', async () => {
+    const d = await geceKostur({ gelen: (_g, cagri) => (cagri === 0 ? olculenListe(olculenFaturalar(1, 100)) : veriYok()) });
+    expect(mikroCagrilari('GelenFaturalarV2').map(c => c[1].Index)).toEqual([0, 1]);
+    expect(gunlukSatirlari(d, 'GelenFaturalarV2')).toEqual([gunluk('GelenFaturalarV2', '100 kayıt', true, null)]);
+    expect(belgeKimlikleri(d)).toHaveLength(100);
+    expect(durumBelgesi(d)).toMatchObject({ gelen: blok(true, '100 kayıt') });
+  });
+
+  it('yakın kaçış: ünlemsiz / başka harf büyüklüğü / başka metin / `ok: false` / sayı iletisi → bugünkü gibi 502, hiçbir belge yazılmaz', async () => {
+    const sapmalar: MikroYanit[] = [
+      mikroReddi('Listelenecek veri bulunamadı'),
+      mikroReddi('LİSTELENECEK VERİ BULUNAMADI!'),
+      mikroReddi('listelenecek veri bulunamadı!'),
+      mikroReddi('Listelenecek veri bulunamadı! Lütfen tekrar deneyin.'),
+      mikroReddi('Kayıt bulunamadı!'),
+      { ...mikroReddi(VERI_YOK), ok: false },
+      { ok: true, status: 200, data: { result: [{ StatusCode: 400, IsError: true, ErrorMessage: 404 }] } },
+    ];
+    for (const yanit of sapmalar) {
+      const d = ucKur({ gelen: yanit });
+      const res = await d.cagir('POST', YOL_GELEN, {});
+      expect([res.kod, (res.govde as { success: boolean }).success], JSON.stringify(yanit)).toEqual([502, false]);
+      expect(d.koleksiyon('eBelgeler'), JSON.stringify(yanit)).toEqual([]);
+      expect(durumBelgesi(d), JSON.stringify(yanit)).toMatchObject({ gelen: { basarili: false } });
+    }
+  });
+
+  it('kırpma: baş / son boşluklu tam metin de «veri yok» sayılır; `IsError: false` + `Data: null` bugünkü gibi tamam ve notsuz', async () => {
+    const bosluklu = ucKur({ gelen: mikroReddi(`  ${VERI_YOK}\n`) });
+    const r1 = await bosluklu.cagir('POST', YOL_GELEN, {});
+    expect([r1.kod, r1.govde]).toEqual([200, { success: true, total: 0, ilkTarih: expect.any(String), sonTarih: expect.any(String), note: VERI_YOK_NOTU, duration: expect.any(Number) }]);
+    const veriNull = ucKur({ gelen: { ok: true, status: 200, data: { result: [{ StatusCode: 200, IsError: false, ErrorMessage: '', Data: null }] } } });
+    const r2 = await veriNull.cagir('POST', YOL_GELEN, {});
+    expect(r2.kod).toBe(200);
+    expect(r2.govde).toMatchObject({ success: true, total: 0 });
+    expect(r2.govde).not.toHaveProperty('note');
+  });
+
+  it('`IsError: false` ile gelen aynı metin «veri yok» SAYILMAZ: yanıttaki satırlar normal yoldan yazılır (koşul `IsError === true` ister)', async () => {
+    const d = ucKur({ gelen: { ok: true, status: 200, data: { result: [{ StatusCode: 200, IsError: false, ErrorMessage: VERI_YOK, Data: { list: olculenFaturalar(1, 2) } }] } } });
+    const res = await d.cagir('POST', YOL_GELEN, {});
+    expect(res.kod).toBe(200);
+    expect(res.govde).toMatchObject({ success: true, total: 2 });
+    expect(res.govde).not.toHaveProperty('note');
+    expect(belgeKimlikleri(d)).toEqual([faturaKimligi(1), faturaKimligi(2)]);
+    expect(durumBelgesi(d)).toMatchObject({ gelen: blok(true, '2 kayıt') });
+  });
+
+  it('elle uç: `POST /ebelge/eirsaliye` giden + «veri yok» → 200, success true, total 0, `note` «Mikro: listelenecek veri yok»; blok başarılı', async () => {
+    const d = ucKur({ irsGiden: veriYok() });
+    const res = await d.cagir('POST', YOL_IRSALIYE, { yon: 'giden' });
+    expect([res.kod, res.govde]).toEqual([200, { success: true, total: 0, yon: 'giden', note: VERI_YOK_NOTU, duration: expect.any(Number) }]);
+    expect(d.koleksiyon('eBelgeler')).toEqual([]);
+    expect(durumBelgesi(d)).toEqual({ eIrsaliyeGiden: blok(true, `0 kayıt — ${VERI_YOK_NOTU}`) });
+  });
+
+  it('gece: iki e-irsaliye yönünde de «⚠ 1 satır kimliksiz, yazılmadı» notu → özette İKİ kez geçer (yalnız «veri yok» notu tekilleştirilir)', async () => {
+    const kimliksiz = { AliciUnvan: 'Kimliği Okunamayan' };
+    const d = await geceKostur({ irsGiden: liste([irsaliyeSatiri(1), kimliksiz]), irsGelen: liste([irsaliyeSatiri(2), kimliksiz]) });
+    const NOT = '⚠ 1 satır kimliksiz, yazılmadı';
+    expect(gunlukSatirlari(d, 'EIrsaliyeListesiV2')).toEqual([gunluk('EIrsaliyeListesiV2', `2 kayıt (giden 1, gelen 1) — ${NOT} — ${NOT}`, true, null)]);
+  });
+});
+
+describe('UUID\'siz belge kimliğinde vergi no kuralı (K2)', () => {
+  const kimlikGelen = async (vergi: string, n = 1): Promise<string> => {
+    const d = ucKur({ gelen: liste([gelenSatiri(n, { UUID: '', VKN: vergi })]) });
+    expect((await d.cagir('POST', YOL_GELEN, {})).kod).toBe(200);
+    return belgeKimlikleri(d)[0];
+  };
+  const NO = 'TDR2026000000001';
+
+  it('metin ya da araları boşluklu rakam → kimlik `<kiracı>__<yön>-<tür>-<belgeNo>` (vergi no kimliğe GİRMEZ); kayıttaki `vergiNo` alanı değişmez', async () => {
+    expect(await kimlikGelen('Örnek Vergi Dairesi')).toBe(`A__gelen-e-fatura-${NO}`);
+    expect(await kimlikGelen('123 456 7890')).toBe(`A__gelen-e-fatura-${NO}`);
+    expect(await kimlikGelen('')).toBe(`A__gelen-e-fatura-${NO}`);
+    const d = ucKur({ gelen: liste([gelenSatiri(1, { UUID: '', VKN: 'Örnek Vergi Dairesi' })]) });
+    await d.cagir('POST', YOL_GELEN, {});
+    expect(d.koleksiyon('eBelgeler')[0].data).toMatchObject({ vergiNo: 'Örnek Vergi Dairesi' });
+  });
+
+  it('on haneli ve on bir haneli rakam kimliğe girer (baş / son boşluk kırpılır); dokuz ve on iki hane girmez', async () => {
+    expect(await kimlikGelen('1234567890')).toBe(`A__gelen-e-fatura-1234567890-${NO}`);
+    expect(await kimlikGelen('12345678901')).toBe(`A__gelen-e-fatura-12345678901-${NO}`);
+    expect(await kimlikGelen(' 1234567890 ')).toBe(`A__gelen-e-fatura-1234567890-${NO}`);
+    expect(await kimlikGelen('123456789')).toBe(`A__gelen-e-fatura-${NO}`);
+    expect(await kimlikGelen('123456789012')).toBe(`A__gelen-e-fatura-${NO}`);
+  });
+
+  it('tür kimliğe girer: aynı numara ve aynı vergi no ile e-fatura ile e-irsaliye UUID\'siz iki ayrı belge olur', async () => {
+    const d = ucKur({
+      gelen: liste([gelenSatiri(1, { UUID: '', FaturaNo: 'ORTAK-1' })]),
+      irsGelen: liste([irsaliyeSatiri(1, { UUID: '', BelgeNo: 'ORTAK-1', VKN: '1234567890' })]),
+    });
+    await d.cagir('POST', YOL_GELEN, {});
+    await d.cagir('POST', YOL_IRSALIYE, { yon: 'gelen' });
+    expect(belgeKimlikleri(d)).toEqual(['A__gelen-e-fatura-1234567890-ORTAK-1', 'A__gelen-e-irsaliye-1234567890-ORTAK-1']);
   });
 });

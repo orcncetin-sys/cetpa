@@ -721,8 +721,9 @@ export default function EBelgeMerkezi({ isAuthenticated, onGoToFaturalar, leads 
                   const mikroKaynakli = belge.kaynak === 'mikro';
                   // «Yeniden gönder» düğmesi KALDIRILDI (EG10, 08.12.2026): uygulamada GİB'e gönderim yok; düğme yalnız yerel
                   // `durum` alanını 'Gönderildi' yapıp «yeniden gönderildi» diyordu (sahte başarı).
-                  // PDF: türetilmiş giden satırda `Fatura_Guid` şart; ötekilerde UUID ya da belge no.
-                  const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!(belge.uuid || belge.belgeNo);
+                  // PDF: türetilmiş giden satırda `Fatura_Guid` şart; ötekilerde yalnız UUID (UUID'siz satırda istemci belge kimliğini
+                  // `faturaGuid` diye yollar, PDF ucu 36 karakterlik kimlik ister ve 400 döner → düğme çizilmez).
+                  const pdfVar = belge.turetilmis ? !!belge.faturaGuid : !!belge.uuid;
                   return (
                     <tr key={belge.id} className="hover:bg-gray-50/60 transition-colors">
                       <td className="px-4 py-3 font-mono text-xs font-semibold text-gray-800">{belge.belgeNo}</td>

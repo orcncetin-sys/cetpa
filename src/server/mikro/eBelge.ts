@@ -39,6 +39,27 @@ export function eBelgeTutarAnahtari(anahtarlar: readonly string[]): string | nul
   return null;
 }
 
+/**
+ * Mikro liste çekiminin (GelenFaturalarV2 / EIrsaliyeListesiV2) ölçülen alan adları (13.12.2026). Sabit adlar küçük harfli
+ * tutulur; karşılaştırma ASCII alan adları içindir, bu yüzden iki tarafa da yerel ayarsız `toLowerCase()` uygulanır
+ * (`toLocaleLowerCase('tr-TR')` `'eFaturaID'`'yi `'efaturaıd'` yapıp eşleşmeyi bozardı).
+ */
+const BELGE_NO_ADLARI: readonly string[] = ['efaturaid', 'eirsaliyeid'];
+const DURUM_ACIKLAMA_ADLARI: readonly string[] = ['faturadurumaciklamasi', 'irsaliyedurumaciklamasi'];
+
+/** Tam adla (büyük / küçük harf önemsiz) ilk DOLU değeri verir; dolu yoksa null. Dolu: boş olmayan dizgi ya da sonlu sayı. */
+function tamAdDegeri(row: Record<string, unknown>, adlar: readonly string[]): string | null {
+  const anahtarlar = Object.keys(row);
+  for (const ad of adlar) {
+    const k = anahtarlar.find(x => x.toLowerCase() === ad);
+    if (k === undefined) continue;
+    const v = row[k];
+    if (typeof v === 'string' && v.trim() !== '') return v.trim();
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  }
+  return null;
+}
+
 export interface EBelgeSonucu { kayit: Record<string, unknown>; bilinmeyen: string[] }
 
 /** Tek satır → `eBelgeler` kaydı. `tutar` yalnız BİLİNİYORSA yazılır. */
@@ -50,19 +71,27 @@ export function eBelgeNormalize(row: Record<string, unknown>, tur: EBelgeTuru, y
   const bilinmeyen: string[] = [];
   const tutarK = eBelgeTutarAnahtari(Object.keys(row));
   const hamTutar = tutarK ? row[tutarK] : undefined;
+  // Ölçülen liste satırı: belge numarası tam adlardan geldi (K1). Bu liste tutar taşımaz (K4).
+  const tamBelgeNo = tamAdDegeri(row, BELGE_NO_ADLARI);
+  const olculenListe = tamBelgeNo !== null;
+  // Açıklama anahtarlarından biri satırda varsa desene düşülmez: durum açıklama ile kod arasında gidip gelmesin (K3).
+  const durumAciklamaVar = Object.keys(row).some(x => DURUM_ACIKLAMA_ADLARI.includes(x.toLowerCase()));
+  const durum = durumAciklamaVar
+    ? (tamAdDegeri(row, DURUM_ACIKLAMA_ADLARI) ?? 'Bekliyor')
+    : String(al(/durum|statu|status/i) ?? 'Bekliyor');
   const kayit: Record<string, unknown> = {
-    belgeNo:   String(al(/fatura_?no|belge_?no|gib_?no|evrak_?no|ettn/i) ?? ''),
+    belgeNo:   tamBelgeNo !== null ? tamBelgeNo : String(al(/fatura_?no|belge_?no|gib_?no|evrak_?no|ettn/i) ?? ''),
     uuid:      String(al(/uuid|ettn/i) ?? ''),
     alici:     String(al(/unvan|alici|gonderen|cari_?isim/i) ?? ''),
     vergiNo:   String(al(/vkn|tckn|vergi/i) ?? ''),
     ...(bilinenSayi(hamTutar) ? { tutar: Number(hamTutar) } : {}),
     belgeDate: String(al(/tarih|date/i) ?? '').slice(0, 10),
     tur, yon,
-    durum:     String(al(/durum|statu|status/i) ?? 'Bekliyor'),
+    durum,
     kaynak:    'mikro',
     raw:       row,
   };
-  if (!('tutar' in kayit)) bilinmeyen.push('tutar');
+  if (!('tutar' in kayit) && !(olculenListe && tutarK === null)) bilinmeyen.push('tutar');
   return { kayit, bilinmeyen };
 }
 

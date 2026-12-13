@@ -6,6 +6,7 @@ import {
   mikroHata,
   mikroKolonlar,
   mikroPost,
+  mikroSatirlar,
   mikroSql,
   listeZamanAsimiMs,
   mikroVergiOranlari,
@@ -1109,21 +1110,46 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
     // ZARF İÇİ denemeler (şartname «e-belge gece» EG13, 08.12.2026). A–F denemeleri parametreleri `Mikro` zarfının DIŞINDA gönderir;
     // API belgesinde ise zarfın İÇİNDEDİR. Dördü de aynı hatayı aldığı için «Mikro'nun kendi hatası» sanıldı: ölçüm kördü. G, çekme
     // ucunun ve gece adımının bugün gönderdiği biçimdir; A ile yan yana okununca kök neden canlıda tek istekle görülür.
-    // e-İrsaliye listesi canlıda HİÇ ölçülmedi (EG7): gece çekiminin eşleyicisi alan adlarını desenle arıyor; ham yanıt görülmeden
-    // doğrulanamaz. İki yön (EIrsaliyeTipi 0 = giden, 1 = gelen). Hepsi son 90 gün, Size 5.
+    // e-İrsaliye listesi: gelen yön 13.12.2026'da ölçüldü (alan adları gece çekiminin eşleyicisinde); giden yön ölçülmedi (o yönde
+    // veri yok). İki yön (EIrsaliyeTipi 0 = giden, 1 = gelen). Hepsi son 90 gün, Size 5.
     const doksanGunOnce = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
     const zarfIci: Array<{ ad: string; yontem: 'GelenFaturalarV2' | 'EIrsaliyeListesiV2'; p: Record<string, unknown> }> = [
       { ad: 'G_zarf_ici', yontem: 'GelenFaturalarV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, GIBFaturaNo: '', VKNo: '', Size: 5, Index: 0 } },
       { ad: 'I_eirsaliye_giden', yontem: 'EIrsaliyeListesiV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, Size: 5, Index: 0, EIrsaliyeTipi: 0 } },
       { ad: 'J_eirsaliye_gelen', yontem: 'EIrsaliyeListesiV2', p: { IlkTarih: doksanGunOnce, SonTarih: bugun, Size: 5, Index: 0, EIrsaliyeTipi: 1 } },
     ];
+    let gYaniti: { ok: boolean; data: unknown } | null = null;       // K7 sondası G'nin ham yanıtını okur
     for (const d of zarfIci) {
       try {
         const { ok, status, data } = await mikroPost(d.yontem, d.p, true);
         sonuc[d.ad] = { ok, status, hata: taniHatasi(ok, data), ham: data };
+        if (d.ad === 'G_zarf_ici') gYaniti = { ok, data };
       } catch (e) {
         sonuc[d.ad] = { hata: (e as Error).message };
       }
+    }
+    // Kimlik sondası (yalnız `?kimlik=1`): G'nin ilk satırındaki `guid` ve `zarfID`, durum sorgusunun tanıyıp tanımadığını ölçer
+    // (belge durumuna yan etkisi olmayan okuma; PDF yöntemleri çağrılmaz). Kimlik kırpılır, harf büyüklüğü ve tireler korunur:
+    // amaç Mikro'nun kendi döndürdüğü kimliği olduğu gibi sınamak.
+    if (req.query.kimlik === '1') {
+      const neden: string[] = [];
+      const ilk = gYaniti && taniHatasi(gYaniti.ok, gYaniti.data) === null ? mikroSatirlar(gYaniti.data)[0] : undefined;
+      if (!gYaniti || taniHatasi(gYaniti.ok, gYaniti.data) !== null) neden.push('G hatalı');
+      else if (!ilk || typeof ilk !== 'object' || Array.isArray(ilk)) neden.push('satır yok');
+      else {
+        for (const [alan, anahtar] of [['guid', 'K_durum_guid'], ['zarfID', 'K_durum_zarf']] as const) {
+          const ham = ilk[alan];
+          const kimlik = typeof ham === 'string' ? ham.trim() : '';
+          if (!ettnGecerli(kimlik)) { neden.push(`${alan} biçimsiz`); continue; }
+          try {
+            const o = durumDenemesiOzeti(0, await eBelgeDurumSorgulama({ EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: kimlik } }, { zamanAsimiMs: 15000 }));
+            sonuc[anahtar] = { httpOk: o.httpOk, httpDurum: o.httpDurum, isError: o.isError, hata: o.hata, dataAnahtarlari: o.dataAnahtarlari };
+          } catch (e) {
+            sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: e instanceof Error ? `${e.name}: ${e.message}` : String(e), dataAnahtarlari: [] };
+          }
+        }
+      }
+      if (!('K_durum_guid' in sonuc) && !('K_durum_zarf' in sonuc)) sonuc.K_durum_atlandi = neden;
     }
     res.json({ success: true, sonuc });
   });
