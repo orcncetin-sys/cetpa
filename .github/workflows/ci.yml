@@ -75,8 +75,86 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "${{ secrets.VDS_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
 
+      # Sunucu kodu kendisi çeker (deploy.ps1). Depo kimliksiz okunamıyorsa o çekim başarısız olur; bu adım commit'i işin
+      # kısa ömürlü belirteciyle önceden getirir. Yalnız başvuru güncellenir: çalışma kopyasına ve servise dokunmaz.
+      # Depo kimliksiz okunabiliyorken bu adımın hatası yayını durdurmaz (uyarı yazar; sunucunun kendi çekimi çalışır).
+      # Okunamıyorken hata yayını durdurur. Sonuç günlükte `ON-CEKIM ` ile başlayan satırlardan okunur.
+      - name: Kodu sunucuya getir (kimlikli ön çekim)
+        if: steps.check.outputs.enabled == 'true'
+        timeout-minutes: 5
+        env:
+          JETON: ${{ github.token }}
+          DEPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          SUNUCU: ${{ secrets.VDS_HOST }}
+          KULLANICI: ${{ secrets.VDS_USER }}
+        run: |
+          set -u
+          ACIK=hayir
+          if GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "https://github.com/${DEPO}.git" HEAD >/dev/null 2>&1; then ACIK=evet; fi
+          echo "ON-CEKIM ACIK=${ACIK}"
+          BASLIK=$(printf 'x-access-token:%s' "$JETON" | base64 | tr -d '\n')
+          echo "::add-mask::${BASLIK}"
+          BOZUK=$(printf 'x-access-token:gecersiz' | base64 | tr -d '\n')
+          BETIK=$(cat <<'PS'
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          $env:GIT_TERMINAL_PROMPT = '0'
+          $env:GCM_INTERACTIVE = 'never'
+          $env:GIT_ASKPASS = ''
+          $env:SSH_ASKPASS = ''
+          $dizin = 'C:\cetpa'
+          if (-not (Test-Path (Join-Path $dizin '.git'))) { Write-Host 'ON-CEKIM DEPO=yok'; exit 1 }
+          Set-Location $dizin
+          $adres = 'https://github.com/@@DEPO@@.git'
+          $anahtar = 'http.https://github.com/.extraheader=AUTHORIZATION: basic '
+          Write-Host ('ON-CEKIM GIT=' + (git --version))
+          if ('@@ACIK@@' -eq 'evet') {
+            git -c credential.helper= -c core.askPass= -c ($anahtar + '@@BOZUK@@') ls-remote --quiet $adres refs/heads/main
+            if ($LASTEXITCODE -eq 0) { Write-Host 'ON-CEKIM OLUMSUZ=gecti' } else { Write-Host 'ON-CEKIM OLUMSUZ=reddedildi' }
+          } else {
+            Write-Host 'ON-CEKIM OLUMSUZ=atlandi'
+          }
+          git -c credential.helper= -c core.askPass= -c ($anahtar + '@@BASLIK@@') fetch --quiet $adres '+refs/heads/main:refs/remotes/origin/main'
+          $cekim = $LASTEXITCODE
+          if ($cekim -ne 0) { Write-Host 'ON-CEKIM CEKIM=hata'; exit 1 }
+          Write-Host 'ON-CEKIM CEKIM=tamam'
+          Write-Host ('ON-CEKIM UC=' + (git rev-parse refs/remotes/origin/main))
+          git merge-base --is-ancestor '@@COMMIT@@' refs/remotes/origin/main
+          $ata = $LASTEXITCODE
+          if ($ata -ne 0) { Write-Host 'ON-CEKIM ATA=hayir'; exit 1 }
+          Write-Host 'ON-CEKIM ATA=evet'
+          $betik = Join-Path $dizin 'deploy\windows\deploy.ps1'
+          if (Select-String -Path $betik -Pattern 'GIT_TERMINAL_PROMPT' -SimpleMatch -Quiet -ErrorAction SilentlyContinue) {
+            Write-Host 'ON-CEKIM BETIK=yeni'
+          } else {
+            Write-Host 'ON-CEKIM BETIK=eski'
+            if ('@@ACIK@@' -ne 'evet') { exit 1 }
+          }
+          exit 0
+          PS
+          )
+          BETIK=${BETIK//@@DEPO@@/$DEPO}
+          BETIK=${BETIK//@@COMMIT@@/$COMMIT}
+          BETIK=${BETIK//@@ACIK@@/$ACIK}
+          BETIK=${BETIK//@@BOZUK@@/$BOZUK}
+          BETIK=${BETIK//@@BASLIK@@/$BASLIK}
+          KOD=$(printf '%s' "$BETIK" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
+          echo "::add-mask::${KOD}"
+          CIKIS=0
+          ssh -n -i ~/.ssh/deploy_key "${KULLANICI}@${SUNUCU}" "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${KOD}" || CIKIS=$?
+          if [ "$CIKIS" -eq 0 ]; then exit 0; fi
+          if [ "$ACIK" = evet ]; then
+            echo "::warning title=Kimlikli ön çekim::Ön çekim başarısız (çıkış ${CIKIS}); depo kimliksiz okunabildiği için yayın sürüyor."
+            exit 0
+          fi
+          echo "::error title=Kimlikli ön çekim::Ön çekim başarısız (çıkış ${CIKIS}); depo kimliksiz okunamıyor, yayın durduruldu."
+          exit 1
+
       - name: Deploy (SSH → PowerShell)
         if: steps.check.outputs.enabled == 'true'
+        # Askıda kalan tek koşu sırayı saatlerce tutmasın (eşzamanlılık grubu iptal etmez).
+        timeout-minutes: 30
         run: |
           ssh -i ~/.ssh/deploy_key "${{ secrets.VDS_USER }}@${{ secrets.VDS_HOST }}" \
             "powershell -ExecutionPolicy Bypass -File C:\\cetpa\\deploy\\windows\\deploy.ps1"
@@ -96,6 +174,7 @@ jobs:
   # public adresi bilerek yok (bkz. deploy/windows/setup-staging.ps1).
   #
   # ONKOSUL: sunucuda bir kez `setup-staging.ps1` calistirilmis olmali.
+  # NOT: depo kimliksiz okunamiyorsa bu is de `deploy` isindeki kimlikli on cekimi ister (henuz eklenmedi).
   # Calistirilmadiysa is temiz bir mesajla atlanir, CI'i kirmaz.
   deploy-staging:
     name: Deploy to STAGING
