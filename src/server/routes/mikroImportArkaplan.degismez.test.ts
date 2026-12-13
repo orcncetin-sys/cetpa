@@ -43,6 +43,8 @@ import { SRC_KOK as SRC, gorece, oku, kaynakDosyalari, kodSatirlari, mikroRotaDo
 
 const ROTA   = join(SRC, 'server', 'routes', 'mikroRoutes.ts');
 const SQL_IMPORT = join(SRC, 'server', 'routes', 'mikro', 'sqlImport.ts');
+const ICE_AKTARMA = join(SRC, 'server', 'routes', 'mikro', 'iceAktarma.ts');
+const PULL = join(SRC, 'server', 'routes', 'mikro', 'pull.ts');
 const HELPER = join(SRC, 'server', 'mikro', 'arkaPlanIsi.ts');
 const PANEL  = join(SRC, 'components', 'MikroSyncPanel.tsx');
 const KANCA  = join(SRC, 'hooks', 'useArkaPlanIsi.ts');
@@ -386,7 +388,7 @@ describe('§0b · izin listesi disiplini (liste boşken de kural yaşar)', () =>
 
 describe('bayatlama koruması: taranan dosyalar var ve yorumsuz DOLU', () => {
   // Eşik: > 100 dolu satır; yardımcı saf ve küçük → > 30 (degismez.md "bayatlama").
-  const ESIK: Array<[string, number]> = [[ROTA, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
+  const ESIK: Array<[string, number]> = [[ROTA, 100], [ICE_AKTARMA, 100], [PULL, 100], [HELPER, 30], [PANEL, 100], [KANCA, 100], [KART, 100], [EKSTRE, 100], [SERVIS, 100]];
   for (const [yol, esik] of ESIK) {
     it(`${gorece(yol)} · dolu satır > ${esik}`, () => {
       expect(existsSync(yol), gorece(yol)).toBe(true);
@@ -608,7 +610,24 @@ describe('§6 · DEĞİŞMEZ: `yaziciyiIstegeBagla(` mikroRoutes.ts TAM 6 (senkr
     // yazmaya devam ederken bakım scripti "yazıcı yok" görürdü. 5 senkron uç Faz 4 listesi + 2026-10-02 `import/gib-durum`
     // (senkron, 90 sn bütçeli; mikroFaturalar + orders'a yazar → bakım scripti bitmesini beklemeli).
     // YY-2.3 A2: küme genelinde sayılır (bugün 6'sı da giriş noktasında; taşınırsa toplam yine 6 olmalı).
+    // YY-2.3 A3: dağılım eski → yeni: giriş noktası 6 → 2 (`import/gib-durum`, `import/faturadan-siparis`), `mikro/iceAktarma.ts` 2
+    // (`cari/listesi`, `import/faturalar`), `mikro/pull.ts` 2 (`pull/bakiye`, `pull/cari-adres`); toplam 6 aynı.
     expect(bul(mikroRotaDosyalari(), DESEN.yaziciBagla).map(b => b.site)).toHaveLength(6);
+    expect(say(ROTA, DESEN.yaziciBagla)).toBe(2);
+    expect(say(ICE_AKTARMA, DESEN.yaziciBagla)).toBe(2);
+    expect(say(PULL, DESEN.yaziciBagla)).toBe(2);
+    // Arka plana alınan üç uç artık `mikro/iceAktarma.ts`'te: kayıt satırından sonraki uç kaydına kadar olan gövdede kayıt YOK
+    // (önceden bu uçlar giriş noktasındaydı ve küme sayımı tek başına yetiyordu; şimdi gövde dosyasında ayrıca sınanır).
+    const metin = kodSatirlari(ICE_AKTARMA).map(x => x.kod).join('\n');
+    for (const uc of ['/api/mikro/import/stok', '/api/mikro/import/cari', '/api/mikro/import/stok-miktar']) {
+      const bas = metin.indexOf(`app.post('${uc}',`);
+      expect(bas, `${uc} iceAktarma.ts'te kayıtlı`).toBeGreaterThan(-1);
+      const son = metin.indexOf('\n  app.post(', bas + 1);
+      const govde = metin.slice(bas, son === -1 ? undefined : son);
+      expect(govde.length, `${uc} gövdesi boş değil`).toBeGreaterThan(200);
+      expect(govde, uc).not.toMatch(DESEN.yaziciBagla);
+      expect(govde, uc).toMatch(DESEN.isaretHelper);
+    }
   });
 
   it('yardımcı `yaziciyiIstegeBagla` çağırmaz; `yaziciSil(` (veya `yaziciOlarakCalistir(`) ≥ 1', () => {
@@ -624,18 +643,24 @@ describe('§6 · DEĞİŞMEZ: `yaziciyiIstegeBagla(` mikroRoutes.ts TAM 6 (senkr
 describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN bağlı', () => {
   const rota = yorumsuz(ROTA, oku(ROTA));
 
-  it("mikroRoutes.ts: `arkaPlanIsiBaslat` '../mikro/arkaPlanIsi.js'ten adlı import + ≥ 4 çağrı (stok, cari, stok-miktar, fabrika)", () => {
+  it("`arkaPlanIsiBaslat` '../mikro/arkaPlanIsi.js'ten adlı import + ≥ 4 çağrı (stok, cari, stok-miktar, fabrika); gece çağrısı giriş noktasında", () => {
     expect(adliImportVar(rota, 'arkaPlanIsiBaslat', '../mikro/arkaPlanIsi.js')).toBe(true);
-    // Küme toplamı ≥ 4 (bugün 5: giriş noktasında 4, `mikro/sqlImport.ts` fabrika kapanışında 1).
+    // Küme toplamı ≥ 4 (bugün 5: giriş noktasında 1 gece çağrısı, `mikro/iceAktarma.ts`'te 3 uç, `mikro/sqlImport.ts` fabrika kapanışında 1).
     expect(mikroRotaDosyalari().reduce((t, y) => t + say(y, DESEN.isaretHelper), 0)).toBeGreaterThanOrEqual(4);
-    // Fabrika kapanışı taşındı: o dosyada adlı import + en az bir çağrı (taşınan çağrı sessizce düşmesin).
+    // Taşınan çağrılar kendi dosyalarında adlı importla (taşınan çağrı sessizce düşmesin): üç uç iceAktarma.ts'te, fabrika sqlImport.ts'te.
+    expect(adliImportVar(yorumsuz(ICE_AKTARMA, oku(ICE_AKTARMA)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
+    expect(say(ICE_AKTARMA, DESEN.isaretHelper)).toBeGreaterThanOrEqual(3);
+    expect(say(ROTA, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
     expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
     expect(say(SQL_IMPORT, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
   });
 
-  it("mikroRoutes.ts: `mikroIsAdi` '../../lib/mikroIsAdi.js'ten adlı import + ≥ 4 çağrı; ikinci ad listesi YOK", () => {
-    expect(adliImportVar(rota, 'mikroIsAdi', '../../lib/mikroIsAdi.js')).toBe(true);
-    // Küme toplamı ≥ 4 (bugün 4: giriş noktasında 3 + `mikro/sqlImport.ts` fabrika kapanışında 1); fabrika çağrısı o dosyada adlı importla.
+  it("`mikroIsAdi` '../../lib/mikroIsAdi.js'ten adlı import + ≥ 4 çağrı; ikinci ad listesi YOK", () => {
+    // YY-2.3 A3: üç uç adı (stok, cari, stok-miktar) `mikro/iceAktarma.ts`'te; giriş noktasında çağrı KALMADI (eski: 3 → 0).
+    expect(say(ROTA, /\bmikroIsAdi\(/)).toBe(0);
+    expect(adliImportVar(yorumsuz(ICE_AKTARMA, oku(ICE_AKTARMA)), 'mikroIsAdi', '../../../lib/mikroIsAdi.js')).toBe(true);
+    expect(say(ICE_AKTARMA, /\bmikroIsAdi\(/)).toBeGreaterThanOrEqual(3);
+    // Küme toplamı ≥ 4 (bugün 4: `mikro/iceAktarma.ts`'te 3 + `mikro/sqlImport.ts` fabrika kapanışında 1); fabrika çağrısı o dosyada adlı importla.
     expect(mikroRotaDosyalari().reduce((t, y) => t + say(y, /\bmikroIsAdi\(/), 0)).toBeGreaterThanOrEqual(4);
     expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'mikroIsAdi', '../../../lib/mikroIsAdi.js')).toBe(true);
     expect(say(SQL_IMPORT, /\bmikroIsAdi\(/)).toBeGreaterThanOrEqual(1);

@@ -463,12 +463,16 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     // ve `express.Router` yasağı aşağıda küme genelinde sürer).
     const IZINLI_APP_SATIRLARI = [
       'export function mikroRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function iceAktarmaRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function okumaRoutes(app: Express, C: MikroRouteCtx): void {',
+      'export function pullRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {',
       'export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>): void {',
       'okumaRoutes(app, C);',
       'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);',
       'taniRoutes(app, C, ortak);',
+      'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
+      'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
     ];
     const appGecen = kod.filter(s => /\bapp\b/.test(s.kod));
     const kayitDisi = appGecen.filter(s => !KAYIT.test(s.kod));
@@ -476,13 +480,18 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     expect(appGecen).toHaveLength(K().length + IZINLI_APP_SATIRLARI.length);
     // İmzalar yalnız kendi dosyasında, devretme çağrıları yalnız giriş noktasında.
     const dosyaSatirlari = (ad: string) => kayitDisi.filter(s => s.dosya === ad).map(s => s.kod);
+    const IMZA = (ad: string): string => IZINLI_APP_SATIRLARI.find(k => k.startsWith(`export function ${ad}(`)) ?? '(imza listede yok)';
     expect(dosyaSatirlari('src/server/routes/mikroRoutes.ts')).toEqual([
       IZINLI_APP_SATIRLARI[0], 'okumaRoutes(app, C);',
+      'const { stokMiktarV17Var, stokMiktarIsi } = iceAktarmaRoutes(app, C, ortak);',
       'const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImportRoutes(app, C, ortak);', 'taniRoutes(app, C, ortak);',
+      'const { bakiyeCekCalistir } = pullRoutes(app, C, ortak);',
     ]);
-    expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IZINLI_APP_SATIRLARI[1]]);
-    expect(dosyaSatirlari('src/server/routes/mikro/sqlImport.ts')).toEqual([IZINLI_APP_SATIRLARI[2]]);
-    expect(dosyaSatirlari('src/server/routes/mikro/tani.ts')).toEqual([IZINLI_APP_SATIRLARI[3]]);
+    expect(dosyaSatirlari('src/server/routes/mikro/iceAktarma.ts')).toEqual([IMZA('iceAktarmaRoutes')]);
+    expect(dosyaSatirlari('src/server/routes/mikro/okuma.ts')).toEqual([IMZA('okumaRoutes')]);
+    expect(dosyaSatirlari('src/server/routes/mikro/pull.ts')).toEqual([IMZA('pullRoutes')]);
+    expect(dosyaSatirlari('src/server/routes/mikro/sqlImport.ts')).toEqual([IMZA('sqlImportRoutes')]);
+    expect(dosyaSatirlari('src/server/routes/mikro/tani.ts')).toEqual([IMZA('taniRoutes')]);
     expect(dosyaSatirlari('src/server/routes/mikro/ortak.ts')).toEqual([]);
     expect(dosyaSatirlari('src/server/routes/mikro/turler.ts')).toEqual([]);
     // İki fabrika kayıt satırı (`app.post(opts.route, …`) artık yalnız `sqlImport.ts`'te; toplam 52 aynı.
