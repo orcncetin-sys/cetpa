@@ -80,12 +80,14 @@ const say = (yol: string, desen: RegExp) => kodSatirlari(yol).filter(x => desen.
 // sessiz kör bölgeye çevirir.
 
 const DESEN = {
-  sqlCagri:        /\bawait\s+mikroSqlImportCalistir\(/,
+  sqlCagri:        /\bawait\s+mikroSqlImportCalistir\s*\(/,
   // HER geçiş (await'li/await'siz) ve tanım satırı — §1b ateşle-unut sayımı ikisinin farkından çıkar.
-  sqlAd:           /\bmikroSqlImportCalistir\(/,
-  sqlTanim:        /\bfunction\s+mikroSqlImportCalistir\(/,
+  sqlAd:           /\bmikroSqlImportCalistir\s*\(/,
+  sqlTanim:        /\bfunction\s+mikroSqlImportCalistir\s*\(/,
+  // Adın HER geçişi (parantezli ya da değil): çağrı sayımı ad geçişiyle de sınanır — tanım, dönüş nesnesi, yapı bozumu, takma ad, değer olarak geçirme.
+  sqlAdGecisi:     /\bmikroSqlImportCalistir\b/,
   isaretCron:      /\bfor\s*\(\s*const\s+\w+\s+of\s+SQL_IMPORT_TANIMLARI\s*\)/,
-  isaretHelper:    /\barkaPlanIsiBaslat\(/,
+  isaretHelper:    /\barkaPlanIsiBaslat\s*\(/,
   isaretRota:      /\bapp\.(?:post|get|put|patch|delete)\(/,
   // Satır BAŞI: `C.setAiHealthProbe(async () => {` (aiRoutes) ve `vi.fn(async () => {})` yakalanmaz.
   iife:            /^\s*(?:void\s+)?\(\s*async\s*(?:\(\s*\)\s*=>|function\b)/,
@@ -184,6 +186,13 @@ function sqlCagriGecisleri(satirlar: string[]): SqlGecis[] {
     return cagri > 0 ? [{ satir: i + 1, cagri, awaitsiz: cagri - adet(kod, DESEN.sqlCagri) }] : [];
   });
 }
+
+/**
+ * §1c: `mikroSqlImportCalistir` adının HER geçişi (süzülmüş kod satırlarında): tanım, dönüş nesnesi, yapı bozumu, çağrı,
+ * takma ad, değere atama, değer olarak geçirme. Yorum süzgeçten düşer; dize ve şablon içindeki geçiş SAYILIR (süzgeç yalnız
+ * yorumu atar), yani adı bir dizeye yazmak da toplamı değiştirir.
+ */
+const adGecisSayisi = (satirlar: string[]): number => satirlar.reduce((t, kod) => t + adet(kod, DESEN.sqlAdGecisi), 0);
 
 const kacis = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 /** Adlı import KOD satırı (tek/çok satırlı): `import { …ad… } from '<yol>'`. Yorumda geçmesi yetmez
@@ -316,6 +325,30 @@ describe('§0 · tarayıcı kendini sınar (mutasyon-ayırt-edici fikstürler)',
     expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', '  const p = mikroSqlImportCalistir(a); await mikroSqlImportCalistir(b);')))
       .toEqual([{ satir: 1, cagri: 2, awaitsiz: 1 }]);
     expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', '  // mikroSqlImportCalistir(opts).catch(() => {});'))).toEqual([]);
+  });
+
+  it('çağrı sayımı ad geçişiyle de sınanır: ad ile parantez arasındaki ara karakter çağrıyı değiştirmez; takma ad ve değer olarak geçirme ad geçişi sayılır', () => {
+    // Ad ile parantez arasında ara karakter olsa da üç desen aynı çağrıyı sayar.
+    expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', '  await   mikroSqlImportCalistir (opts);'))).toEqual([{ satir: 1, cagri: 1, awaitsiz: 0 }]);
+    expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', '  void mikroSqlImportCalistir (opts);'))).toEqual([{ satir: 1, cagri: 1, awaitsiz: 1 }]);
+    expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', '  async function mikroSqlImportCalistir (opts: SqlImportOpts) {'))).toEqual([]);
+    expect(sqlImportCagrilari(yorumsuzParca('fikstur.ts', ['app.post(x, async (req,res) => {', '  const s = await   mikroSqlImportCalistir (a);'].join('\n'))))
+      .toEqual([{ satir: 2, isaret: 'app.route', izinli: false }]);
+    expect(sqlImportCagrilari(yorumsuzParca('fikstur.ts', ['for (const opts of SQL_IMPORT_TANIMLARI) {', '  const r = await mikroSqlImportCalistir (opts);'].join('\n'))))
+      .toEqual([{ satir: 2, isaret: 'cron', izinli: true }]);
+    // Ad geçişi: parantezli ya da parantezsiz her kod geçişi bir sayılır; yorum sayılmaz; dize içi sayılır; uzun ad başka addır.
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  async function mikroSqlImportCalistir('))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  return { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI };'))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  const { mikroSqlImportCalistir, SQL_IMPORT_TANIMLARI } = sqlImport;'))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  const r = await mikroSqlImportCalistir(opts);'))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  const kisa = mikroSqlImportCalistir;'))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  void [mikroSqlImportCalistir];'))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', ['  await mikroSqlImportCalistir', '    (opts);'].join('\n')))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', "  const ad = 'mikroSqlImportCalistir';"))).toBe(1);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  // mikroSqlImportCalistir(opts);'))).toBe(0);
+    expect(adGecisSayisi(yorumsuzParca('fikstur.ts', '  const r = await mikroSqlImportCalistirX(opts);'))).toBe(0);
+    // Ad ile parantez ayrı satıra bölünürse satır tabanlı çağrı desenleri görmez (çağrı sayısı düşer), ad geçişi yine 1 sayılır.
+    expect(sqlCagriGecisleri(yorumsuzParca('fikstur.ts', ['  await mikroSqlImportCalistir', '    (opts);'].join('\n')))).toEqual([]);
   });
 
   it('yorum süzgeci (`degismezTarayici.yorumsuzParca` — fikstür girişi): satır başı/sonu/blok/JSX sayılmaz; blok sonrası satır kaymaz; URL `//` yutmaz', () => {
@@ -522,6 +555,19 @@ describe('§1 · DEĞİŞMEZ: `await mikroSqlImportCalistir(` yalnız cron döng
   it('tanım hariç çağrı TAM 3 (hakem 3; ölçüm 2026-09-25: fabrika kapanışı + 2 cron) — ek çağrı ya da ikinci yol sayıyı değiştirir', () => {
     expect(gecisler.reduce((toplam, g) => toplam + g.cagri, 0)).toBe(3);
   });
+
+  it('çağrı sayımı ad geçişiyle de sınanır: adın her kod geçişi TAM 6 (gece.ts 3 + sqlImport.ts 3) — takma ad, değere atama, değer olarak geçirme toplamı değiştirir', () => {
+    // Ölçüm 13.12.2026, yorumsuz kod satırları, `mikroRotaDosyalari()` kümesi. `mikro/gece.ts` 3: yapı bozumu (`const { mikroSqlImportCalistir, … } = sqlImport;`)
+    // + 2 cron çağrısı (gece + aylık tam). `mikro/sqlImport.ts` 3: tanım (`async function mikroSqlImportCalistir(`) + fabrika kapanışı çağrısı
+    // + dönüş nesnesi (`return { mikroSqlImportCalistir, … };`). Giriş noktasında (`mikroRoutes.ts`) geçiş yok. Parantezli çağrı sayımı (yukarıda 3) bu
+    // sayıyı tamamlar: ad geçişi − tanım − çağrı = 2 (dönüş nesnesi + yapı bozumu).
+    const dagilim = kume.map(k => ({ dosya: k.dosya, n: adGecisSayisi(k.satirlar.map(x => x.kod)) })).filter(x => x.n > 0);
+    expect(dagilim.map(x => `${x.dosya} ${x.n}`)).toEqual([
+      'src/server/routes/mikro/gece.ts 3',
+      'src/server/routes/mikro/sqlImport.ts 3',
+    ]);
+    expect(dagilim.reduce((t, x) => t + x.n, 0)).toBe(6);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -666,6 +712,10 @@ describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN ba�
     expect(adliImportVar(yorumsuz(GECE, oku(GECE)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
     expect(say(GECE, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
     expect(say(ROTA, DESEN.isaretHelper)).toBe(0);
+    // Çağrı sayımı ad geçişiyle de sınanır: giriş noktasında adın TEK geçişi var, o da içe aktarma satırı (takma ad / değere atama sayıyı değiştirir).
+    expect(say(ROTA, /\barkaPlanIsiBaslat\b/)).toBe(1);
+    // İçe aktarmada yeniden adlandırma ad geçişini 1 bırakır; ayrı sayılır.
+    expect(say(ROTA, /\barkaPlanIsiBaslat\s+as\b/)).toBe(0);
     expect(adliImportVar(yorumsuz(SQL_IMPORT, oku(SQL_IMPORT)), 'arkaPlanIsiBaslat', '../../mikro/arkaPlanIsi.js')).toBe(true);
     expect(say(SQL_IMPORT, DESEN.isaretHelper)).toBeGreaterThanOrEqual(1);
   });

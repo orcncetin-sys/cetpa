@@ -231,15 +231,25 @@ describe('ÇİT — panel ucu ve gece işi AYNI ortak işlevi çağırır; kopya
   it('`faturadanSiparisCalistir`: TEK tanım, TAM İKİ çağrı (uç + gece)', () => {
     // Küme genelinde TEK tanım ve TAM İKİ çağrı; dağılım: tanım + uç çağrısı `ebelge.ts`, gece çağrısı `gece.ts`. Yapı bozumu
     // satırı (giriş noktası) ve dönüş nesnesi satırı (`ebelge.ts`) çağrı parantezi taşımaz, sayılmaz.
-    expect(dosyaOnek(kumeSatirNo(/async function faturadanSiparisCalistir\(/))).toEqual(['ebelge']);
-    const cagrilar = dosyaOnek(kumeSatirNo(/(?<!function )\bfaturadanSiparisCalistir\(/));
+    expect(dosyaOnek(kumeSatirNo(/async function faturadanSiparisCalistir\s*\(/))).toEqual(['ebelge']);
+    const cagrilar = dosyaOnek(kumeSatirNo(/(?<!function )\bfaturadanSiparisCalistir\s*\(/));
     expect(cagrilar).toHaveLength(2);
     expect([...cagrilar].sort()).toEqual(['ebelge', 'gece']);
   });
 
+  it('çağrı sayımı ad geçişiyle de sınanır: `faturadanSiparisCalistir` adı küme genelinde TAM 5 kod geçişi', () => {
+    // Ölçüm 13.12.2026 (yorumsuz kod satırları): `ebelge.ts` 3 = tanım + uç çağrısı + dönüş nesnesi; `gece.ts` 2 = yapı bozumu + gece çağrısı.
+    // Takma ad, değere atama ya da değer olarak geçirme bu sayıyı değiştirir.
+    const adGecisleri = mikroRotaDosyalari()
+      .map(y => ({ y, n: kodSatirlari(y).reduce((t, x) => t + [...x.kod.matchAll(/\bfaturadanSiparisCalistir\b/g)].length, 0) }))
+      .filter(x => x.n > 0)
+      .map(x => `${x.y === EBELGE ? 'ebelge' : x.y === GECE ? 'gece' : x.y} ${x.n}`);
+    expect(adGecisleri).toEqual(['ebelge 3', 'gece 2']);
+  });
+
   it('uç gövdesi ortak işlevi çağırır; türetme gövdesi (`faturadanSiparis(x, k.kalemler`) dosyada TEK', () => {
     const uc = ebelgeKod.slice(ebelgeKod.indexOf("app.post('/api/mikro/import/faturadan-siparis'"));
-    expect(uc.slice(0, uc.indexOf('\n  });')).match(/faturadanSiparisCalistir\(cid, /g)).toHaveLength(1);
+    expect(uc.slice(0, uc.indexOf('\n  });')).match(/faturadanSiparisCalistir\s*\(cid, /g)).toHaveLength(1);
     // Türetme gövdesi küme genelinde TEK (kopya başka dosyada da olamaz) ve `ebelge.ts`'te.
     expect(dosyaOnek(kumeSatirNo(/\bfaturadanSiparis\(x, k\.kalemler/))).toEqual(['ebelge']);
   });
