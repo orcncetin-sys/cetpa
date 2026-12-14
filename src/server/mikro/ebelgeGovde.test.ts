@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   GOVDE_ESIGI, govdeAdayi, ebelgeGovdesi, enUzunDizgiUzunlugu, yanitSekli, maskele, kisaMetinler,
-  govdeYokIletisi, sondaOzeti, kimlikBicimi, yasGun,
+  govdeYokIletisi, sondaOzeti, kimlikBicimi, yasGun, kesimTarihi, icerikSinifi,
 } from './ebelgeGovde';
 
 const PDF = (n: number) => 'JVBERi0' + 'A'.repeat(n);
@@ -302,14 +302,14 @@ describe('govdeYokIletisi — tam metin', () => {
 
 describe('sondaOzeti', () => {
   const ok = (data: unknown) => ({ ok: true, status: 200, data });
-  const alanlar = ['httpOk', 'httpDurum', 'isError', 'hata', 'sekil', 'govdeVar', 'enUzunDizgi', 'icerikGibi', 'metinler'];
+  const alanlar = ['httpOk', 'httpDurum', 'isError', 'hata', 'sekil', 'govdeVar', 'enUzunDizgi', 'icerikGibi', 'metinler', 'icerikSinifi'];
 
   it('PDF gövdeli yanıt: metinler boş', () => {
     const o = sondaOzeti('pdf', ok({ result: [{ IsError: false, Data: PDF(600) }] }));
     expect(Object.keys(o)).toEqual(alanlar);
     expect(o).toEqual({
       httpOk: true, httpDurum: 200, isError: false, hata: null, sekil: 'nesne{IsError: mantıksal, Data: dizgi(607)}',
-      govdeVar: true, enUzunDizgi: 607, icerikGibi: true, metinler: [],
+      govdeVar: true, enUzunDizgi: 607, icerikGibi: true, metinler: [], icerikSinifi: 'pdf-base64',
     });
   });
   it('iç içe gövde', () => {
@@ -324,7 +324,7 @@ describe('sondaOzeti', () => {
     const o = sondaOzeti('pdf', ok({ result: [{ IsError: false, Data: {} }] }));
     expect(o).toEqual({
       httpOk: true, httpDurum: 200, isError: false, hata: null, sekil: 'nesne{IsError: mantıksal, Data: nesne{}}',
-      govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [],
+      govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [], icerikSinifi: null,
     });
   });
   it('Data alanı hiç yok', () => {
@@ -406,6 +406,99 @@ describe('sondaOzeti', () => {
   it('metinler en çok 3', () => {
     const o = sondaOzeti('pdf', ok({ result: [{ IsError: false, Data: { a: '1a', b: '2b', c: '3c', d: '4d' } }] }));
     expect(o.metinler).toEqual(['1a', '2b', '3c']);
+  });
+  it('icerikSinifi: PDF gövdeli → pdf-base64; gövdesiz → null; ileti dizgisi → bilinmiyor', () => {
+    expect(sondaOzeti('pdf', ok({ result: [{ IsError: false, Data: PDF(600) }] })).icerikSinifi).toBe('pdf-base64');
+    expect(sondaOzeti('pdf', ok({ result: [{ IsError: false }] })).icerikSinifi).toBeNull();
+    expect(sondaOzeti('pdf', ok({ result: [] })).icerikSinifi).toBeNull();
+    const o = sondaOzeti('pdf', ok({ result: [{ IsError: true, Data: 'Belge Bulunamadı!' }] }));
+    expect(o.icerikSinifi).toBe('bilinmiyor');
+    expect(o.govdeVar).toBe(false);
+  });
+  it('icerikSinifi: eşiksiz girdi — kısa gövde de sınıflanır, XML türü', () => {
+    expect(sondaOzeti('pdf', ok({ result: [{ IsError: false, Data: PDF(50) }] })).icerikSinifi).toBe('pdf-base64');
+    expect(sondaOzeti('xml', ok({ result: [{ IsError: false, Data: '<?xml version="1.0"?>' }] })).icerikSinifi).toBe('xml-duz');
+  });
+});
+
+describe('kesimTarihi', () => {
+  it('örnekler', () => {
+    expect(kesimTarihi('2026-12-14', 1)).toBe('20261213');
+    expect(kesimTarihi('2026-03-01', 1)).toBe('20260228');
+    expect(kesimTarihi('2027-01-01', 1)).toBe('20261231');
+    expect(kesimTarihi('2028-03-01', 1)).toBe('20280229');
+  });
+  it('gün 0 bugünün kendisi', () => {
+    expect(kesimTarihi('2026-12-14', 0)).toBe('20261214');
+  });
+  it('geçersiz bugün ya da gün → null', () => {
+    expect(kesimTarihi('2026-02-30', 1)).toBeNull();
+    expect(kesimTarihi('2026-12-14x', 1)).toBeNull();
+    expect(kesimTarihi('bozuk', 1)).toBeNull();
+    expect(kesimTarihi('2026-13-01', 1)).toBeNull();
+    expect(kesimTarihi('2026-12-14', 1.5)).toBeNull();
+    expect(kesimTarihi('2026-12-14', -1)).toBeNull();
+    expect(kesimTarihi('2026-12-14', Number.NaN)).toBeNull();
+  });
+});
+
+describe('icerikSinifi', () => {
+  const SINIFLAR = [
+    'html-duz', 'xml-duz', 'pdf-duz', 'data-uri', 'utf16-base64', 'pdf-base64', 'html-base64',
+    'xml-base64-bom', 'xml-base64', 'zip-base64', 'gzip-base64', 'base64-baska', 'bilinmiyor',
+  ];
+  /** Bayt dizisinden base64 (küresel `btoa`); sonuna dolgu baytı eklenir ki ilk 16 karakter dolsun. */
+  const b64 = (bayt: number[], dolgu = 16) => btoa(String.fromCharCode(...bayt, ...new Array(dolgu).fill(0x41)));
+  const kodla = (metin: string) => Array.from(metin).map((c) => c.charCodeAt(0));
+
+  it('düz ön ekler', () => {
+    expect(icerikSinifi('<html><body>x</body></html>')).toBe('html-duz');
+    expect(icerikSinifi('<!DOCTYPE HTML>')).toBe('html-duz');
+    expect(icerikSinifi('<?xml version="1.0"?><a/>')).toBe('xml-duz');
+    expect(icerikSinifi('<Invoice/>')).toBe('xml-duz');
+    expect(icerikSinifi('%PDF-1.4')).toBe('pdf-duz');
+    expect(icerikSinifi('data:application/pdf;base64,AAAA')).toBe('data-uri');
+  });
+  it('baştaki boşluk kırpılır', () => {
+    expect(icerikSinifi('  \n <?xml version="1.0"?>')).toBe('xml-duz');
+    expect(icerikSinifi('\t%PDF-1.7')).toBe('pdf-duz');
+  });
+  it('base64 görünümü', () => {
+    expect(icerikSinifi(b64(kodla('<!DOCTYPE html>')))).toBe('html-base64');
+    expect(icerikSinifi(b64(kodla('<html lang')))).toBe('html-base64');
+    expect(icerikSinifi(b64(kodla('<?xml version')))).toBe('xml-base64');
+    expect(icerikSinifi(b64([0xEF, 0xBB, 0xBF, ...kodla('<?xml version')]))).toBe('xml-base64-bom');
+    expect(icerikSinifi(b64([0x0D, 0x0A, ...kodla('<?xml version')]))).toBe('xml-base64');
+    expect(icerikSinifi(b64([0x20, 0x09, ...kodla('<?xml version')]))).toBe('xml-base64');
+    expect(icerikSinifi(b64([0x3C, 0x00, 0x3F, 0x00, 0x78, 0x00]))).toBe('utf16-base64');
+    expect(icerikSinifi(b64([0xFF, 0xFE, 0x3C, 0x00, 0x3F, 0x00]))).toBe('utf16-base64');
+    expect(icerikSinifi(b64([0xFE, 0xFF, 0x00, 0x3C, 0x00, 0x3F]))).toBe('utf16-base64');
+    expect(icerikSinifi(b64([0x00, 0x3C, 0x00, 0x3F, 0x00, 0x78]))).toBe('base64-baska');
+    expect(icerikSinifi(b64([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00]))).toBe('zip-base64');
+    expect(icerikSinifi(b64([0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00]))).toBe('gzip-base64');
+    expect(icerikSinifi(b64(kodla('%PDF-1.4\n')))).toBe('pdf-base64');
+  });
+  it('bilinmiyor: kısa, URL-güvenli alfabe, boşluklu metin', () => {
+    expect(icerikSinifi('')).toBe('bilinmiyor');
+    expect(icerikSinifi('Belge Bulunamadı!')).toBe('bilinmiyor');
+    expect(icerikSinifi('JVBERi0xLjQ')).toBe('bilinmiyor');
+    expect(icerikSinifi('JVBERi0xLjQ-_JVBERi0xLjQ')).toBe('bilinmiyor');
+    expect(icerikSinifi('Fatura GİB e gönderilmemiş!')).toBe('bilinmiyor');
+  });
+  it('base64-baska: boşluksuz düz sözcük ve tiresiz onaltılık kimlik', () => {
+    expect(icerikSinifi('Gonderilmemisfatura')).toBe('base64-baska');
+    expect(icerikSinifi('3F2504E04F8911D39A0C0305E82C3301')).toBe('base64-baska');
+  });
+  it('çıktı hep sabit sınıf adı; girdiden parça taşımaz', () => {
+    const girdiler = [
+      '<html>GIZLIPARCA', '<?xml GIZLIPARCA', '%PDF-GIZLIPARCA', 'data:GIZLIPARCA', 'GIZLIPARCA kisa metin',
+      b64(kodla('<?xml GIZLIPARCA')), b64(kodla('%PDF-GIZLIPARCA')), 'GIZLIPARCAGIZLIPARCA', '',
+    ];
+    for (const g of girdiler) {
+      const c = icerikSinifi(g);
+      expect(SINIFLAR).toContain(c);
+      expect(c).not.toContain('GIZLI');
+    }
   });
 });
 

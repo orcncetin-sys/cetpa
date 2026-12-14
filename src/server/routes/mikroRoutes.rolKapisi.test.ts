@@ -1243,7 +1243,7 @@ describe('davranış — gerçek express + üretim zinciri (Mikro\'ya hiç gidil
       { uuid: KIMLIK }, { faturaGuid: KIMLIK }, { uuid: KIMLIK, faturaGuid: KIMLIK },
       // Yön BEYANI: «giden belge Satış'a açık» dalı YAZILMADI — beyan Satış'ı (ya da kimseyi) geçirmez.
       { uuid: KIMLIK, yon: 'giden' }, { faturaGuid: KIMLIK, yon: 'giden' }, { uuid: KIMLIK, yon: 'gelen', tur: 'e-fatura' }, { uuid: KIMLIK, yon: 'giden', tur: 'e-arsiv' },
-      // Mikro'nun döndürdüğü süslü parantezli biçim (38 karakter): kapı aynı; işleyici bugün 400 verir (düzeltme ayrı iş).
+      // Mikro'nun döndürdüğü süslü parantezli biçim (38 karakter): kapı aynı; işleyici soyup kabul eder (ebelge-pdf-2, F1).
       { uuid: `{${KIMLIK}}` }, { faturaGuid: `{${KIMLIK}}`, yon: 'giden' },
     ];
     const beklenen = Object.fromEntries(Object.keys(KIMLIKLER).map(k => [k, ['Admin', 'Manager', 'Accounting', 'super-rolsuz'].includes(k) ? 200 : 403]));
@@ -1315,7 +1315,7 @@ describe('davranış — gerçek express + üretim zinciri (Mikro\'ya hiç gidil
   });
 });
 
-describe('ebelge/pdf + ebelge/xml işleyicisi — kimlik biçimi (karar turu işleyiciye DOKUNMADI; süslü parantez düzeltmesi ayrı iş)', () => {
+describe('ebelge/pdf + ebelge/xml işleyicisi — kimlik biçimi (süslü parantez soyulur; Mikro\'ya parantezsiz gider)', () => {
   const KIMLIK = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
   it('36 karakterlik kimlik Mikro\'ya iletilir: PDF\'te `uuid` → GelenFaturaPdfV2, yalnız `faturaGuid` → FaturaPdfV2; XML\'de yön beyanı `EFaturaTipi` olur', async () => {
@@ -1332,13 +1332,50 @@ describe('ebelge/pdf + ebelge/xml işleyicisi — kimlik biçimi (karar turu iş
     expect(mikroPost).toHaveBeenCalledTimes(4);
   });
 
-  it('süslü parantezli (38 karakter) ya da eksik kimlik 400 döner ve Mikro\'ya GİDİLMEZ', async () => {
+  // Fikstür kimliği BÜYÜK harfli (uydurma): küçük harfe çeviren bir soyucu yakalansın.
+  const BUYUK = 'A1B2C3D4-E5F6-4789-8ABC-DEF012345678';
+
+  it('süslü parantezli `uuid` / `faturaGuid` kabul edilir; Mikro\'ya PARANTEZSİZ ve harf büyüklüğü korunarak gider (PDF + XML)', async () => {
     const duz = duzenekKur();
     vi.mocked(mikroPost).mockClear();
-    for (const govde of [{ uuid: `{${KIMLIK}}` }, { faturaGuid: `{${KIMLIK}}` }, { uuid: 'kisa' }, {}]) {
+    expect((await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: `{${BUYUK}}` })).kod).not.toBe(400);
+    expect(mikroPost).toHaveBeenLastCalledWith('GelenFaturaPdfV2', { UUID: BUYUK }, true);
+    expect((await duz.cagir('POST', `${P}/ebelge/pdf`, { faturaGuid: `{${BUYUK}}` })).kod).not.toBe(400);
+    expect(mikroPost).toHaveBeenLastCalledWith('FaturaPdfV2', { Fatura_Guid: BUYUK }, true);
+    expect((await duz.cagir('POST', `${P}/ebelge/xml`, { uuid: `{${BUYUK}}`, yon: 'gelen' })).kod).not.toBe(400);
+    expect(mikroPost).toHaveBeenLastCalledWith('EBelgeXMLV2', { EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: BUYUK } }, true);
+    expect(mikroPost).toHaveBeenCalledTimes(3);
+  });
+
+  it('çevresi boşluklu ve tek taraflı parantezli kimlik kabul edilir (parantezsiz gider)', async () => {
+    const duz = duzenekKur();
+    vi.mocked(mikroPost).mockClear();
+    for (const [girdi, sira] of [[`  {${BUYUK}}  `, 1], [`{${BUYUK}`, 2], [`${BUYUK}}`, 3], [`  ${BUYUK}  `, 4]] as const) {
+      expect((await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: girdi })).kod, girdi).not.toBe(400);
+      expect(mikroPost, girdi).toHaveBeenLastCalledWith('GelenFaturaPdfV2', { UUID: BUYUK }, true);
+      expect(mikroPost).toHaveBeenCalledTimes(sira);
+    }
+  });
+
+  it('süslü parantezli `uuid` ile geçerli `faturaGuid` birlikte gelirse `GelenFaturaPdfV2` seçilir', async () => {
+    const duz = duzenekKur();
+    vi.mocked(mikroPost).mockClear();
+    await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: `{${BUYUK}}`, faturaGuid: KIMLIK });
+    expect(mikroPost).toHaveBeenCalledTimes(1);
+    expect(mikroPost).toHaveBeenLastCalledWith('GelenFaturaPdfV2', { UUID: BUYUK }, true);
+  });
+
+  it('biçimsiz ya da eksik kimlik 400 döner ve Mikro\'ya GİDİLMEZ (çift parantez, kısa, parantez içi boşluk, sayı, nesne, dizi dâhil)', async () => {
+    const duz = duzenekKur();
+    vi.mocked(mikroPost).mockClear();
+    const kotu: unknown[] = [
+      { uuid: 'kisa' }, {}, { uuid: `{{${BUYUK}}}` }, { uuid: `{${BUYUK.slice(1)}}` }, { uuid: `{ ${BUYUK} }` },
+      { uuid: 12345 }, { uuid: {} }, { uuid: [BUYUK] }, { faturaGuid: `{${BUYUK.slice(1)}}` }, { faturaGuid: { a: 1 } }, { faturaGuid: [BUYUK] },
+    ];
+    for (const govde of kotu) {
       expect((await duz.cagir('POST', `${P}/ebelge/pdf`, govde)).kod, `pdf ${JSON.stringify(govde)}`).toBe(400);
     }
-    for (const govde of [{ uuid: `{${KIMLIK}}` }, { faturaGuid: KIMLIK }, { uuid: 'kisa' }, {}]) {
+    for (const govde of [...kotu.filter(g => !(g as { faturaGuid?: unknown }).faturaGuid), { faturaGuid: KIMLIK }, { faturaGuid: `{${BUYUK}}` }]) {
       expect((await duz.cagir('POST', `${P}/ebelge/xml`, govde)).kod, `xml ${JSON.stringify(govde)}`).toBe(400);
     }
     expect(mikroPost).not.toHaveBeenCalled();
@@ -1430,6 +1467,24 @@ describe('ebelge/pdf + ebelge/xml işleyicisi — gövde çıkarımı ve dürüs
     yanit({ html: HTML, xml: XML, pdf: PDF });
     y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
     expect(y.govde).toEqual({ success: true, data: PDF });
+  });
+
+  it('ölçülen şekiller (karakterizasyon): PDF `Data: [{ FaturaPdf }]` → 200; XML `Data: [{ BelgeXML }]` tanınmayan ön ek → 200 düz dizgi; gönderilmemiş fatura → 502', async () => {
+    const duz = duzenekKur();
+    yanit([{ FaturaPdf: PDF }]);
+    let y = await duz.cagir('POST', `${P}/ebelge/pdf`, { faturaGuid: KIMLIK });
+    expect(y.kod).toBe(200);
+    expect(y.govde).toEqual({ success: true, data: PDF });
+    const BELGE_XML = 'Qk9TTFVLWE1MRElTVElSSVNJWg'.repeat(12);   // uydurma; `<` / PD94 / 77u/ / data: ile başlamaz, HTML değil, 200'ü aşar
+    yanit([{ BelgeXML: BELGE_XML }]);
+    y = await duz.cagir('POST', `${P}/ebelge/xml`, { uuid: KIMLIK });
+    expect(y.kod).toBe(200);
+    expect(y.govde).toEqual({ success: true, data: BELGE_XML });
+    vi.mocked(mikroPost).mockResolvedValueOnce({ ok: true, status: 200, data: { result: [{ IsError: true, ErrorMessage: 'Fatura GİB e gönderilmemiş!' }] } } as never);
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { faturaGuid: KIMLIK });
+    expect(y.kod).toBe(502);
+    expect((y.govde as { error: string }).error).toContain('Fatura GİB e gönderilmemiş!');
+    expect((y.govde as { error: string }).error).not.toContain(iletiOnek);
   });
 
   it('`IsError: true` dalı aynen: Mikro iletisi', async () => {

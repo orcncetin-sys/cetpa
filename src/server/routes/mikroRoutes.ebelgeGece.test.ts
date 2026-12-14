@@ -23,7 +23,7 @@ import http from 'node:http';
 import cron from 'node-cron';
 import { duzenekKur, type Duzenek, type Yazim } from './mikroRoutes.testDuzenegi';
 import type { MikroRouteCtx } from './mikroRoutes.js';
-import { getMikroCreds, mikroKolonlar, mikroPost, mikroSql, v17MetoduKullanilabilir } from '../mikroClient.js';
+import { getMikroCreds, mikroBugun, mikroKolonlar, mikroPost, mikroSql, v17MetoduKullanilabilir } from '../mikroClient.js';
 
 vi.mock('node-cron', () => ({ default: { schedule: vi.fn() } }));
 vi.mock('../pgShim.js', () => ({ pgServerTimestamp: () => 'TS', resolveSentinels: (v: unknown) => v }));
@@ -36,6 +36,8 @@ vi.mock('../mikroClient.js', async (orig) => {
   return {
     ...gercek,
     getMikroCreds: vi.fn(async () => ({ firmaKodu: 'F' })),
+    // Gerçek işlevi sarar (`mockReset()` özgün gerçekleştirimi geri getirir); sonda testleri `mockReturnValue` ile bozuk gün verebilir.
+    mikroBugun: vi.fn(gercek.mikroBugun),
     mikroPost: vi.fn(),
     mikroSql: vi.fn(async () => ({ rows: [] as Record<string, unknown>[], hata: null })),
     mikroKolonlar: vi.fn(async () => [] as string[]),
@@ -230,6 +232,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: SIMDI });
   vi.mocked(getMikroCreds).mockReset();
   vi.mocked(getMikroCreds).mockImplementation((async () => ({ firmaKodu: 'F' })) as unknown as typeof getMikroCreds);
+  vi.mocked(mikroBugun).mockReset();
   vi.mocked(mikroSql).mockReset();
   vi.mocked(mikroSql).mockImplementation((async () => ({ rows: [], hata: null })) as unknown as typeof mikroSql);
   vi.mocked(v17MetoduKullanilabilir).mockReset();
@@ -1513,7 +1516,7 @@ describe('GET /api/mikro/ebelge-tani?pdf=1 — PDF / XML yanıt şekli ve kimlik
   const KUTU_GUID = U(1);
   const TUM_KOLONLAR = ['cha_Guid', 'cha_uuid', 'cha_belge_no', 'cha_ebelge_turu', 'cha_normal_Iade', 'cha_tip', 'cha_iptal', 'cha_tarihi'];
   const ESKI_ANAHTARLAR = ['A_tam_parametre', 'B_size_index_yok', 'C_gibfaturano_yok', 'D_dar_aralik_1gun', 'G_zarf_ici', 'I_eirsaliye_giden', 'J_eirsaliye_gelen'];
-  const DOKUZ = ['enUzunDizgi', 'govdeVar', 'hata', 'httpDurum', 'httpOk', 'icerikGibi', 'isError', 'metinler', 'sekil'];
+  const ON = ['enUzunDizgi', 'govdeVar', 'hata', 'httpDurum', 'httpOk', 'icerikGibi', 'icerikSinifi', 'isError', 'metinler', 'sekil'];
   const PDF_ICERIK = 'JVBERi0' + 'GIZLIICERIK'.repeat(80);
   const XML_ICERIK = '<?xml version="1.0"?><Invoice>' + 'GIZLIXML'.repeat(60) + '</Invoice>';
   const SATIR_SIRASI = ['K_pdf_satis', 'K_pdf_alis_uuid', 'K_pdf_alis_guid', 'K_pdf_kutu', 'K_xml_satis_e0', 'K_xml_satis_e1', 'K_xml_alis', 'K_xml_kutu'];
@@ -1580,12 +1583,12 @@ describe('GET /api/mikro/ebelge-tani?pdf=1 — PDF / XML yanıt şekli ve kimlik
     }
   });
 
-  it('mutlu yol: anahtar sırası adım sırası, `K_pdf_atlandi` yok; her belge anahtarı TAM dokuz alan', async () => {
+  it('mutlu yol: anahtar sırası adım sırası, `K_pdf_atlandi` yok; her belge anahtarı TAM on alan', async () => {
     const { sonuc } = await tani(mutlu(), mutluSql());
     expect(Object.keys(sonuc)).toEqual([...ESKI_ANAHTARLAR, 'K_esleme_kutu', 'K_kimlik_satis', 'K_kimlik_alis', ...SATIR_SIRASI]);
-    for (const a of SATIR_SIRASI) expect(Object.keys(sonuc[a] as object).sort(), a).toEqual(DOKUZ);
+    for (const a of SATIR_SIRASI) expect(Object.keys(sonuc[a] as object).sort(), a).toEqual(ON);
     expect(sonuc.K_pdf_satis).toEqual({ httpOk: true, httpDurum: 200, isError: false, hata: null, sekil: 'nesne{IsError: mantıksal, Data: dizgi(' + PDF_ICERIK.length + ')}',
-      govdeVar: true, enUzunDizgi: PDF_ICERIK.length, icerikGibi: true, metinler: [] });
+      govdeVar: true, enUzunDizgi: PDF_ICERIK.length, icerikGibi: true, icerikSinifi: 'pdf-base64', metinler: [] });
     expect((sonuc.K_pdf_alis_uuid as { sekil: string }).sekil).toBe(`nesne{IsError: mantıksal, Data: nesne{list: dizi(1)[nesne{pdf: dizgi(${PDF_ICERIK.length})}]}}`);
     expect((sonuc.K_xml_kutu as { govdeVar: boolean }).govdeVar).toBe(true);
   });
@@ -1625,6 +1628,45 @@ describe('GET /api/mikro/ebelge-tani?pdf=1 — PDF / XML yanıt şekli ve kimlik
       expect(sql).toContain(`cha.cha_tip = ${tip} AND ISNULL(cha.cha_iptal, 0) = 0`);
       expect(sql).toContain('ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC');
     }
+  });
+
+  it('satış ve alış okuma sorgusunda TAM parça: iptal koşulu, kesim günü DIŞLANIR (`<`), ORDER BY; kesim sahte saatten (bugün − 1 gün) hesaplanır; eşleme sorgusunda `cha_tarihi <` YOK', async () => {
+    await tani(mutlu(), mutluSql());
+    const [esleme, satis, alis] = sqlMetinleri();
+    const parca = "ISNULL(cha.cha_iptal, 0) = 0 AND cha.cha_tarihi < '20261207' ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC";
+    expect(satis).toContain(`cha.cha_tip = 0 AND ${parca}`);
+    expect(alis).toContain(`cha.cha_tip = 1 AND ${parca}`);
+    expect(esleme).not.toContain('cha_tarihi <');
+  });
+
+  it('kesim hesaplanamazsa (`mikroBugun` bozuk): iki sorguda `cha_tarihi <` YOK, metin eski sabit metin; neden `K_pdf_atlandi` içinde BİR kez; belge çağrıları yine koşar', async () => {
+    vi.mocked(mikroBugun).mockReturnValue('bozuk');
+    const { sonuc } = await tani(mutlu(), mutluSql());
+    const [esleme, satis, alis] = sqlMetinleri();
+    expect(esleme).not.toContain('cha_tarihi <');
+    expect(satis).not.toContain('cha_tarihi <');
+    expect(alis).not.toContain('cha_tarihi <');
+    expect(satis).toContain('cha.cha_tip = 0 AND ISNULL(cha.cha_iptal, 0) = 0 ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC');
+    expect(alis).toContain('cha.cha_tip = 1 AND ISNULL(cha.cha_iptal, 0) = 0 ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC');
+    expect((atlandi(sonuc) as string[]).filter(n => n === 'kesim tarihi hesaplanamadı')).toEqual(['kesim tarihi hesaplanamadı']);
+    expect(belgeCagrilari()).toHaveLength(8);
+  });
+
+  it('kesim değeri sonda çıktısına girmez (yalnız sorgu metnindedir)', async () => {
+    const { sonuc } = await tani(mutlu(), mutluSql());
+    expect(JSON.stringify(sonuc)).not.toContain('20261207');
+  });
+
+  it('mutlu yolda `icerikSinifi`: PDF gövdeleri `pdf-base64`, düz XML gövdesi `xml-duz`', async () => {
+    const { sonuc } = await tani(mutlu(), mutluSql());
+    for (const a of ['K_pdf_satis', 'K_pdf_alis_uuid', 'K_pdf_alis_guid', 'K_pdf_kutu']) expect((sonuc[a] as { icerikSinifi: unknown }).icerikSinifi, a).toBe('pdf-base64');
+    for (const a of ['K_xml_satis_e0', 'K_xml_satis_e1', 'K_xml_alis', 'K_xml_kutu']) expect((sonuc[a] as { icerikSinifi: unknown }).icerikSinifi, a).toBe('xml-duz');
+  });
+
+  it('500 karakterden kısa PDF ön ekli gövde: `govdeVar: false` ama `icerikSinifi: pdf-base64`', async () => {
+    const { sonuc } = await tani(mutlu({ pdfFatura: belge('JVBERi0' + 'KISAICERIK'.repeat(5)) }), mutluSql());
+    const o = sonuc.K_pdf_satis as { govdeVar: boolean; icerikSinifi: unknown };
+    expect([o.govdeVar, o.icerikSinifi]).toEqual([false, 'pdf-base64']);
   });
 
   it('`K_kimlik_*` TAM alanlar: biçim, uzunluk, parantez, harf; sayılar; yaş (gün); eşleme sayıları kutu satırı bazında (aynı belge numarası iki cari satırında bir kez)', async () => {
@@ -1862,9 +1904,9 @@ describe('GET /api/mikro/ebelge-tani?pdf=1 — PDF / XML yanıt şekli ve kimlik
     });
   });
 
-  it('belge çağrısı fırlatırsa dokuz alanlı istisna nesnesi yazılır (kalan çağrılar sürer)', async () => {
+  it('belge çağrısı fırlatırsa on alanlı istisna nesnesi yazılır (kalan çağrılar sürer)', async () => {
     const { sonuc } = await tani(mutlu({ pdfFatura: () => { throw new Error('ağ koptu'); } }), mutluSql());
-    const istisna = { httpOk: false, httpDurum: 0, isError: null, hata: 'Error: ağ koptu', sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [] };
+    const istisna = { httpOk: false, httpDurum: 0, isError: null, hata: 'Error: ağ koptu', sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, icerikSinifi: null, metinler: [] };
     expect([sonuc.K_pdf_satis, sonuc.K_pdf_alis_guid]).toEqual([istisna, istisna]);
     expect((sonuc.K_pdf_alis_uuid as { govdeVar: boolean }).govdeVar).toBe(true);
   });

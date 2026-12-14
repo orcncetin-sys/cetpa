@@ -142,6 +142,59 @@ export const govdeYokIletisi = (yontem: string, r0: unknown): string => {
   return `Mikro isteği kabul etti ama belge içeriği dönmedi (${yontem}; yanıt şekli: ${yanitSekli(r0)}${ek}).`;
 };
 
+/**
+ * `bugun` (`YYYY-AA-GG`) tarihinden `gun` gün öncesinin `YYYYAAGG` yazımı. Biçim ya da gerçek bir takvim günü değilse
+ * (ör. `2026-02-30`) ve `gun` negatif / tam sayı değilse `null`. Yalnız `Date.UTC` ve `getUTC*` kullanılır (yerel saat yok).
+ */
+export const kesimTarihi = (bugun: string, gun: number): string | null => {
+  const e = /^(\d{4})-(\d{2})-(\d{2})$/.exec(bugun);
+  if (!e || !Number.isInteger(gun) || gun < 0) return null;
+  const y = Number(e[1]);
+  const a = Number(e[2]);
+  const g = Number(e[3]);
+  const t = new Date(Date.UTC(y, a - 1, g));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== a - 1 || t.getUTCDate() !== g) return null;
+  const k = new Date(Date.UTC(y, a - 1, g - gun));
+  const iki = (n: number): string => String(n).padStart(2, '0');
+  return `${String(k.getUTCFullYear()).padStart(4, '0')}${iki(k.getUTCMonth() + 1)}${iki(k.getUTCDate())}`;
+};
+
+/**
+ * Gövde dizgisinin BAŞINA bakarak sabit bir sınıf adı döndürür (girdi içeriği çıktıya girmez). Düz ön ekler; sonra ilk 16
+ * karakter base64 alfabesindeyse yalnız o 16 karakter küresel `atob` ile çözülür (12 bayt). `'base64-baska'` yalnız «ilk 16
+ * karakter base64 alfabesinde, ilk 12 bayt bilinen hiçbir kurala uymuyor» demektir (boşluksuz düz sözcük ve tiresiz onaltılık
+ * kimlik de buraya düşer); BOM'suz UTF-16 BE ve UTF-32 tanınmaz.
+ */
+export const icerikSinifi = (s: string): string => {
+  const t = s.trim();
+  if (HTML_BASI.test(t)) return 'html-duz';
+  if (t.startsWith('<')) return 'xml-duz';
+  if (t.startsWith('%PDF')) return 'pdf-duz';
+  if (t.slice(0, 5).toLowerCase() === 'data:') return 'data-uri';
+  if (!/^[A-Za-z0-9+/]{16}/.test(t)) return 'bilinmiyor';
+  let b: number[];
+  try {
+    b = Array.from(atob(t.slice(0, 16)), (c) => c.charCodeAt(0));
+  } catch {
+    return 'bilinmiyor';
+  }
+  if ((b[0] === 0xFF && b[1] === 0xFE) || (b[0] === 0xFE && b[1] === 0xFF)) return 'utf16-base64';
+  let i = 0;
+  let bom = false;
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) { bom = true; i = 3; }
+  while (i < b.length && (b[i] === 0x09 || b[i] === 0x0A || b[i] === 0x0D || b[i] === 0x20)) i++;
+  const k = b.slice(i);
+  const metin = k.map((c) => String.fromCharCode(c)).join('');
+  if (k[0] === 0x3C && k[1] === 0x00) return 'utf16-base64';
+  if (metin.startsWith('%PDF')) return 'pdf-base64';
+  const ml = metin.toLowerCase();
+  if (ml.startsWith('<html') || ml.startsWith('<!doctype')) return 'html-base64';
+  if (k[0] === 0x3C) return bom ? 'xml-base64-bom' : 'xml-base64';
+  if (metin.startsWith('PK')) return 'zip-base64';
+  if (k[0] === 0x1F && k[1] === 0x8B) return 'gzip-base64';
+  return 'base64-baska';
+};
+
 export interface SondaOzeti {
   httpOk: boolean;
   httpDurum: number;
@@ -152,6 +205,7 @@ export interface SondaOzeti {
   enUzunDizgi: number | null;
   icerikGibi: boolean | null;
   metinler: string[];
+  icerikSinifi: string | null;
 }
 
 /** Tanı ucunda bir belge çağrısının yanıtını DEĞER TAŞIMADAN özetler (gövde ve kimlik değeri çıkmaz). */
@@ -176,6 +230,7 @@ export const sondaOzeti = (tur: GovdeTuru, yanit: { ok: boolean; status: number;
     enUzunDizgi: enUzunDizgiUzunlugu(r0?.Data),
     icerikGibi: typeof icerik === 'string' ? govdeAdayi(tur, icerik) : null,
     metinler: !govdeVar || isError === true ? kisaMetinler(r0 ?? data, 3) : [],
+    icerikSinifi: typeof icerik === 'string' ? icerikSinifi(icerik) : null,
   };
 };
 

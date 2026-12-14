@@ -18,6 +18,7 @@ import { faturasizSeriMi } from '../../../lib/faturasizSeri.js';
 import { yaziciyiIstegeBagla } from '../../bakimKilidi.js';
 import { arkaPlanIsiKosan } from '../../mikro/arkaPlanIsi.js';
 import { guidAnahtari } from '../../mikro/faturaTani.js';
+import { guidParantezsiz } from '../../../lib/ettn.js';
 import { bekletmeKarari, cariAnahtari, cetpaBaglariniKur } from '../../mikro/faturaBekletme.js';
 import { gibDurumTara, taramaNotu, type TaramaFaturasi } from '../../mikro/gibDurumTarama.js';
 import { gibDurumCoz, gibRedMi, gibReddedildi, faturaEttn } from '../../../lib/gibDurum.js';
@@ -812,8 +813,9 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
   // «Giden belge Satış'a açık» dalı BİLEREK yazılmadı: sunucu belgenin yönünü bilemez (bu gövdede yön alanı yok; `uuid` giden belgede de gelir). Doğrulanmış yönle Satış'a satış faturası PDF'i ayrı iş.
   app.post('/api/mikro/ebelge/pdf', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('mikroFaturalar', 'read'), C.mikroLimiter, async (req: Request, res: Response) => {
     if (!(await getMikroCreds())) return res.status(503).json({ success: false, notConfigured: true });
-    const uuid = String(req.body?.uuid ?? '').trim();
-    const guid = String(req.body?.faturaGuid ?? '').trim();
+    // Kimlik soyularak okunur: Mikro `cha_Guid`'i süslü parantezli (38 karakter) verir; dizi / nesne gibi dizgi olmayan değer boş sayılır.
+    const uuid = typeof req.body?.uuid === 'string' ? guidParantezsiz(req.body.uuid) : '';
+    const guid = typeof req.body?.faturaGuid === 'string' ? guidParantezsiz(req.body.faturaGuid) : '';
     const gecerli = (v: string) => /^[0-9a-fA-F-]{36}$/.test(v);
     if (!gecerli(uuid) && !gecerli(guid)) {
       return res.status(400).json({ success: false, error: 'uuid (gelen) veya faturaGuid (giden) gerekli.' });
@@ -845,7 +847,7 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
   // Gövdedeki `yon` istemci BEYANIDIR (Mikro'ya `EFaturaTipi` olarak gider) — kapı kararına GİRMEZ.
   app.post('/api/mikro/ebelge/xml', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('mikroFaturalar', 'read'), C.mikroLimiter, async (req: Request, res: Response) => {
     if (!(await getMikroCreds())) return res.status(503).json({ success: false, notConfigured: true });
-    const uuid = String(req.body?.uuid ?? '').trim();
+    const uuid = typeof req.body?.uuid === 'string' ? guidParantezsiz(req.body.uuid) : '';
     if (!/^[0-9a-fA-F-]{36}$/.test(uuid)) return res.status(400).json({ success: false, error: 'Geçerli bir UUID gerekli.' });
     const belgeTipi = req.body?.tur === 'e-arsiv' ? 1 : req.body?.tur === 'e-irsaliye' ? 2 : 0;
     try {

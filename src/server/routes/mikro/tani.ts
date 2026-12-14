@@ -14,7 +14,7 @@ import {
   sqlTanimlayici,
 } from '../../mikroClient.js';
 import { eBelgeDurumSorgulama, eBelgeXml, faturaPdf, gelenFaturaPdf, type OkuyanSecenek, type OkuyanYaniti } from '../../mikro/okuyanIstemci.js';
-import { kimlikBicimi, maskele, sondaOzeti, yasGun, type GovdeTuru } from '../../mikro/ebelgeGovde.js';
+import { kesimTarihi, kimlikBicimi, maskele, sondaOzeti, yasGun, type GovdeTuru } from '../../mikro/ebelgeGovde.js';
 import { birimSapmasiRaporu } from '../../mikro/birimSapmasi.js';
 import { matrahTaniRaporu } from '../../mikro/matrahTani.js';
 import { faturaListesiSorgusu } from '../../mikro/faturaListesiSorgusu.js';
@@ -1196,7 +1196,7 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
         if (kalan() < BUTCE_ALT) { atla(`${anahtar}: süre bütçesi doldu`); return; }
         try { sonuc[anahtar] = sondaOzeti(tur, await cagri({ zamanAsimiMs: Math.min(30000, Math.floor(kalan() / 2)) })); }
         catch (e) {
-          sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: hataMetni(e), sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [] };
+          sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: hataMetni(e), sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, icerikSinifi: null, metinler: [] };
         }
       };
       try {
@@ -1281,7 +1281,8 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
           ];
           const o = await oku(
             `SELECT TOP 30 ${secim.join(', ')} FROM CARI_HESAP_HAREKETLERI cha WHERE ${FATURA_EVRAK_KOSULU} AND cha.cha_tip = ${yon} AND ` +
-            'ISNULL(cha.cha_iptal, 0) = 0 ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC',
+            `ISNULL(cha.cha_iptal, 0) = 0${kesimKosulu} ` +
+            'ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC',
             anahtar,
           );
           if (!o) return null;
@@ -1309,6 +1310,10 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
           return { guid: gecerliKimlik(secilen.guid) as string, uuid: uuidliSira >= 0 ? gecerliKimlik(secilen.uuid) : null };
         };
         if (kolonlar.length && !guidK) atla('cha_Guid kolonu yok');
+        // Satış / alış okuması GİB'e gönderilmiş olması beklenen faturayı seçer: kesim gününden (dün) ÖNCEKİ faturalar (en yeni aday en az iki takvim günü yaşında).
+        const kesim = kesimTarihi(bugun, 1);
+        if (kesim === null) atla('kesim tarihi hesaplanamadı');
+        const kesimKosulu = kesim === null ? '' : ` AND cha.cha_tarihi < '${kesim}'`;
         const satis = await kimlikOku(0, 'K_kimlik_satis', 'satış', 'satışta');
         const alis = await kimlikOku(1, 'K_kimlik_alis', 'alış', 'alışta');
 
