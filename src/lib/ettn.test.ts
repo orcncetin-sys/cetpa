@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
-import { cetpaEttnAnahtari, ettnGecerli, guidAnahtari, guidBicimli } from './ettn';
+import { cetpaEttnAnahtari, ettnGecerli, guidAnahtari, guidBicimli, guidParantezsiz } from './ettn';
 import * as faturaTani from '../server/mikro/faturaTani';
 import * as ebelgeDurumTani from '../server/mikro/ebelgeDurumTani';
 import { ETTN_VAKALARI } from '../test/ettnVakalari';
@@ -46,6 +46,16 @@ describe('TAŞIMA — gövdeler birebir, eski içe aktarma yolları AYNI işlevi
     expect(guidAnahtari(null)).toBe('');
     expect(ettnGecerli(' abcdef12-3456-7890-abcd-ef1234567890 ')).toBe(true);
     expect(ettnGecerli('00000000-0000-0000-0000-000000000000')).toBe(false);
+  });
+  it('`guidParantezsiz`: boşluk ve süslü parantez soyulur, harf büyüklüğü KORUNUR; `guidAnahtari` onun küçük harflisidir (soyucu tek yerde)', () => {
+    expect(guidParantezsiz('  {ABCDEF12-3456-7890-ABCD-EF1234567890}  ')).toBe('ABCDEF12-3456-7890-ABCD-EF1234567890');
+    expect(guidParantezsiz('aBc')).toBe('aBc');
+    expect(guidParantezsiz('{ABC')).toBe('ABC');
+    expect(guidParantezsiz(null)).toBe('');
+    expect(guidParantezsiz(undefined)).toBe('');
+    for (const v of ['  {AbC}  ', 'ABC}', '{}', 12, null]) expect(guidAnahtari(v)).toBe(guidParantezsiz(v).toLowerCase());
+    const ettnKod = kodSatirlari(join(SRC_KOK, 'lib', 'ettn.ts')).map(s => s.kod).join('\n');
+    expect(ettnKod.match(/replace\(\/\^\\\{\|\\\}\$\/g/g)).toHaveLength(1);
   });
   it('lib/ettn YAPRAK modül (içe aktarması yok); faturaTani içe aktarıp yeniden dışa aktarır, tanım kopyası yok', () => {
     const ettnKod = kodSatirlari(join(SRC_KOK, 'lib', 'ettn.ts')).map(s => s.kod).join('\n');

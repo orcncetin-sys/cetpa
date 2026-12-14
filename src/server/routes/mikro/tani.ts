@@ -13,12 +13,14 @@ import {
   kolonBul,
   sqlTanimlayici,
 } from '../../mikroClient.js';
-import { eBelgeDurumSorgulama } from '../../mikro/okuyanIstemci.js';
+import { eBelgeDurumSorgulama, eBelgeXml, faturaPdf, gelenFaturaPdf, type OkuyanSecenek, type OkuyanYaniti } from '../../mikro/okuyanIstemci.js';
+import { kimlikBicimi, maskele, sondaOzeti, yasGun, type GovdeTuru } from '../../mikro/ebelgeGovde.js';
 import { birimSapmasiRaporu } from '../../mikro/birimSapmasi.js';
 import { matrahTaniRaporu } from '../../mikro/matrahTani.js';
 import { faturaListesiSorgusu } from '../../mikro/faturaListesiSorgusu.js';
 import { onizlemeSorgulari, baglantiSorgulari, onizlemeSatiri } from '../../mikro/matrahOnizleme.js';
 import { FT_ISKONTO_DESENI, SATIR_MASRAF_DESENI, gercekAd } from '../../../lib/faturaMatrahi.js';
+import { guidParantezsiz } from '../../../lib/ettn.js';
 import { yetimRaporu, guidBicimli, guidAnahtari, type CetpaFatura } from '../../mikro/faturaTani.js';
 import { durumDenemesiOzeti, ettnGecerli, hucreleriKes, type DurumDenemesi } from '../../mikro/ebelgeDurumTani.js';
 import {
@@ -1076,6 +1078,7 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
     if (!opsJetonuGecerli(req, res)) return;
     if (!(await getMikroCreds())) return res.status(503).json({ success: false, notConfigured: true });
 
+    const istekT0 = Date.now();
     const yil = new Date().getFullYear();
     const bugun = mikroBugun();
     // Kullanıcı Mikro programından e-faturalara ERİŞEBİLİYOR → GİB bağlantısı var,
@@ -1130,6 +1133,12 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
         sonuc[d.ad] = { hata: (e as Error).message };
       }
     }
+    /** Bir liste yanıtının ilk satırı (kimlik ve PDF sondaları ortak kullanır): yanıt hatalıysa `hatalı`, satır yoksa `satır yok`. */
+    const ilkSatir = (yanit: { ok: boolean; data: unknown } | null): { satir: Record<string, unknown> } | { neden: 'hatalı' | 'satır yok' } => {
+      if (!yanit || taniHatasi(yanit.ok, yanit.data) !== null) return { neden: 'hatalı' };
+      const ilk = mikroSatirlar(yanit.data)[0];
+      return !ilk || typeof ilk !== 'object' || Array.isArray(ilk) ? { neden: 'satır yok' } : { satir: ilk };
+    };
     // Kimlik sondası (yalnız `?kimlik=1`): listenin ilk satırındaki `guid` ve `zarfID`, durum sorgusunun tanıyıp tanımadığını ölçer
     // (belge durumuna yan etkisi olmayan okuma; PDF yöntemleri çağrılmaz). Kimlik kırpılır, harf büyüklüğü ve tireler korunur:
     // amaç Mikro'nun kendi döndürdüğü kimliği olduğu gibi sınamak. Fatura (G, tür 0) ve e-irsaliye (J, tür 2) aynı yerel
@@ -1140,11 +1149,10 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
         anahtarlar: { guid: string; zarf: string; atlandi: string },
       ): Promise<void> => {
         const neden: string[] = [];
-        const hatali = !yanit || taniHatasi(yanit.ok, yanit.data) !== null;
-        const ilk = !hatali && yanit ? mikroSatirlar(yanit.data)[0] : undefined;
-        if (hatali) neden.push(hataNedeni);
-        else if (!ilk || typeof ilk !== 'object' || Array.isArray(ilk)) neden.push('satır yok');
+        const o = ilkSatir(yanit);
+        if ('neden' in o) neden.push(o.neden === 'hatalı' ? hataNedeni : o.neden);
         else {
+          const ilk = o.satir;
           for (const [alan, anahtar] of [['guid', anahtarlar.guid], ['zarfID', anahtarlar.zarf]] as const) {
             const ham = ilk[alan];
             const kimlik = typeof ham === 'string' ? ham.trim() : '';
@@ -1161,6 +1169,169 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
       };
       await kimlikSondasi(gYaniti, 'G hatalı', 0, { guid: 'K_durum_guid', zarf: 'K_durum_zarf', atlandi: 'K_durum_atlandi' });
       await kimlikSondasi(jYaniti, 'J hatalı', 2, { guid: 'K_durum_irs_guid', zarf: 'K_durum_irs_zarf', atlandi: 'K_durum_irs_atlandi' });
+    }
+    // PDF / XML sondası (yalnız `?pdf=1`; şartname `.wf/SARTNAME-ebelge-pdf.md` P3): belge yöntemlerinin yanıt ŞEKLİNİ ve kimliklerin BİÇİMİNİ ölçer.
+    // Yazma YOK; kimlik ve belge içeriği DEĞERİ çıktıya girmez (`sondaOzeti`, `kimlikBicimi`, `maskele`). Mikro'ya yalnız tipli okuyan istemciyle
+    // gidilir. Bütçe İSTEĞİN BAŞINDAN 80 sn (IIS / ARR ~120 sn'de 502 verir, tek `res.json` ile giden yanıt kaybolur); kalan 10 sn'nin altında
+    // yeni çağrı yapılmaz. Bütün blok hata sarmalındadır: beklenmeyen hata `K_pdf_hata` olur, A–J ve `K_durum_*` yine döner.
+    if (req.query.pdf === '1') {
+      const atlandi: string[] = [];
+      const atla = (neden: string): void => { if (!atlandi.includes(neden)) atlandi.push(neden); };
+      const hataMetni = (e: unknown): string => maskele(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+      const kalan = (): number => 80000 - (Date.now() - istekT0);
+      const BUTCE_ALT = 10000;
+      /** Mikro'ya yalnız bu biçimdeki kimlik gider; harf büyüklüğü KORUNUR (`guidAnahtari` küçültür: o yalnız karşılaştırmada kullanılır). */
+      const gecerliKimlik = (v: unknown): string | null => { const k = guidParantezsiz(v); return guidBicimli(k) && ettnGecerli(k) ? k : null; };
+      const askiKucuk = (v: string): string => v.replace(/[A-Z]/g, c => String.fromCharCode(c.charCodeAt(0) + 32));
+      const sayiya = (v: unknown): number | null =>
+        typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^\d{1,3}$/.test(v.trim()) ? Number(v.trim()) : null;
+      type SqlOkuma = { rows: Record<string, unknown>[]; hata: string | null };
+      /** Okuma sorgusu: fırlayan hata `hata` sayılır (`mikroSql` yalnız Mikro reddini / HTTP hatasını `hata` yapar); bütçe doluysa `null`. */
+      const oku = async (sql: string, anahtar: string): Promise<SqlOkuma | null> => {
+        if (kalan() < BUTCE_ALT) { atla(`${anahtar}: süre bütçesi doldu`); return null; }
+        try { return await mikroSql(sql, { zamanAsimiMs: Math.min(20000, Math.floor(kalan() / 2)) }); }
+        catch (e) { return { rows: [], hata: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }; }
+      };
+      const belgeCagrisi = async (anahtar: string, tur: GovdeTuru, cagri: (secenek: OkuyanSecenek) => Promise<OkuyanYaniti>): Promise<void> => {
+        if (kalan() < BUTCE_ALT) { atla(`${anahtar}: süre bütçesi doldu`); return; }
+        try { sonuc[anahtar] = sondaOzeti(tur, await cagri({ zamanAsimiMs: Math.min(30000, Math.floor(kalan() / 2)) })); }
+        catch (e) {
+          sonuc[anahtar] = { httpOk: false, httpDurum: 0, isError: null, hata: hataMetni(e), sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [] };
+        }
+      };
+      try {
+        // (1) Şema. Boş dönerse ya da süre dolarsa 2–4 ve kimliğe bağlı çağrılar atlanır; kutu çağrıları yine koşar.
+        let sayac: ReturnType<typeof setTimeout> | undefined;
+        let kolonlar: string[] = [];
+        const semaDenendi = kalan() >= BUTCE_ALT;
+        if (semaDenendi) {
+          try {
+            kolonlar = await Promise.race([
+              mikroKolonlar('CARI_HESAP_HAREKETLERI'),
+              new Promise<string[]>(coz => { sayac = setTimeout(() => coz([]), Math.min(20000, kalan())); }),
+            ]);
+          } finally { clearTimeout(sayac); }
+        }
+        const kolon = (ad: string): string | null => { const k = gercekAd(kolonlar, ad); return k && sqlTanimlayici(k) ? k : null; };
+        let guidK: string | null = null, uuidK: string | null = null, belgeNoK: string | null = null, turK: string | null = null, iadeK: string | null = null;
+        if (!semaDenendi) atla('şema: süre bütçesi doldu');
+        else if (!kolonlar.length) atla('şema okunamadı');
+        else {
+          guidK = kolon('cha_Guid'); uuidK = kolon('cha_uuid'); belgeNoK = kolon('cha_belge_no'); turK = kolon('cha_ebelge_turu'); iadeK = kolon('cha_normal_Iade');
+        }
+        const kutu = ilkSatir(gYaniti);
+        const kutuGuid = 'satir' in kutu ? gecerliKimlik(kutu.satir.guid) : null;
+
+        // (2) Eşleme ölçümü: kutu satırlarının belge numarası cari harekette var mı, `uuid` kutu `guid`'iyle aynı mı. Sayılar KUTU SATIRI bazındadır.
+        if (kolonlar.length) {
+          if (!uuidK) atla('cha_uuid kolonu yok');
+          if (!belgeNoK) atla('cha_belge_no kolonu yok');
+        }
+        if (uuidK && belgeNoK) {
+          if ('neden' in kutu) atla(kutu.neden === 'hatalı' ? 'G hatalı' : 'kutu satırı yok');
+          else {
+            const kutuSatirlari = mikroSatirlar(gYaniti?.data).slice(0, 5).filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r));
+            const belgeNoAlani = (r: Record<string, unknown>): string | null => {
+              const anahtar = Object.keys(r).find(k => k.toLowerCase() === 'efaturaid');
+              const deger = anahtar === undefined ? undefined : r[anahtar];
+              return typeof deger === 'string' && /^[A-Za-z0-9]{16}$/.test(deger.trim()) ? deger.trim() : null;
+            };
+            const numaralar = [...new Set(kutuSatirlari.map(belgeNoAlani).filter((n): n is string => n !== null))];
+            if (!numaralar.length) atla('kutuda geçerli belge numarası yok');
+            else {
+              const o = await oku(
+                `SELECT LTRIM(RTRIM(CAST(cha.${belgeNoK} AS nvarchar(50)))) AS belgeNo, cha.cha_tip AS tip, CAST(cha.${uuidK} AS nvarchar(40)) AS uuid ` +
+                `FROM CARI_HESAP_HAREKETLERI cha WHERE ${FATURA_EVRAK_KOSULU} AND ISNULL(cha.cha_iptal, 0) = 0 AND ` +
+                `LTRIM(RTRIM(CAST(cha.${belgeNoK} AS nvarchar(50)))) IN (${numaralar.map(n => `'${n}'`).join(', ')})`,
+                'K_esleme_kutu',
+              );
+              if (o) {
+                if (o.hata !== null) sonuc.K_esleme_kutu = { hata: maskele(o.hata) };
+                else {
+                  const cari = (n: string) => o.rows.filter(r => askiKucuk(String(r.belgeNo ?? '').trim()) === askiKucuk(n));
+                  const ozet = { kutuSatiri: kutuSatirlari.length, belgeNoGecerli: 0, defterdeBulunan: 0, uuidDolu: 0, uuidKutuGuidiyleAyni: 0, alisSatiri: 0 };
+                  for (const satir of kutuSatirlari) {
+                    const no = belgeNoAlani(satir);
+                    if (no === null) continue;
+                    ozet.belgeNoGecerli += 1;
+                    const eslesen = cari(no);
+                    if (!eslesen.length) continue;
+                    ozet.defterdeBulunan += 1;
+                    if (eslesen.some(r => gecerliKimlik(r.uuid) !== null)) ozet.uuidDolu += 1;
+                    const kendi = guidAnahtari(satir.guid);
+                    if (kendi !== '' && eslesen.some(r => guidAnahtari(r.uuid) === kendi)) ozet.uuidKutuGuidiyleAyni += 1;
+                    if (eslesen.some(r => String(r.tip ?? '').trim() === '1')) ozet.alisSatiri += 1;
+                  }
+                  sonuc.K_esleme_kutu = ozet;
+                }
+              }
+            }
+          }
+        }
+
+        // (3, 4) Satış (`cha_tip = 0`) ve alış (`cha_tip = 1`) okuması: TEK satır seçilir (uuid'li ve guid'li ilk satır; yoksa guid'li ilk satır).
+        const kimlikOku = async (yon: 0 | 1, anahtar: string, ad: 'satış' | 'alış', ekAd: 'satışta' | 'alışta'): Promise<{ guid: string; uuid: string | null } | null> => {
+          if (!guidK) return null;
+          const secim = [
+            `cha.${guidK} AS guid`,
+            ...(uuidK ? [`CAST(cha.${uuidK} AS nvarchar(40)) AS uuid`, `cha.${uuidK} AS uuidHam`] : []),
+            ...(turK ? [`cha.${turK} AS belgeTuru`] : []),
+            ...(iadeK ? [`cha.${iadeK} AS iade`] : []),
+            'cha.cha_tarihi AS tarih',
+          ];
+          const o = await oku(
+            `SELECT TOP 30 ${secim.join(', ')} FROM CARI_HESAP_HAREKETLERI cha WHERE ${FATURA_EVRAK_KOSULU} AND cha.cha_tip = ${yon} AND ` +
+            'ISNULL(cha.cha_iptal, 0) = 0 ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC',
+            anahtar,
+          );
+          if (!o) return null;
+          if (o.hata !== null) { atla(`${ad} okuması hatalı: ${maskele(o.hata)}`); return null; }
+          const satirlar = o.rows;
+          const uuidDolu = satirlar.filter(r => gecerliKimlik(r.uuid) !== null).length;
+          const uuidliSira = satirlar.findIndex(r => gecerliKimlik(r.guid) !== null && gecerliKimlik(r.uuid) !== null);
+          const sira = uuidliSira >= 0 ? uuidliSira : satirlar.findIndex(r => gecerliKimlik(r.guid) !== null);
+          const secilen = sira >= 0 ? satirlar[sira] : null;
+          sonuc[anahtar] = {
+            okunan: satirlar.length,
+            uuidDolu,
+            secilenSira: secilen ? sira : null,
+            secilenUuidli: secilen ? uuidliSira >= 0 : null,
+            guid: secilen ? kimlikBicimi(secilen.guid) : null,
+            uuidHam: secilen ? kimlikBicimi(secilen.uuidHam) : null,
+            uuid: secilen ? kimlikBicimi(secilen.uuid) : null,
+            belgeTuru: secilen ? sayiya(secilen.belgeTuru) : null,
+            iade: secilen ? sayiya(secilen.iade) : null,
+            yasGun: secilen ? yasGun(secilen.tarih, Date.now()) : null,
+          };
+          if (!satirlar.length) { atla(`${ad} faturası yok`); return null; }
+          if (!secilen) { atla(`${ad} kimliği biçimsiz`); return null; }
+          if (uuidliSira < 0 && uuidK) atla(`${ekAd} uuid dolu satır yok`);
+          return { guid: gecerliKimlik(secilen.guid) as string, uuid: uuidliSira >= 0 ? gecerliKimlik(secilen.uuid) : null };
+        };
+        if (kolonlar.length && !guidK) atla('cha_Guid kolonu yok');
+        const satis = await kimlikOku(0, 'K_kimlik_satis', 'satış', 'satışta');
+        const alis = await kimlikOku(1, 'K_kimlik_alis', 'alış', 'alışta');
+
+        // (5) PDF çağrıları, (6) XML çağrıları: kimliği olmayan çağrı sessizce atlanır (neden kimliğin okunduğu adımda yazıldı).
+        const kutuNedeni = (): void => {
+          if ('neden' in kutu) atla(kutu.neden === 'hatalı' ? 'G hatalı' : 'kutu satırı yok');
+          else if (!kutuGuid) atla('kutu guid biçimsiz');
+        };
+        if (satis) await belgeCagrisi('K_pdf_satis', 'pdf', s => faturaPdf({ Fatura_Guid: satis.guid }, s));
+        if (alis?.uuid) await belgeCagrisi('K_pdf_alis_uuid', 'pdf', s => gelenFaturaPdf({ UUID: alis.uuid as string }, s));
+        if (alis) await belgeCagrisi('K_pdf_alis_guid', 'pdf', s => faturaPdf({ Fatura_Guid: alis.guid }, s));
+        if (kutuGuid) await belgeCagrisi('K_pdf_kutu', 'pdf', s => gelenFaturaPdf({ UUID: kutuGuid }, s)); else kutuNedeni();
+        if (satis?.uuid) {
+          for (const [anahtar, eBelgeTipi] of [['K_xml_satis_e0', 0], ['K_xml_satis_e1', 1]] as const) {
+            await belgeCagrisi(anahtar, 'xml', s => eBelgeXml({ EBelge: { EFaturaTipi: 0, EBelgeTipi: eBelgeTipi, UUID: satis.uuid as string } }, s));
+          }
+        }
+        if (alis?.uuid) await belgeCagrisi('K_xml_alis', 'xml', s => eBelgeXml({ EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: alis.uuid as string } }, s));
+        if (kutuGuid) await belgeCagrisi('K_xml_kutu', 'xml', s => eBelgeXml({ EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: kutuGuid } }, s));
+      } catch (e) {
+        sonuc.K_pdf_hata = hataMetni(e);
+      }
+      if (atlandi.length) sonuc.K_pdf_atlandi = atlandi;
     }
     res.json({ success: true, sonuc });
   });

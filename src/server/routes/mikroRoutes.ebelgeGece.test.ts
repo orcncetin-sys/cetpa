@@ -23,7 +23,7 @@ import http from 'node:http';
 import cron from 'node-cron';
 import { duzenekKur, type Duzenek, type Yazim } from './mikroRoutes.testDuzenegi';
 import type { MikroRouteCtx } from './mikroRoutes.js';
-import { getMikroCreds, mikroPost, mikroSql, v17MetoduKullanilabilir } from '../mikroClient.js';
+import { getMikroCreds, mikroKolonlar, mikroPost, mikroSql, v17MetoduKullanilabilir } from '../mikroClient.js';
 
 vi.mock('node-cron', () => ({ default: { schedule: vi.fn() } }));
 vi.mock('../pgShim.js', () => ({ pgServerTimestamp: () => 'TS', resolveSentinels: (v: unknown) => v }));
@@ -80,6 +80,12 @@ interface MikroSahnesi {
   irsGelen?: Cevap;
   /** `EBelgeDurumSorgulamaV2` (GİB durum taraması). */
   durum?: Cevap;
+  /** `GelenFaturaPdfV2` (tanı ucu `?pdf=1` sondası). */
+  pdfGelen?: Cevap;
+  /** `FaturaPdfV2` (tanı ucu `?pdf=1` sondası). */
+  pdfFatura?: Cevap;
+  /** `EBelgeXMLV2` (tanı ucu `?pdf=1` sondası). */
+  xml?: Cevap;
 }
 
 /** Liste yöntemlerinin zarfı: `Data = { <Liste>: [...] }` (mikroClient.mikroSatirlar). */
@@ -116,7 +122,7 @@ const gibYaniti = (kod: string, aciklama: string): MikroYanit => ({ ok: true, st
 
 /** `mikroPost` sahtesi: yöntem (ve e-irsaliyede yön) başına sahne yanıtı. Sahnede olmayan her çağrı boş döner. */
 function mikroKur(s: MikroSahnesi = {}): void {
-  const sayac = { gelen: 0, irsGiden: 0, irsGelen: 0, durum: 0 };
+  const sayac = { gelen: 0, irsGiden: 0, irsGelen: 0, durum: 0, pdfGelen: 0, pdfFatura: 0, xml: 0 };
   const coz = async (c: Cevap | undefined, govde: Record<string, unknown>, n: number): Promise<MikroYanit> =>
     (c === undefined ? liste([]) : typeof c === 'function' ? c(govde, n) : c);
   vi.mocked(mikroPost).mockReset();
@@ -124,6 +130,9 @@ function mikroKur(s: MikroSahnesi = {}): void {
     if (yontem === 'GelenFaturalarV2') return coz(s.gelen, govde, sayac.gelen++);
     if (yontem === 'EIrsaliyeListesiV2') return govde.EIrsaliyeTipi === 1 ? coz(s.irsGelen, govde, sayac.irsGelen++) : coz(s.irsGiden, govde, sayac.irsGiden++);
     if (yontem === 'EBelgeDurumSorgulamaV2') return s.durum === undefined ? BOS : coz(s.durum, govde, sayac.durum++);
+    if (yontem === 'GelenFaturaPdfV2') return s.pdfGelen === undefined ? BOS : coz(s.pdfGelen, govde, sayac.pdfGelen++);
+    if (yontem === 'FaturaPdfV2') return s.pdfFatura === undefined ? BOS : coz(s.pdfFatura, govde, sayac.pdfFatura++);
+    if (yontem === 'EBelgeXMLV2') return s.xml === undefined ? BOS : coz(s.xml, govde, sayac.xml++);
     return BOS;   // SqlVeriOkuV2 (gece cari bakiye sorgusu, iptal süpürgesi): boş
   }) as unknown as typeof mikroPost);
 }
@@ -225,6 +234,8 @@ beforeEach(() => {
   vi.mocked(mikroSql).mockImplementation((async () => ({ rows: [], hata: null })) as unknown as typeof mikroSql);
   vi.mocked(v17MetoduKullanilabilir).mockReset();
   vi.mocked(v17MetoduKullanilabilir).mockResolvedValue(false);
+  vi.mocked(mikroKolonlar).mockReset();
+  vi.mocked(mikroKolonlar).mockImplementation((async () => []) as unknown as typeof mikroKolonlar);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   uyari = vi.spyOn(console, 'warn').mockImplementation(() => {});
   hataCiktisi = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1485,5 +1496,401 @@ describe('UUID\'siz belge kimliğinde vergi no kuralı (K2)', () => {
     await d.cagir('POST', YOL_GELEN, {});
     await d.cagir('POST', YOL_IRSALIYE, { yon: 'gelen' });
     expect(belgeKimlikleri(d)).toEqual(['A__gelen-e-fatura-1234567890-ORTAK-1', 'A__gelen-e-irsaliye-1234567890-ORTAK-1']);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// 8. TANI UCU: PDF / XML yanıt şekli ve kimlik sondası (`?pdf=1`; şartname `.wf/SARTNAME-ebelge-pdf.md` P3, T3; 13.12.2026)
+//    Fikstür kimlikleri ve belge numaraları uydurmadır; hepsi birbirinden FARKLI.
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('GET /api/mikro/ebelge-tani?pdf=1 — PDF / XML yanıt şekli ve kimlik sondası (P3)', () => {
+  const JETON = 'ebelge-pdf-test-jetonu';
+  const SATIS_GUID = 'AAAA1111-0000-4000-8000-000000000001';
+  const SATIS_UUID = 'AAAA2222-0000-4000-8000-000000000002';
+  const ALIS_GUID = 'AAAA3333-0000-4000-8000-000000000003';
+  const ALIS_UUID = 'AAAA4444-0000-4000-8000-000000000004';
+  const KUTU_GUID = U(1);
+  const TUM_KOLONLAR = ['cha_Guid', 'cha_uuid', 'cha_belge_no', 'cha_ebelge_turu', 'cha_normal_Iade', 'cha_tip', 'cha_iptal', 'cha_tarihi'];
+  const ESKI_ANAHTARLAR = ['A_tam_parametre', 'B_size_index_yok', 'C_gibfaturano_yok', 'D_dar_aralik_1gun', 'G_zarf_ici', 'I_eirsaliye_giden', 'J_eirsaliye_gelen'];
+  const DOKUZ = ['enUzunDizgi', 'govdeVar', 'hata', 'httpDurum', 'httpOk', 'icerikGibi', 'isError', 'metinler', 'sekil'];
+  const PDF_ICERIK = 'JVBERi0' + 'GIZLIICERIK'.repeat(80);
+  const XML_ICERIK = '<?xml version="1.0"?><Invoice>' + 'GIZLIXML'.repeat(60) + '</Invoice>';
+  const SATIR_SIRASI = ['K_pdf_satis', 'K_pdf_alis_uuid', 'K_pdf_alis_guid', 'K_pdf_kutu', 'K_xml_satis_e0', 'K_xml_satis_e1', 'K_xml_alis', 'K_xml_kutu'];
+
+  const belge = (data: unknown): MikroYanit => ({ ok: true, status: 200, data: { result: [{ IsError: false, Data: data }] } });
+  const cariSatiri = (guid: string, uuid: string | null, ek: Record<string, unknown> = {}): Record<string, unknown> =>
+    ({ guid: `{${guid}}`, uuid: uuid === null ? null : `{${uuid}}`, uuidHam: uuid === null ? null : `{${uuid}}`, belgeTuru: '1', iade: 0, tarih: '2026-12-01 00:00:00', ...ek });
+  const SATIS_SATIRI = cariSatiri(SATIS_GUID, SATIS_UUID);
+  const ALIS_SATIRI = cariSatiri(ALIS_GUID, ALIS_UUID);
+
+  type SqlSonucu = { rows: Record<string, unknown>[]; hata: string | null };
+  interface SqlSahnesi { esleme?: SqlSonucu | (() => SqlSonucu); satis?: SqlSonucu | (() => SqlSonucu); alis?: SqlSonucu | (() => SqlSonucu) }
+  const tamam = (rows: Record<string, unknown>[]): SqlSonucu => ({ rows, hata: null });
+  /** Sorgu metnine göre yönlendiren sahte `mikroSql` (eşleme `IN (`, satış `cha_tip = 0`, alış `cha_tip = 1`). */
+  function sqlKur(s: SqlSahnesi = {}): void {
+    const al = (v: SqlSonucu | (() => SqlSonucu) | undefined): SqlSonucu => (v === undefined ? tamam([]) : typeof v === 'function' ? v() : v);
+    vi.mocked(mikroSql).mockImplementation((async (sql: string) => {
+      if (/\bIN \(/.test(sql)) return al(s.esleme);
+      if (/cha\.cha_tip = 0\b/.test(sql)) return al(s.satis);
+      if (/cha\.cha_tip = 1\b/.test(sql)) return al(s.alis);
+      return tamam([]);
+    }) as unknown as typeof mikroSql);
+  }
+  const sqlMetinleri = (): string[] => vi.mocked(mikroSql).mock.calls.map(c => String(c[0]));
+  const belgeCagrilari = (): Array<[string, Record<string, unknown>]> =>
+    mikroCagrilari('FaturaPdfV2', 'GelenFaturaPdfV2', 'EBelgeXMLV2');
+
+  /** Mutlu yol sahnesi: kutuda iki satır, cari tarafta her yön için bir satır, her belge çağrısı gövdeli. */
+  const mutlu = (ek: MikroSahnesi = {}): MikroSahnesi => ({
+    gelen: olculenListe([olculenFatura(1), olculenFatura(2)]),
+    pdfGelen: belge({ list: [{ pdf: PDF_ICERIK }] }),
+    pdfFatura: belge(PDF_ICERIK),
+    xml: belge({ xml: XML_ICERIK }),
+    ...ek,
+  });
+  const mutluSql = (): SqlSahnesi => ({
+    esleme: tamam([
+      { belgeNo: belgeNoOrnek(1), tip: 1, uuid: `{${ALIS_UUID}}` },
+      { belgeNo: belgeNoOrnek(1), tip: 0, uuid: null },
+    ]),
+    satis: tamam([SATIS_SATIRI]),
+    alis: tamam([ALIS_SATIRI]),
+  });
+  async function tani(sahne: MikroSahnesi, sql: SqlSahnesi, kolonlar: string[] | (() => Promise<string[]>) = TUM_KOLONLAR, query: Record<string, unknown> = { pdf: '1' }) {
+    vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+    const d = ucKur(sahne);
+    vi.mocked(mikroKolonlar).mockImplementation((typeof kolonlar === 'function' ? kolonlar : async () => kolonlar) as unknown as typeof mikroKolonlar);
+    sqlKur(sql);
+    const res = await d.cagir('GET', '/api/mikro/ebelge-tani', undefined, undefined, { headers: { 'x-ops-token': JETON }, query });
+    expect(res.kod).toBe(200);
+    return { d, sonuc: (res.govde as { sonuc: Record<string, unknown> }).sonuc };
+  }
+  const atlandi = (sonuc: Record<string, unknown>): unknown => sonuc.K_pdf_atlandi;
+
+  it('bayraksız, `?pdf=0`, `?pdf=true` ve yalnız `?kimlik=1` çağrısında şema okuması, yeni sorgular ve PDF / XML yöntemleri HİÇ çağrılmaz', async () => {
+    for (const query of [{}, { pdf: '0' }, { pdf: 'true' }, { kimlik: '1' }]) {
+      vi.mocked(mikroPost).mockReset(); vi.mocked(mikroKolonlar).mockClear(); vi.mocked(mikroSql).mockClear();
+      const { d, sonuc } = await tani(mutlu(), mutluSql(), TUM_KOLONLAR, query);
+      expect(belgeCagrilari(), JSON.stringify(query)).toEqual([]);
+      expect(mikroKolonlar, JSON.stringify(query)).not.toHaveBeenCalled();
+      expect(mikroSql, JSON.stringify(query)).not.toHaveBeenCalled();
+      expect(Object.keys(sonuc).filter(k => /^K_(pdf|xml|esleme|kimlik)_/.test(k)), JSON.stringify(query)).toEqual([]);
+      expect(d.yazilan).toEqual([]);
+    }
+  });
+
+  it('mutlu yol: anahtar sırası adım sırası, `K_pdf_atlandi` yok; her belge anahtarı TAM dokuz alan', async () => {
+    const { sonuc } = await tani(mutlu(), mutluSql());
+    expect(Object.keys(sonuc)).toEqual([...ESKI_ANAHTARLAR, 'K_esleme_kutu', 'K_kimlik_satis', 'K_kimlik_alis', ...SATIR_SIRASI]);
+    for (const a of SATIR_SIRASI) expect(Object.keys(sonuc[a] as object).sort(), a).toEqual(DOKUZ);
+    expect(sonuc.K_pdf_satis).toEqual({ httpOk: true, httpDurum: 200, isError: false, hata: null, sekil: 'nesne{IsError: mantıksal, Data: dizgi(' + PDF_ICERIK.length + ')}',
+      govdeVar: true, enUzunDizgi: PDF_ICERIK.length, icerikGibi: true, metinler: [] });
+    expect((sonuc.K_pdf_alis_uuid as { sekil: string }).sekil).toBe(`nesne{IsError: mantıksal, Data: nesne{list: dizi(1)[nesne{pdf: dizgi(${PDF_ICERIK.length})}]}}`);
+    expect((sonuc.K_xml_kutu as { govdeVar: boolean }).govdeVar).toBe(true);
+  });
+
+  it('belge çağrıları: gövde, sıra ve seçenek; kimlik harf büyüklüğü KORUNUR, süslü parantez soyulur; seçenek sayı, belge ≤ 30000, sorgu ≤ 20000', async () => {
+    await tani(mutlu(), mutluSql());
+    expect(belgeCagrilari()).toEqual([
+      ['FaturaPdfV2', { Fatura_Guid: SATIS_GUID }],
+      ['GelenFaturaPdfV2', { UUID: ALIS_UUID }],
+      ['FaturaPdfV2', { Fatura_Guid: ALIS_GUID }],
+      ['GelenFaturaPdfV2', { UUID: KUTU_GUID }],
+      ['EBelgeXMLV2', { EBelge: { EFaturaTipi: 0, EBelgeTipi: 0, UUID: SATIS_UUID } }],
+      ['EBelgeXMLV2', { EBelge: { EFaturaTipi: 0, EBelgeTipi: 1, UUID: SATIS_UUID } }],
+      ['EBelgeXMLV2', { EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: ALIS_UUID } }],
+      ['EBelgeXMLV2', { EBelge: { EFaturaTipi: 1, EBelgeTipi: 0, UUID: KUTU_GUID } }],
+    ]);
+    const secenekler = vi.mocked(mikroPost).mock.calls.filter(c => /Pdf|XML/.test(String(c[0]))).map(c => c[3] as { zamanAsimiMs: number });
+    expect(secenekler).toHaveLength(8);
+    for (const o of secenekler) { expect(typeof o.zamanAsimiMs).toBe('number'); expect(o.zamanAsimiMs).toBeLessThanOrEqual(30000); expect(o.zamanAsimiMs).toBeGreaterThan(0); }
+    const sorgular = vi.mocked(mikroSql).mock.calls.map(c => c[1] as { zamanAsimiMs: number });
+    expect(sorgular).toHaveLength(3);
+    for (const o of sorgular) { expect(typeof o.zamanAsimiMs).toBe('number'); expect(o.zamanAsimiMs).toBeLessThanOrEqual(20000); expect(o.zamanAsimiMs).toBeGreaterThan(0); }
+  });
+
+  it('üç okuma sorgusunun metni: tip 0 / 1, TOP 30, CAST, iptal koşulu, sıralama; eşleme sorgusunda IN listesi ve LTRIM(RTRIM(CAST(', async () => {
+    await tani(mutlu(), mutluSql());
+    const [esleme, satis, alis] = sqlMetinleri();
+    expect(esleme).toContain('LTRIM(RTRIM(CAST(cha.cha_belge_no AS nvarchar(50)))) AS belgeNo');
+    expect(esleme).toContain('CAST(cha.cha_uuid AS nvarchar(40)) AS uuid');
+    expect(esleme).toContain('ISNULL(cha.cha_iptal, 0) = 0');
+    expect(esleme).toContain(`LTRIM(RTRIM(CAST(cha.cha_belge_no AS nvarchar(50)))) IN ('${belgeNoOrnek(1)}', '${belgeNoOrnek(2)}')`);
+    for (const [sql, tip] of [[satis, 0], [alis, 1]] as const) {
+      expect(sql).toContain('SELECT TOP 30 cha.cha_Guid AS guid');
+      expect(sql).toContain('CAST(cha.cha_uuid AS nvarchar(40)) AS uuid, cha.cha_uuid AS uuidHam');
+      expect(sql).toContain('cha.cha_ebelge_turu AS belgeTuru');
+      expect(sql).toContain('cha.cha_normal_Iade AS iade');
+      expect(sql).toContain(`cha.cha_tip = ${tip} AND ISNULL(cha.cha_iptal, 0) = 0`);
+      expect(sql).toContain('ORDER BY cha.cha_tarihi DESC, cha.cha_evrakno_sira DESC');
+    }
+  });
+
+  it('`K_kimlik_*` TAM alanlar: biçim, uzunluk, parantez, harf; sayılar; yaş (gün); eşleme sayıları kutu satırı bazında (aynı belge numarası iki cari satırında bir kez)', async () => {
+    const { sonuc } = await tani(mutlu(), mutluSql());
+    const bicim = { uzunluk: 38, parantezli: true, harf: 'büyük' };
+    expect(sonuc.K_kimlik_satis).toEqual({ okunan: 1, uuidDolu: 1, secilenSira: 0, secilenUuidli: true, guid: bicim, uuidHam: bicim, uuid: bicim, belgeTuru: 1, iade: 0, yasGun: 7 });
+    expect(sonuc.K_kimlik_alis).toEqual({ okunan: 1, uuidDolu: 1, secilenSira: 0, secilenUuidli: true, guid: bicim, uuidHam: bicim, uuid: bicim, belgeTuru: 1, iade: 0, yasGun: 7 });
+    expect(sonuc.K_esleme_kutu).toEqual({ kutuSatiri: 2, belgeNoGecerli: 2, defterdeBulunan: 1, uuidDolu: 1, uuidKutuGuidiyleAyni: 0, alisSatiri: 1 });
+    expect('K_pdf_atlandi' in sonuc).toBe(false);
+  });
+
+  it('eşleme: cari uuid kutunun kendi guid\'ine eşitse (parantez ve harf büyüklüğü yok sayılarak) `uuidKutuGuidiyleAyni` sayılır', async () => {
+    const sql = mutluSql();
+    sql.esleme = tamam([{ belgeNo: belgeNoOrnek(2), tip: 0, uuid: `{${U(2).toLowerCase()}}` }]);
+    const { sonuc } = await tani(mutlu(), sql);
+    expect(sonuc.K_esleme_kutu).toEqual({ kutuSatiri: 2, belgeNoGecerli: 2, defterdeBulunan: 1, uuidDolu: 1, uuidKutuGuidiyleAyni: 1, alisSatiri: 0 });
+  });
+
+  it('eşleme: belge numarası alanı harf duyarsız bulunur (`EFATURAID`, `efaturaId`)', async () => {
+    const adiDegis = (r: Record<string, unknown>, yeni: string): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(r).map(([k, v]) => [k === 'eFaturaID' ? yeni : k, v]));
+    const kutu = olculenListe([adiDegis(olculenFatura(1), 'EFATURAID'), adiDegis(olculenFatura(2), 'efaturaId')]);
+    const { sonuc } = await tani(mutlu({ gelen: kutu }), mutluSql());
+    expect(sqlMetinleri()[0]).toContain(`IN ('${belgeNoOrnek(1)}', '${belgeNoOrnek(2)}')`);
+    expect(sonuc.K_esleme_kutu).toMatchObject({ kutuSatiri: 2, belgeNoGecerli: 2 });
+  });
+
+  it('eşleme: aynı belge numarası iki kutu satırında → sorguya bir kez girer, her kutu satırı ayrı sayılır; `tip` dizgi `\'1\'` de alış sayılır', async () => {
+    const kutu = olculenListe([olculenFatura(1), olculenFatura(2, { eFaturaID: belgeNoOrnek(1) })]);
+    const sql = mutluSql();
+    sql.esleme = tamam([{ belgeNo: belgeNoOrnek(1), tip: '1', uuid: `{${U(2)}}` }]);
+    const { sonuc } = await tani(mutlu({ gelen: kutu }), sql);
+    expect(sqlMetinleri()[0]).toContain(`IN ('${belgeNoOrnek(1)}')`);
+    expect(sonuc.K_esleme_kutu).toEqual({ kutuSatiri: 2, belgeNoGecerli: 2, defterdeBulunan: 2, uuidDolu: 2, uuidKutuGuidiyleAyni: 1, alisSatiri: 2 });
+  });
+
+  it('içerik ve kimlik sızıntısı: yalnız `K_(pdf|xml|kimlik|esleme)_` anahtarlarında fikstür gövdesi ve kimlikleri geçmez (Mikro ErrorMessage ve sorgu hata metni dâhil)', async () => {
+    const hatali = (id: string): MikroYanit => ({ ok: true, status: 200, data: { result: [{ IsError: true, ErrorMessage: `Kayıt ${id} bulunamadı`, Data: { pdf: PDF_ICERIK } }] } });
+    const sahne = mutlu({ pdfGelen: hatali(ALIS_UUID), pdfFatura: hatali(SATIS_GUID), xml: belge({ xml: XML_ICERIK, id: KUTU_GUID }) });
+    const sql = mutluSql();
+    sql.alis = { rows: [], hata: `Invalid object ${ALIS_GUID} ${ALIS_UUID}` };
+    sql.esleme = { rows: [], hata: `Conversion failed ${KUTU_GUID} ${belgeNoOrnek(1)}` };
+    const { sonuc } = await tani(sahne, sql);
+    const yalniz = Object.fromEntries(Object.entries(sonuc).filter(([k]) => /^K_(pdf|xml|kimlik|esleme)_/.test(k)));
+    const metin = JSON.stringify(yalniz).toLowerCase();
+    for (const gizli of [SATIS_GUID, SATIS_UUID, ALIS_GUID, ALIS_UUID, KUTU_GUID, belgeNoOrnek(1), 'gizliicerik', 'gizlixml']) expect(metin, gizli).not.toContain(gizli.toLowerCase());
+    expect(Object.keys(yalniz).length).toBeGreaterThan(5);
+    expect(metin).toContain('alış okuması hatalı: invalid object <kimlik> <kimlik>');
+    expect(sonuc.K_esleme_kutu).toEqual({ hata: 'Conversion failed <kimlik> <no>' });
+  });
+
+  describe('atlanma nedenleri', () => {
+    it('G hatalı: tek kez; kutu anahtarları yok; satış ve alış çağrıları koşar', async () => {
+      const { sonuc } = await tani(mutlu({ gelen: mikroReddi(MIKRO_METNI) }), mutluSql());
+      expect(atlandi(sonuc)).toEqual(['G hatalı']);
+      expect(['K_esleme_kutu' in sonuc, 'K_pdf_kutu' in sonuc, 'K_xml_kutu' in sonuc]).toEqual([false, false, false]);
+      expect(['K_pdf_satis' in sonuc, 'K_pdf_alis_uuid' in sonuc, 'K_xml_alis' in sonuc]).toEqual([true, true, true]);
+      expect(Object.keys(sonuc).at(-1)).toBe('K_pdf_atlandi');
+    });
+
+    it('kutu satırı yok', async () => {
+      const { sonuc } = await tani(mutlu({ gelen: olculenListe([]) }), mutluSql());
+      expect(atlandi(sonuc)).toEqual(['kutu satırı yok']);
+      expect(['K_esleme_kutu' in sonuc, 'K_pdf_kutu' in sonuc, 'K_xml_kutu' in sonuc]).toEqual([false, false, false]);
+    });
+
+    it('kutu guid biçimsiz: eşleme yine koşar, kutu belge çağrıları gitmez', async () => {
+      const { sonuc } = await tani(mutlu({ gelen: olculenListe([olculenFatura(1, { guid: 'kisa-kimlik' })]) }), mutluSql());
+      expect(atlandi(sonuc)).toEqual(['kutu guid biçimsiz']);
+      expect('K_esleme_kutu' in sonuc).toBe(true);
+      expect(['K_pdf_kutu' in sonuc, 'K_xml_kutu' in sonuc]).toEqual([false, false]);
+    });
+
+    it('geçersiz belge numarası sorguya girmez; hiçbiri geçerli değilse eşleme sorgusu hiç gitmez', async () => {
+      const karisik = olculenListe([olculenFatura(1), olculenFatura(2, { eFaturaID: "BAD'ID" }), olculenFatura(3, { eFaturaID: 42 })]);
+      await tani(mutlu({ gelen: karisik }), mutluSql());
+      const esleme = sqlMetinleri()[0];
+      expect(esleme).toContain(`IN ('${belgeNoOrnek(1)}')`);
+      expect(esleme).not.toContain('BAD');
+      vi.mocked(mikroSql).mockClear();
+      const { sonuc } = await tani(mutlu({ gelen: olculenListe([olculenFatura(1, { eFaturaID: 'KISA' })]) }), mutluSql());
+      expect(sqlMetinleri().filter(s => /\bIN \(/.test(s))).toEqual([]);
+      expect(atlandi(sonuc)).toEqual(['kutuda geçerli belge numarası yok']);
+      expect('K_esleme_kutu' in sonuc).toBe(false);
+    });
+
+    it('şema okunamadı: tek neden; hiç sorgu gitmez; kutu çağrıları yine koşar', async () => {
+      const { sonuc } = await tani(mutlu(), mutluSql(), []);
+      expect(atlandi(sonuc)).toEqual(['şema okunamadı']);
+      expect(sqlMetinleri()).toEqual([]);
+      expect(belgeCagrilari().map(c => c[0])).toEqual(['GelenFaturaPdfV2', 'EBelgeXMLV2']);
+      expect(['K_pdf_kutu' in sonuc, 'K_xml_kutu' in sonuc, 'K_pdf_satis' in sonuc, 'K_esleme_kutu' in sonuc]).toEqual([true, true, false, false]);
+    });
+
+    it('şema okuması ASILI kalırsa zamanlayıcı yarışı kazanır: `şema okunamadı`, kutu çağrıları yine koşar, sayaç geride kalmaz', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: SIMDI });
+      const istek = tani(mutlu(), mutluSql(), () => new Promise<string[]>(() => { /* hiç çözülmez */ }));
+      await vi.advanceTimersByTimeAsync(20_000);
+      const { sonuc } = await istek;
+      expect(atlandi(sonuc)).toEqual(['şema okunamadı']);
+      expect(sqlMetinleri()).toEqual([]);
+      expect(belgeCagrilari().map(c => c[0])).toEqual(['GelenFaturaPdfV2', 'EBelgeXMLV2']);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('şema zamanında gelirse yarış sayacı temizlenir (geride zamanlayıcı kalmaz)', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: SIMDI });
+      const { sonuc } = await tani(mutlu(), mutluSql());
+      expect('K_pdf_atlandi' in sonuc).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('sıfır GUID kimlik sayılmaz (kutu, satış, alış): neden «biçimsiz», belge çağrısı gitmez', async () => {
+      const SIFIR = '00000000-0000-0000-0000-000000000000';
+      const sql = mutluSql();
+      sql.satis = tamam([cariSatiri(SIFIR, SATIS_UUID)]);
+      sql.alis = tamam([cariSatiri(SIFIR, ALIS_UUID)]);
+      const { sonuc } = await tani(mutlu({ gelen: olculenListe([olculenFatura(1, { guid: SIFIR })]) }), sql);
+      expect(atlandi(sonuc)).toEqual(['satış kimliği biçimsiz', 'alış kimliği biçimsiz', 'kutu guid biçimsiz']);
+      expect(belgeCagrilari()).toEqual([]);
+    });
+
+    it('`cha_Guid` kolonu yok: satış / alış okuması ve onlara bağlı çağrılar atlanır; eşleme ve kutu koşar', async () => {
+      const { sonuc } = await tani(mutlu(), mutluSql(), TUM_KOLONLAR.filter(k => k !== 'cha_Guid'));
+      expect(atlandi(sonuc)).toEqual(['cha_Guid kolonu yok']);
+      expect(['K_kimlik_satis' in sonuc, 'K_kimlik_alis' in sonuc, 'K_pdf_satis' in sonuc, 'K_esleme_kutu' in sonuc, 'K_pdf_kutu' in sonuc]).toEqual([false, false, false, true, true]);
+    });
+
+    it('`cha_uuid` kolonu yok: eşleme ve uuid isteyen çağrılar atlanır, guid çağrıları koşar; sorguda uuid yok; «uuid dolu satır yok» eklenmez', async () => {
+      const sql = mutluSql();
+      sql.satis = tamam([cariSatiri(SATIS_GUID, null)]);          // sorguda uuid kolonu olmadığı için sahte satırda da uuid yok
+      sql.alis = tamam([cariSatiri(ALIS_GUID, null)]);
+      const { sonuc } = await tani(mutlu(), sql, TUM_KOLONLAR.filter(k => k !== 'cha_uuid'));
+      expect(atlandi(sonuc)).toEqual(['cha_uuid kolonu yok']);
+      expect(sqlMetinleri().every(s => !/uuid/i.test(s))).toBe(true);
+      expect(['K_esleme_kutu' in sonuc, 'K_pdf_satis' in sonuc, 'K_pdf_alis_guid' in sonuc, 'K_pdf_alis_uuid' in sonuc, 'K_xml_satis_e0' in sonuc, 'K_xml_alis' in sonuc, 'K_pdf_kutu' in sonuc, 'K_xml_kutu' in sonuc])
+        .toEqual([false, true, true, false, false, false, true, true]);
+    });
+
+    it('`cha_belge_no` kolonu yok: yalnız eşleme atlanır', async () => {
+      const { sonuc } = await tani(mutlu(), mutluSql(), TUM_KOLONLAR.filter(k => k !== 'cha_belge_no'));
+      expect(atlandi(sonuc)).toEqual(['cha_belge_no kolonu yok']);
+      expect(['K_esleme_kutu' in sonuc, 'K_pdf_satis' in sonuc, 'K_xml_kutu' in sonuc]).toEqual([false, true, true]);
+    });
+
+    it('okuma hatalı (`hata` dolu; `K_kimlik_*` yok) ile fatura yok (`hata` boş, satır yok; `K_kimlik_*` `okunan: 0`) AYRI nedenlerdir', async () => {
+      const a = await tani(mutlu(), { ...mutluSql(), satis: { rows: [], hata: `Mikro reddi ${SATIS_GUID}` } });
+      expect(atlandi(a.sonuc)).toEqual(['satış okuması hatalı: Mikro reddi <kimlik>']);
+      expect('K_kimlik_satis' in a.sonuc).toBe(false);
+      expect('K_kimlik_alis' in a.sonuc).toBe(true);
+      const b = await tani(mutlu(), { ...mutluSql(), alis: tamam([]) });
+      expect(atlandi(b.sonuc)).toEqual(['alış faturası yok']);
+      expect(b.sonuc.K_kimlik_alis).toEqual({ okunan: 0, uuidDolu: 0, secilenSira: null, secilenUuidli: null, guid: null, uuidHam: null, uuid: null, belgeTuru: null, iade: null, yasGun: null });
+    });
+
+    it('sorgu FIRLATIRSA okuma hatası sayılır ve öteki sonuçlar döner', async () => {
+      const sql = mutluSql();
+      sql.satis = () => { throw new Error('zaman aşımı'); };
+      const { sonuc } = await tani(mutlu(), sql);
+      expect(atlandi(sonuc)).toEqual(['satış okuması hatalı: Error: zaman aşımı']);
+      expect(['K_kimlik_satis' in sonuc, 'K_kimlik_alis' in sonuc, 'K_esleme_kutu' in sonuc, 'K_pdf_alis_uuid' in sonuc, 'K_pdf_kutu' in sonuc]).toEqual([false, true, true, true, true]);
+      expect('K_pdf_hata' in sonuc).toBe(false);
+    });
+
+    it('uuid dolu satır yokken guid çağrıları koşar, uuid çağrıları atlanır; seçim uuid\'li ilk satırdır', async () => {
+      const sql = mutluSql();
+      sql.satis = tamam([cariSatiri(SATIS_GUID, null)]);
+      const a = await tani(mutlu(), sql);
+      expect(atlandi(a.sonuc)).toEqual(['satışta uuid dolu satır yok']);
+      expect(a.sonuc.K_kimlik_satis).toMatchObject({ okunan: 1, uuidDolu: 0, secilenSira: 0, secilenUuidli: false, uuid: null });
+      expect(belgeCagrilari().filter(c => c[0] === 'FaturaPdfV2')[0][1]).toEqual({ Fatura_Guid: SATIS_GUID });
+      expect(belgeCagrilari().filter(c => c[0] === 'EBelgeXMLV2' && (c[1].EBelge as { EFaturaTipi: number }).EFaturaTipi === 0)).toEqual([]);
+      vi.mocked(mikroPost).mockClear();
+      const sql2 = mutluSql();
+      sql2.alis = tamam([cariSatiri(U(7), null), ALIS_SATIRI]);
+      const b = await tani(mutlu(), sql2);
+      expect(b.sonuc.K_kimlik_alis).toMatchObject({ okunan: 2, uuidDolu: 1, secilenSira: 1, secilenUuidli: true });
+      expect(belgeCagrilari()[1]).toEqual(['GelenFaturaPdfV2', { UUID: ALIS_UUID }]);
+      expect(atlandi(b.sonuc)).toBeUndefined();
+    });
+
+    it('kimlik biçimsiz: seçim yok; biçim alanları null', async () => {
+      const sql = mutluSql();
+      sql.satis = tamam([cariSatiri('kisa-kimlik', SATIS_UUID, { tarih: 'bozuk' })]);
+      const { sonuc } = await tani(mutlu(), sql);
+      expect(atlandi(sonuc)).toEqual(['satış kimliği biçimsiz']);
+      expect(sonuc.K_kimlik_satis).toEqual({ okunan: 1, uuidDolu: 1, secilenSira: null, secilenUuidli: null, guid: null, uuidHam: null, uuid: null, belgeTuru: null, iade: null, yasGun: null });
+      expect('K_pdf_satis' in sonuc).toBe(false);
+    });
+
+    it('`belgeTuru` / `iade` sayı ya da 1–3 haneli rakam dizgisi; başkası null', async () => {
+      const sql = mutluSql();
+      sql.satis = tamam([cariSatiri(SATIS_GUID, SATIS_UUID, { belgeTuru: '12', iade: 'x', tarih: '2026-12-08 10:00:00' })]);
+      sql.alis = tamam([cariSatiri(ALIS_GUID, ALIS_UUID, { belgeTuru: 3, iade: '1234', tarih: '2027-01-01' })]);
+      const { sonuc } = await tani(mutlu(), sql);
+      expect(sonuc.K_kimlik_satis).toMatchObject({ belgeTuru: 12, iade: null, yasGun: 0 });
+      expect(sonuc.K_kimlik_alis).toMatchObject({ belgeTuru: 3, iade: null, yasGun: null });
+    });
+  });
+
+  describe('süre bütçesi (istek başından 80 sn)', () => {
+    it('bütçe dolunca yeni çağrı yapılmaz; her anahtar için neden yazılır', async () => {
+      const sql = mutluSql();
+      sql.alis = () => { vi.setSystemTime(Date.now() + 75_000); return tamam([ALIS_SATIRI]); };
+      const { sonuc } = await tani(mutlu(), sql);
+      expect(atlandi(sonuc)).toEqual(SATIR_SIRASI.map(a => `${a}: süre bütçesi doldu`));
+      expect(belgeCagrilari()).toEqual([]);
+      expect(SATIR_SIRASI.some(a => a in sonuc)).toBe(false);
+    });
+
+    it('belge çağrısının seçeneği kalan sürenin yarısıyla sınırlanır (kalan 50 sn → 25 sn)', async () => {
+      const sql = mutluSql();
+      sql.alis = () => { vi.setSystemTime(Date.now() + 30_000); return tamam([ALIS_SATIRI]); };
+      await tani(mutlu(), sql);
+      const secenekler = vi.mocked(mikroPost).mock.calls.filter(c => /Pdf|XML/.test(String(c[0]))).map(c => (c[3] as { zamanAsimiMs: number }).zamanAsimiMs);
+      expect(secenekler).toHaveLength(8);
+      expect(secenekler.every(ms => ms === 25_000)).toBe(true);
+    });
+
+    it('bütçe sonda başlamadan dolmuşsa şema OKUNMAZ: neden `şema: süre bütçesi doldu` («şema okunamadı» DEĞİL); sorgu gitmez', async () => {
+      const kutu = olculenListe([olculenFatura(1), olculenFatura(2)]);
+      const { sonuc } = await tani(mutlu({ gelen: (_g, n) => { if (n === 0) vi.setSystemTime(Date.now() + 75_000); return kutu; } }), mutluSql());
+      expect(atlandi(sonuc)).toEqual(['şema: süre bütçesi doldu', 'K_pdf_kutu: süre bütçesi doldu', 'K_xml_kutu: süre bütçesi doldu']);
+      expect(vi.mocked(mikroKolonlar)).not.toHaveBeenCalled();
+      expect(sqlMetinleri()).toEqual([]);
+      expect(belgeCagrilari()).toEqual([]);
+    });
+
+    it('sorgu bütçesi dolmuşken okuma yapılmaz: neden `<anahtar>: süre bütçesi doldu`', async () => {
+      const sql = mutluSql();
+      sql.esleme = () => { vi.setSystemTime(Date.now() + 75_000); return tamam([]); };
+      const { sonuc } = await tani(mutlu(), sql);
+      expect(atlandi(sonuc)).toEqual(expect.arrayContaining(['K_kimlik_satis: süre bütçesi doldu', 'K_kimlik_alis: süre bütçesi doldu']));
+      expect(sqlMetinleri()).toHaveLength(1);
+    });
+  });
+
+  it('belge çağrısı fırlatırsa dokuz alanlı istisna nesnesi yazılır (kalan çağrılar sürer)', async () => {
+    const { sonuc } = await tani(mutlu({ pdfFatura: () => { throw new Error('ağ koptu'); } }), mutluSql());
+    const istisna = { httpOk: false, httpDurum: 0, isError: null, hata: 'Error: ağ koptu', sekil: 'yok', govdeVar: false, enUzunDizgi: null, icerikGibi: null, metinler: [] };
+    expect([sonuc.K_pdf_satis, sonuc.K_pdf_alis_guid]).toEqual([istisna, istisna]);
+    expect((sonuc.K_pdf_alis_uuid as { govdeVar: boolean }).govdeVar).toBe(true);
+  });
+
+  it('sonda bloğunda beklenmeyen hata → `K_pdf_hata`; A–J sonuçları yine döner', async () => {
+    vi.stubEnv('OPS_SUMMARY_TOKEN', JETON);
+    const d = ucKur(mutlu());
+    vi.mocked(mikroKolonlar).mockImplementation((async () => { throw new Error(`şema patladı ${SATIS_GUID}`); }) as unknown as typeof mikroKolonlar);
+    sqlKur(mutluSql());
+    const res = await d.cagir('GET', '/api/mikro/ebelge-tani', undefined, undefined, { headers: { 'x-ops-token': JETON }, query: { pdf: '1' } });
+    expect(res.kod).toBe(200);
+    const sonuc = (res.govde as { sonuc: Record<string, unknown> }).sonuc;
+    expect(sonuc.K_pdf_hata).toBe('Error: şema patladı <kimlik>');
+    expect(Object.keys(sonuc).slice(0, 7)).toEqual(ESKI_ANAHTARLAR);
+    expect((sonuc.G_zarf_ici as { ok: boolean }).ok).toBe(true);
+  });
+
+  it('`?pdf=1&kimlik=1` birlikte: iki küme de var, sıra korunur (A–J, K_durum_*, sonra sondalar); yazım yok', async () => {
+    const { d, sonuc } = await tani(mutlu({ durum: gibYaniti('1300', 'Başarıyla tamamlandı') }), mutluSql(), TUM_KOLONLAR, { pdf: '1', kimlik: '1' });
+    expect(Object.keys(sonuc)).toEqual([...ESKI_ANAHTARLAR, 'K_durum_guid', 'K_durum_zarf', 'K_durum_irs_atlandi', 'K_esleme_kutu', 'K_kimlik_satis', 'K_kimlik_alis', ...SATIR_SIRASI]);
+    expect(d.yazilan).toEqual([]);
+    expect(denetimler(d)).toEqual([]);
+  });
+
+  it('`?kimlik=1` davranışı: `K_durum_*` anahtarları yeni anahtarlar olmadan aynen gelir', async () => {
+    const { sonuc } = await tani(mutlu({ durum: gibYaniti('1300', 'Başarıyla tamamlandı') }), mutluSql(), TUM_KOLONLAR, { kimlik: '1' });
+    expect(Object.keys(sonuc).slice(0, 9)).toEqual([...ESKI_ANAHTARLAR, 'K_durum_guid', 'K_durum_zarf']);
   });
 });

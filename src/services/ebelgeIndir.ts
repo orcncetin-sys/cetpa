@@ -69,8 +69,8 @@ function dosyaIndir(blob: Blob, ad: string) {
  * Belgeyi Mikro'dan çekip indirir.
  * @returns başarılıysa `null`, aksi halde KULLANICIYA GÖSTERİLECEK hata metni.
  *
- * Sunucu "başarılı ama boş" durumunu artık kendisi yakalayıp açıklayıcı hata
- * döndürüyor (SRV GİB yetkisi) — buradaki biçim kontrolü son çare olarak kalır.
+ * Sunucu "başarılı ama boş" durumunu artık kendisi yakalayıp ölçülen yanıt şekliyle
+ * hata döndürüyor (neden tahmin etmez) — buradaki biçim kontrolü son çare olarak kalır.
  *
  * Rol, ucun kapısından geçemiyorsa istek ATILMAZ ve yetki metni döner (rol küresel depodan okunur).
  */

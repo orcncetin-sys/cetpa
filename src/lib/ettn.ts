@@ -8,8 +8,11 @@
  * `src/lib/gibDurum.ts`'teki katı yerel kopya bu işte DEĞİŞMEDİ (ayrı iş).
  */
 
+/** GUID'in çevresindeki boşluğu ve süslü parantezi soyar; harf büyüklüğü KORUNUR (Mikro'ya gidecek kimlik: Mikro'nun verdiği yazımla
+ *  gönderilir). Karşılaştırma için `guidAnahtari` kullanılır. Süslü parantez soyucunun TEK yeri burasıdır. */
+export const guidParantezsiz = (v: unknown): string => String(v ?? '').trim().replace(/^\{|\}$/g, '');
 /** GUID karşılaştırma anahtarı: süslü parantez ve harf büyüklüğü farkı eşleşmeyi bozmasın. */
-export const guidAnahtari = (v: unknown): string => String(v ?? '').trim().replace(/^\{|\}$/g, '').toLowerCase();
+export const guidAnahtari = (v: unknown): string => guidParantezsiz(v).toLowerCase();
 export const guidBicimli = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(v);
 
 /** ETTN biçimi (36 karakter, onaltılık + tire; sıfır GUID değil) — yalnız bu biçimdeki değer Mikro'ya gönderilir. */

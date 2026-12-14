@@ -32,6 +32,7 @@ import {
   OKUMA_ARIZASI_ESIK,
 } from '../../mikro/eslemeFatura.js';
 import { eBelgeleriNormalize } from '../../mikro/eBelge.js';
+import { ebelgeGovdesi, GOVDE_ESIGI, govdeYokIletisi } from '../../mikro/ebelgeGovde.js';
 import { ilkBes, kaynaksizNotu, kaynaksizIsaretNotu, kaynaksizEsikNotu } from '../../mikro/faturadanSiparisNotu.js';
 import { MF_KAYNAKSIZ_ESIGI, mfKaynaksizIsaretle } from '../../mikro/mfKaynaksizIsareti.js';
 import type { MikroRouteCtx } from '../mikroRoutes.js';
@@ -802,26 +803,6 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
       res.status(500).json({ success: false, error: 'Mükellef sorgulanamadı.' });
     }
   });
-  /** Mikro e-belge yanıtından belge gövdesini (base64 PDF / UBL XML) çıkar.
-   *  Alan adı Mikro sürümüne göre değiştiği için en uzun string alan aranır. */
-  const ebelgeGovdesi = (data: unknown, minUzunluk: number): string | null => {
-    if (typeof data === 'string') return data.length > minUzunluk ? data : null;
-    if (data && typeof data === 'object') {
-      for (const v of Object.values(data)) {
-        if (typeof v === 'string' && v.length > minUzunluk) return v;
-      }
-    }
-    return null;
-  };
-  /** Mikro "başarılı ama BOŞ" dönebiliyor: IsError=false, Data={} — istek kabul
-   *  edilmiş ama belge gelmemiştir. Bunu success:true olarak geçirirsek istemci
-   *  "Yanıt beklenen biçimde değil" gibi anlamsız bir hata gösteriyor. Gerçek
-   *  sebebi burada, tek yerde söylüyoruz (iki uç da aynı metni kullanır). */
-  const EBELGE_BOS_HATA =
-    'Mikro isteği kabul etti ama belge içeriği dönmedi. En olası neden: Mikro SRV ' +
-    'kullanıcısında GİB e-fatura yetkisi yok (aynı kök neden e-belge uçlarındaki ' +
-    '400 hatalarını da açıklıyor). Mikro tarafında SRV kullanıcısına e-belge ' +
-    'yetkisi verildikten sonra tekrar deneyin.';
   /** POST /api/mikro/ebelge/pdf — belgenin RESMİ PDF'i (base64)
    *  Body: { uuid?: string, faturaGuid?: string }
    *  uuid → GelenFaturaPdfV2 (gelen), faturaGuid → FaturaPdfV2 (giden).
@@ -838,13 +819,15 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
       return res.status(400).json({ success: false, error: 'uuid (gelen) veya faturaGuid (giden) gerekli.' });
     }
     try {
+      const yontem = gecerli(uuid) ? 'GelenFaturaPdfV2' : 'FaturaPdfV2';
       const { ok, data } = gecerli(uuid)
         ? await gelenFaturaPdf({ UUID: uuid })
         : await faturaPdf({ Fatura_Guid: guid });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
-      if (!ebelgeGovdesi(r0.Data, 500)) return res.status(502).json({ success: false, error: EBELGE_BOS_HATA });
-      res.json({ success: true, data: r0.Data });
+      const govde = ebelgeGovdesi(r0.Data, GOVDE_ESIGI.pdf, 'pdf');
+      if (govde === null) return res.status(502).json({ success: false, error: govdeYokIletisi(yontem, r0) });
+      res.json({ success: true, data: govde });
     } catch (err) {
       console.error('[ebelge/pdf]', err);
       res.status(500).json({ success: false, error: 'PDF alınamadı.' });
@@ -875,8 +858,9 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
       });
       const r0 = ((data as Record<string, unknown>)?.result as Record<string, unknown>[])?.[0];
       if (!ok || !r0 || r0.IsError) return res.status(502).json({ success: false, error: mikroHata(data) });
-      if (!ebelgeGovdesi(r0.Data, 200)) return res.status(502).json({ success: false, error: EBELGE_BOS_HATA });
-      res.json({ success: true, data: r0.Data });
+      const govde = ebelgeGovdesi(r0.Data, GOVDE_ESIGI.xml, 'xml');
+      if (govde === null) return res.status(502).json({ success: false, error: govdeYokIletisi('EBelgeXMLV2', r0) });
+      res.json({ success: true, data: govde });
     } catch (err) {
       console.error('[ebelge/xml]', err);
       res.status(500).json({ success: false, error: 'XML alınamadı.' });

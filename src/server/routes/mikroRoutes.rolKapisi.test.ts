@@ -1345,6 +1345,103 @@ describe('ebelge/pdf + ebelge/xml işleyicisi — kimlik biçimi (karar turu iş
   });
 });
 
+describe('ebelge/pdf + ebelge/xml işleyicisi — gövde çıkarımı ve dürüst hata iletisi (şartname P1 / P2)', () => {
+  const KIMLIK = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const PDF = 'JVBERi0' + 'A'.repeat(700);
+  const XML = '<?xml version="1.0"?>' + '<a>x</a>'.repeat(60);
+  const yanit = (...alanlar: [] | [unknown]) => vi.mocked(mikroPost).mockResolvedValueOnce(
+    { ok: true, status: 200, data: { result: [alanlar.length ? { IsError: false, Data: alanlar[0] } : { IsError: false }] } } as never);
+  const iletiOnek = 'Mikro isteği kabul etti ama belge içeriği dönmedi';
+
+  it('PDF: iç içe `{ list: [{ pdf }] }` gövdesi bulunur ve ÇIKARILAN dizgi döner', async () => {
+    const duz = duzenekKur();
+    yanit({ list: [{ pdf: PDF }] });
+    const y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect(y.kod).toBe(200);
+    expect(y.govde).toEqual({ success: true, data: PDF });
+  });
+
+  it('PDF: `{ PDF: uzun }` düz dizgi olarak döner', async () => {
+    const duz = duzenekKur();
+    yanit({ PDF });
+    const y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect(y.kod).toBe(200);
+    expect((y.govde as { data: unknown }).data).toBe(PDF);
+  });
+
+  it('PDF: gövde yoksa 502 ve ölçülen şekil (yetki tahmini yok)', async () => {
+    const duz = duzenekKur();
+    yanit({});
+    let y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect(y.kod).toBe(502);
+    expect((y.govde as { error: string }).error).toBe(`${iletiOnek} (GelenFaturaPdfV2; yanıt şekli: nesne{IsError: mantıksal, Data: nesne{}}).`);
+    yanit();
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect((y.govde as { error: string }).error).toBe(`${iletiOnek} (GelenFaturaPdfV2; yanıt şekli: nesne{IsError: mantıksal}).`);
+    yanit({ durum: 'Belge bulunamadı' });
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect((y.govde as { error: string }).error).toBe(`${iletiOnek} (GelenFaturaPdfV2; yanıt şekli: nesne{IsError: mantıksal, Data: nesne{durum: dizgi(16)}}; Mikro metni: «Belge bulunamadı»).`);
+    yanit('Belge bulunamadı');
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect((y.govde as { error: string }).error).toBe(`${iletiOnek} (GelenFaturaPdfV2; yanıt şekli: nesne{IsError: mantıksal, Data: dizgi(16)}; Mikro metni: «Belge bulunamadı»).`);
+  });
+
+  it('kısa Mikro metnindeki kimlik maskelenir; derin gizli içerik iletide görünmez; `yetki` sözcüğü yok', async () => {
+    const duz = duzenekKur();
+    yanit({ durum: `Belge ${KIMLIK} yok` });
+    let y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    const e1 = (y.govde as { error: string }).error;
+    expect(e1).toContain('«Belge <kimlik> yok»');
+    expect(e1).not.toContain(KIMLIK);
+    yanit({ a: { b: { c: { d: { e: { f: 'GIZLI' + 'x'.repeat(700) } } } } } });
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    const e2 = (y.govde as { error: string }).error;
+    expect(e2).toBe(`${iletiOnek} (GelenFaturaPdfV2; yanıt şekli: nesne{IsError: mantıksal, Data: nesne{a: nesne{b: nesne{c: nesne{…}}}}}).`);
+    expect(e2).not.toContain('GIZLI');
+    for (const e of [e1, e2]) expect(e.toLocaleLowerCase('tr-TR')).not.toContain('yetki');
+  });
+
+  it('`faturaGuid` ile istekte ileti FaturaPdfV2 der', async () => {
+    const duz = duzenekKur();
+    yanit({});
+    const y = await duz.cagir('POST', `${P}/ebelge/pdf`, { faturaGuid: KIMLIK });
+    expect(y.kod).toBe(502);
+    expect((y.govde as { error: string }).error).toContain('(FaturaPdfV2; yanıt şekli:');
+  });
+
+  it('XML: gövdeli → 200 düz dizgi; gövdesiz → 502 EBelgeXMLV2', async () => {
+    const duz = duzenekKur();
+    yanit({ list: [{ xml: XML }] });
+    let y = await duz.cagir('POST', `${P}/ebelge/xml`, { uuid: KIMLIK });
+    expect(y.kod).toBe(200);
+    expect(y.govde).toEqual({ success: true, data: XML });
+    yanit({});
+    y = await duz.cagir('POST', `${P}/ebelge/xml`, { uuid: KIMLIK });
+    expect(y.kod).toBe(502);
+    expect((y.govde as { error: string }).error).toBe(`${iletiOnek} (EBelgeXMLV2; yanıt şekli: nesne{IsError: mantıksal, Data: nesne{}}).`);
+  });
+
+  it('tür tercihi uçta: aynı yanıtta daha UZUN bir HTML dizgisi varken XML ucu XML\'i, PDF ucu PDF\'i döndürür', async () => {
+    const duz = duzenekKur();
+    const HTML = '<html>' + 'x'.repeat(3000) + '</html>';
+    yanit({ html: HTML, xml: XML, pdf: PDF });
+    let y = await duz.cagir('POST', `${P}/ebelge/xml`, { uuid: KIMLIK });
+    expect(y.govde).toEqual({ success: true, data: XML });
+    yanit({ html: HTML, xml: XML, pdf: PDF });
+    y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect(y.govde).toEqual({ success: true, data: PDF });
+  });
+
+  it('`IsError: true` dalı aynen: Mikro iletisi', async () => {
+    const duz = duzenekKur();
+    vi.mocked(mikroPost).mockResolvedValueOnce({ ok: true, status: 200, data: { result: [{ IsError: true, ErrorMessage: 'Mikro reddetti' }] } } as never);
+    const y = await duz.cagir('POST', `${P}/ebelge/pdf`, { uuid: KIMLIK });
+    expect(y.kod).toBe(502);
+    expect((y.govde as { error: string }).error).toContain('Mikro reddetti');
+    expect((y.govde as { error: string }).error).not.toContain(iletiOnek);
+  });
+});
+
 describe('evrak/kaydet işleyicisi — beyaz liste tabloyla aynı (kapıdan geçen tanınmayan yöntem Mikro\'ya GİTMEZ)', () => {
   it('tanınmayan / miras anahtar yöntem 400; tablodaki yöntem Mikro\'ya iletilir', async () => {
     const duz = duzenekKur();
