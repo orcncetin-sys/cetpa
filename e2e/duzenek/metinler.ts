@@ -9,6 +9,7 @@
 import { oc } from '../../src/i18n/ortak';
 import { ac } from '../../src/i18n/accounting';
 import { op } from '../../src/i18n/orders';
+import { dc } from '../../src/i18n/dashboard';
 import { translations } from '../../src/translations';
 import { MUHASEBE_MENU } from '../../src/lib/muhasebeMenu';
 
@@ -42,6 +43,12 @@ export const METIN = {
     satinAlma: 'Satınalma Yönetimi',                     // src/components/PurchasingModule.tsx:646 (bileşen içi sabit)
     yevmiyeDefteri: ac(true).journalBook,                // src/i18n/accounting.ts:31
     mizan: ac(true).trialBalance,                        // src/i18n/accounting.ts:13 (sekme başlığı «Mizan»)
+  },
+  /** Pano «Sipariş Durumu» kartı. */
+  siparisDurumu: {
+    baslik: oc(true).siparis_durumu,                     // src/i18n/ortak.ts: siparis_durumu
+    tumunuGor: dc(true).tumunu_gor_2,                    // src/i18n/dashboard.ts: tumunu_gor_2
+    bekliyor: 'Bekliyor',                                // src/pages/DashboardPage.tsx (`statusConfig` labelTR; bileşen içi sabit)
   },
   /** Ekran içi arama kutuları (yer tutucu) ve bir okuma eyleminin görünür sonucu. */
   ara: {

@@ -88,18 +88,23 @@ export default function SonSenkronRozeti({ currentLanguage, onNavigate }: Props)
       ? 'bg-green-50 text-green-700 border-green-200'
       : 'bg-gray-100 text-gray-600 border-gray-200';
 
-  return (
-    <button
-      onClick={onNavigate}
-      title={
-        (tr ? 'Son işlem: ' : 'Last operation: ') + enSon.islem +
-        (bayat ? (tr ? ' — gece senkronu çalışmamış olabilir' : ' — nightly sync may have failed') : '')
-      }
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition-colors ${renk} ${onNavigate ? 'cursor-pointer hover:brightness-95' : 'cursor-default'}`}
-    >
+  const ipucu =
+    (tr ? 'Son işlem: ' : 'Last operation: ') + enSon.islem +
+    (bayat ? (tr ? ' — gece senkronu çalışmamış olabilir' : ' — nightly sync may have failed') : '');
+  const sinif = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition-colors ${renk}`;
+  const icerik = (
+    <>
       {bayat || !enSon.basarili ? <AlertTriangle className="w-3.5 h-3.5" /> : <History className="w-3.5 h-3.5" />}
       <span>{tr ? 'Mikro senkron: ' : 'Mikro sync: '}{zamanFarki(yas, tr)}</span>
       {bayat && <span className="font-bold">{tr ? '· BAYAT' : '· STALE'}</span>}
+    </>
+  );
+
+  // Gidilecek yer yoksa rozet yalnız bilgidir: düğme çizilmez.
+  if (!onNavigate) return <div title={ipucu} className={sinif}>{icerik}</div>;
+  return (
+    <button onClick={onNavigate} title={ipucu} className={`${sinif} cursor-pointer hover:brightness-95`}>
+      {icerik}
     </button>
   );
 }

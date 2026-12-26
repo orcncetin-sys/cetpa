@@ -167,6 +167,32 @@ interface Props {
   setGlobalSearchOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
+/** Tıklanabilirlik izlenimi veren sınıf: erişilemeyen hedefin kutusunda çizilmez (`apple-card` kalır). */
+const tiklamaVaadi = (sinif: string): boolean =>
+  sinif === 'cursor-pointer' || sinif === 'group' || sinif.startsWith('hover:') || sinif.startsWith('group-hover:');
+
+/**
+ * Bilgi taşıyan gezinme kutusu: `acik` ise tıklanabilir öğe (`klavyeli` ise `role="button"` taşıyan `div`, değilse `button`);
+ * değilse AYNI içerik tıklanamaz bir `div` olur (etkileşim sınıfı, rol, odak ve ipucu olmadan). Erişim kararını çağıran verir.
+ */
+function GezinmeKutusu({ acik, git, className, title, type, klavyeli, children }: {
+  acik: boolean;
+  git: () => void;
+  className: string;
+  title?: string;
+  type?: 'button';
+  klavyeli?: boolean;
+  children: React.ReactNode;
+}) {
+  if (!acik) return <div className={className.split(' ').filter(s => !tiklamaVaadi(s)).join(' ')}>{children}</div>;
+  if (klavyeli) {
+    return (
+      <div onClick={git} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && git()} className={className}>{children}</div>
+    );
+  }
+  return <button type={type} onClick={git} title={title} className={className}>{children}</button>;
+}
+
 export default function DashboardPage(props: Props) {
   const {
     currentLanguage, currentT, dashT, activeTab, darkMode, kpiCurrency, setKpiCurrency,
@@ -252,7 +278,7 @@ export default function DashboardPage(props: Props) {
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     {/* Mikro verisinin tazeliği — gece senkronu sessizce durursa
                         burada görünür. Tıklayınca ERP Hub'a gider. */}
-                    <SonSenkronRozeti currentLanguage={currentLanguage} onNavigate={() => setActiveTab('settings')} />
+                    <SonSenkronRozeti currentLanguage={currentLanguage} onNavigate={canAccess('settings') ? () => setActiveTab('settings') : undefined} />
                     <DashboardAnalysis currentLanguage={currentLanguage} data={{
                       orders: filteredOrders, // Analiz modülü için native veriler yeterli olabilir, ancak gerekirse combinedOrders verilir.
                       leads: filteredLeads,
@@ -368,7 +394,7 @@ export default function DashboardPage(props: Props) {
                   // hakem turu: aynı ekranda üç farklı düşük-stok kapısı).
                   { label: dashT.inventory_label, value: inventory.length, ready: inventoryCountReady, icon: List, color: 'text-purple-500', bg: 'bg-purple-50', sub: `${dusukStok.dusuk.length} ${dashT.low_stock}`, tab: 'inventory', delta: null },
                 ].map((kpi, i) => (
-                  <button key={i} onClick={() => setActiveTab(kpi.tab)}
+                  <GezinmeKutusu key={i} acik={canAccess(kpi.tab)} git={() => setActiveTab(kpi.tab)}
                     className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.02] transition-all duration-150 cursor-pointer group flex flex-col min-h-[130px]">
                     <div className="flex items-start justify-between mb-2">
                       <div className={`w-9 h-9 rounded-xl ${kpi.bg} flex items-center justify-center`}>
@@ -386,10 +412,12 @@ export default function DashboardPage(props: Props) {
                     )}
                     <p className="text-xs font-semibold text-gray-500 mt-1">{kpi.label}</p>
                     <p className="text-[10px] text-gray-400 mt-0.5">{kpi.sub}</p>
-                    <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                      <ChevronRight className="w-3 h-3" />{oc(currentLanguage).detaya_git}
-                    </p>
-                  </button>
+                    {canAccess(kpi.tab) && (
+                      <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                        <ChevronRight className="w-3 h-3" />{oc(currentLanguage).detaya_git}
+                      </p>
+                    )}
+                  </GezinmeKutusu>
                 ))}
                 {/* Revenue KPI with currency toggle + delta */}
                 {(() => {
@@ -490,9 +518,11 @@ export default function DashboardPage(props: Props) {
                           </div>
                         );
                       })()}
-                      <button onClick={() => setActiveTab('reports')} className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                        <ChevronRight className="w-3 h-3" />{oc(currentLanguage).detaya_git}
-                      </button>
+                      {canAccess('reports') && (
+                        <button onClick={() => setActiveTab('reports')} className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                          <ChevronRight className="w-3 h-3" />{oc(currentLanguage).detaya_git}
+                        </button>
+                      )}
                     </div>
                   );
                 })()}
@@ -544,10 +574,7 @@ export default function DashboardPage(props: Props) {
                 return (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {/* ── 7-Day Revenue card — with currency toggle ── */}
-                    <div
-                      onClick={() => setActiveTab('reports')}
-                      role="button" tabIndex={0}
-                      onKeyDown={e => e.key === 'Enter' && setActiveTab('reports')}
+                    <GezinmeKutusu klavyeli acik={canAccess('reports')} git={() => setActiveTab('reports')}
                       className="apple-card p-4 cursor-pointer hover:shadow-md hover:scale-[1.02] transition-all duration-150 group flex flex-col min-h-[130px]"
                     >
                       <div className="flex items-center justify-between mb-2">
@@ -579,7 +606,7 @@ export default function DashboardPage(props: Props) {
                           {weekRevenueT.bilinmeyen} {dc(currentLanguage).kaydin_tutari_okunamadi}
                         </p>
                       )}
-                    </div>
+                    </GezinmeKutusu>
 
                     {/* ── Remaining plain cards ── */}
                     {[
@@ -590,7 +617,7 @@ export default function DashboardPage(props: Props) {
                         color: pendingCount > 5 ? 'text-amber-600' : 'text-gray-600',
                         bg:   pendingCount > 5 ? 'bg-amber-50' : 'bg-gray-50',
                         sub:  pendingCount > 5 ? (dc(currentLanguage).acil) : (currentLanguage === 'tr' ? 'Normal' : 'Normal'),
-                        onClick: () => setActiveTab('orders'),
+                        tab: 'orders',
                       },
                       {
                         icon: AlertTriangle,
@@ -606,7 +633,7 @@ export default function DashboardPage(props: Props) {
                               + (stokDenetlenemeyen > 0
                                 ? (currentLanguage === 'tr' ? ` · ${stokDenetlenemeyen} kalem denetlenemedi` : ` · ${stokDenetlenemeyen} unchecked`)
                                 : ''),
-                        onClick: () => setActiveTab('inventory'),
+                        tab: 'inventory',
                       },
                       {
                         icon: Truck,
@@ -615,14 +642,15 @@ export default function DashboardPage(props: Props) {
                         color: 'text-blue-600',
                         bg:   'bg-blue-50',
                         sub:  dc(currentLanguage).kargoya_verilen,
-                        onClick: () => setActiveTab('lojistik'),
+                        tab: 'lojistik',
                       },
                     ].map((stat, i) => {
                       const Icon = stat.icon;
                       return (
-                        <button
+                        <GezinmeKutusu
                           key={i}
-                          onClick={stat.onClick}
+                          acik={canAccess(stat.tab)}
+                          git={() => setActiveTab(stat.tab)}
                           className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.02] transition-all duration-150 group flex flex-col min-h-[130px]"
                         >
                           <div className={`w-9 h-9 rounded-xl ${stat.bg} flex items-center justify-center mb-2`}>
@@ -631,7 +659,7 @@ export default function DashboardPage(props: Props) {
                           <p className={`text-2xl font-bold ${stat.color} mt-auto`}>{stat.value}</p>
                           <p className="text-[10px] font-semibold text-gray-500 mt-0.5 truncate">{stat.label}</p>
                           <p className="text-[10px] text-gray-400 truncate">{stat.sub}</p>
-                        </button>
+                        </GezinmeKutusu>
                       );
                     })}
                   </div>
@@ -767,12 +795,14 @@ export default function DashboardPage(props: Props) {
                         <Receipt className="w-3.5 h-3.5" />
                         {dc(currentLanguage).yaklasan_vergi_tarihleri}
                       </p>
-                      <button
-                        onClick={() => setActiveTab('vergi')}
-                        className="text-[10px] font-bold text-amber-600 hover:text-amber-800 transition-colors flex items-center gap-0.5"
-                      >
-                        {oc(currentLanguage).tumu} <ChevronRight className="w-3 h-3" />
-                      </button>
+                      {canAccess('vergi') && (
+                        <button
+                          onClick={() => setActiveTab('vergi')}
+                          className="text-[10px] font-bold text-amber-600 hover:text-amber-800 transition-colors flex items-center gap-0.5"
+                        >
+                          {oc(currentLanguage).tumu} <ChevronRight className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                     <div className="space-y-2">
                       {dashVergiDeadlines.map(d => {
@@ -1032,9 +1062,7 @@ export default function DashboardPage(props: Props) {
                 return (
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {/* ── AOV card — with currency toggle ── */}
-                    <div onClick={() => setActiveTab('reports')}
-                      role="button" tabIndex={0}
-                      onKeyDown={e => e.key === 'Enter' && setActiveTab('reports')}
+                    <GezinmeKutusu klavyeli acik={canAccess('reports')} git={() => setActiveTab('reports')}
                       className="apple-card p-4 cursor-pointer hover:shadow-md hover:scale-[1.02] transition-all duration-150 group flex flex-col">
                       <div className="flex items-center justify-between mb-2">
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center flex-shrink-0">
@@ -1060,7 +1088,7 @@ export default function DashboardPage(props: Props) {
                       {kaynaksizNotu42 && <p data-mf-kaynaksiz-notu="pano-p42" className="text-[10px] text-amber-700 mt-0.5">{kaynaksizNotu42}</p>}
                       <p className="text-[10px] font-semibold text-gray-500 mt-1">{dc(currentLanguage).ort_siparis_degeri}</p>
                       <p className="text-[10px] text-gray-400">AOV</p>
-                    </div>
+                    </GezinmeKutusu>
 
                     {/* ── Remaining plain KPI cards ── */}
                     {[
@@ -1074,7 +1102,7 @@ export default function DashboardPage(props: Props) {
                         icon: CheckCircle2,
                         color: teslimat.oran === null ? 'text-gray-400' : teslimat.oran > 80 ? 'text-emerald-600' : 'text-amber-600',
                         bg: teslimat.oran === null ? 'bg-gray-50' : teslimat.oran > 80 ? 'bg-emerald-50' : 'bg-amber-50',
-                        onClick: () => setActiveTab('orders'),
+                        tab: 'orders',
                       },
                       {
                         label: dc(currentLanguage).musteri_donusumu,
@@ -1085,7 +1113,7 @@ export default function DashboardPage(props: Props) {
                         icon: TrendingUp,
                         color: donusum.oran === null ? 'text-gray-400' : donusum.oran > 20 ? 'text-blue-600' : 'text-gray-400',
                         bg: donusum.oran === null ? 'bg-gray-50' : donusum.oran > 20 ? 'bg-blue-50' : 'bg-gray-50',
-                        onClick: () => setActiveTab('crm'),
+                        tab: 'crm',
                       },
                       {
                         label: dc(currentLanguage).tekrar_eden_alici,
@@ -1094,12 +1122,12 @@ export default function DashboardPage(props: Props) {
                           ? (currentLanguage === 'tr' ? `${tekrar.isimsiz} siparişte müşteri adı yok` : `${tekrar.isimsiz} order(s) without customer name`)
                           : (dc(currentLanguage).birden_fazla_siparis),
                         icon: Users, color: 'text-purple-600', bg: 'bg-purple-50',
-                        onClick: () => setActiveTab('crm'),
+                        tab: 'crm',
                       },
                     ].map((stat, i) => {
                       const Icon = stat.icon;
                       return (
-                        <button key={i} onClick={stat.onClick}
+                        <GezinmeKutusu key={i} acik={canAccess(stat.tab)} git={() => setActiveTab(stat.tab)}
                           className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.02] transition-all duration-150 group flex flex-col">
                           <div className={`w-9 h-9 rounded-xl ${stat.bg} flex items-center justify-center flex-shrink-0 mb-2`}>
                             <Icon className={`w-4 h-4 ${stat.color}`} />
@@ -1107,7 +1135,7 @@ export default function DashboardPage(props: Props) {
                           <p className={`text-xl font-bold ${stat.color} mt-auto`}>{stat.value}</p>
                           <p className="text-[10px] font-semibold text-gray-500 mt-0.5 truncate">{stat.label}</p>
                           <p className="text-[10px] text-gray-400 truncate">{stat.sub}</p>
-                        </button>
+                        </GezinmeKutusu>
                       );
                     })}
                   </div>
@@ -1355,13 +1383,15 @@ export default function DashboardPage(props: Props) {
                             <span className="text-gray-400 shrink-0">{(s as unknown as Record<string, string>).cargoFirm || '—'}</span>
                           </div>
                         ))}
-                        <button
-                          onClick={() => setActiveTab('lojistik')}
-                          className="text-[10px] text-brand font-bold flex items-center gap-1 mt-1"
-                        >
-                          <ChevronRight className="w-3 h-3" />
-                          {dc(currentLanguage).tum_sevkiyatlar}
-                        </button>
+                        {canAccess('lojistik') && (
+                          <button
+                            onClick={() => setActiveTab('lojistik')}
+                            className="text-[10px] text-brand font-bold flex items-center gap-1 mt-1"
+                          >
+                            <ChevronRight className="w-3 h-3" />
+                            {dc(currentLanguage).tum_sevkiyatlar}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1370,61 +1400,69 @@ export default function DashboardPage(props: Props) {
 
               {/* ── New ERP Module Quick-Status Strip ── */}
               {(() => {
+                // Dört kartın hiçbiri çizilmeyecekse kabı da çizilmez.
+                if (!['ebelge', 'muhasebe', 'vergi', 'bakim'].some(canAccess)) return null;
                 return (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {/* E-Belge status — sekmeye erişemeyen rolde çizilmez (H2: Satış / Lojistik); koşul bileşende, `canAccess` zorunlu */}
                     <EBelgeDurumKarti canAccess={canAccess} setActiveTab={setActiveTab} currentLanguage={currentLanguage} />
 
                     {/* Kasa balance */}
-                    <button onClick={() => setActiveTab('muhasebe')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                    {canAccess('muhasebe') && (
+                      <button onClick={() => setActiveTab('muhasebe')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
+                            <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                          </div>
+                          <span className="text-xs font-bold text-gray-500 uppercase truncate">{dc(currentLanguage).kasa}</span>
                         </div>
-                        <span className="text-xs font-bold text-gray-500 uppercase truncate">{dc(currentLanguage).kasa}</span>
-                      </div>
-                      <p className="text-xl font-bold text-gray-900 mt-auto">
-                        {dc(currentLanguage).kasa_yonetimi}
-                      </p>
-                      <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).gunluk_kapanis_ve_hareketler}</p>
-                      <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                        <ChevronRight className="w-3 h-3" />{dc(currentLanguage).kasaya_git}
-                      </p>
-                    </button>
+                        <p className="text-xl font-bold text-gray-900 mt-auto">
+                          {dc(currentLanguage).kasa_yonetimi}
+                        </p>
+                        <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).gunluk_kapanis_ve_hareketler}</p>
+                        <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                          <ChevronRight className="w-3 h-3" />{dc(currentLanguage).kasaya_git}
+                        </p>
+                      </button>
+                    )}
 
                     {/* Vergi Takvimi — overdue count */}
-                    <button onClick={() => setActiveTab('vergi')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
-                          <Receipt className="w-3.5 h-3.5 text-amber-600" />
+                    {canAccess('vergi') && (
+                      <button onClick={() => setActiveTab('vergi')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
+                            <Receipt className="w-3.5 h-3.5 text-amber-600" />
+                          </div>
+                          <span className="text-xs font-bold text-gray-500 uppercase truncate">{oc(currentLanguage).vergi_takvimi}</span>
                         </div>
-                        <span className="text-xs font-bold text-gray-500 uppercase truncate">{oc(currentLanguage).vergi_takvimi}</span>
-                      </div>
-                      <p className="text-xl font-bold text-gray-900 mt-auto">
-                        {dc(currentLanguage).beyanname_takibi}
-                      </p>
-                      <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).kdv_muhtasar_sgk_gecici_vergi}</p>
-                      <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                        <ChevronRight className="w-3 h-3" />{dc(currentLanguage).takvimi_gor}
-                      </p>
-                    </button>
+                        <p className="text-xl font-bold text-gray-900 mt-auto">
+                          {dc(currentLanguage).beyanname_takibi}
+                        </p>
+                        <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).kdv_muhtasar_sgk_gecici_vergi}</p>
+                        <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                          <ChevronRight className="w-3 h-3" />{dc(currentLanguage).takvimi_gor}
+                        </p>
+                      </button>
+                    )}
 
                     {/* Bakım — upcoming */}
-                    <button onClick={() => setActiveTab('bakim')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
-                      <div className="flex items-center gap-2 mb-2">
-                        <div className="w-7 h-7 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
-                          <Wrench className="w-3.5 h-3.5 text-orange-600" />
+                    {canAccess('bakim') && (
+                      <button onClick={() => setActiveTab('bakim')} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all group flex flex-col min-h-[120px]">
+                        <div className="flex items-center gap-2 mb-2">
+                          <div className="w-7 h-7 rounded-lg bg-orange-50 flex items-center justify-center flex-shrink-0">
+                            <Wrench className="w-3.5 h-3.5 text-orange-600" />
+                          </div>
+                          <span className="text-xs font-bold text-gray-500 uppercase truncate">{dc(currentLanguage).bakim}</span>
                         </div>
-                        <span className="text-xs font-bold text-gray-500 uppercase truncate">{dc(currentLanguage).bakim}</span>
-                      </div>
-                      <p className="text-xl font-bold text-gray-900 mt-auto">
-                        {dc(currentLanguage).ekipman_bakimi}
-                      </p>
-                      <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).onleyici_duzeltici_acil_is_emirleri}</p>
-                      <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
-                        <ChevronRight className="w-3 h-3" />{dc(currentLanguage).is_emirlerine_git}
-                      </p>
-                    </button>
+                        <p className="text-xl font-bold text-gray-900 mt-auto">
+                          {dc(currentLanguage).ekipman_bakimi}
+                        </p>
+                        <p className="text-[10px] text-gray-400 mt-0.5 truncate">{dc(currentLanguage).onleyici_duzeltici_acil_is_emirleri}</p>
+                        <p className="text-[10px] text-brand mt-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                          <ChevronRight className="w-3 h-3" />{dc(currentLanguage).is_emirlerine_git}
+                        </p>
+                      </button>
+                    )}
                   </div>
                 );
               })()}
@@ -1548,9 +1586,11 @@ export default function DashboardPage(props: Props) {
                       <h3 className={cn("text-[10px] font-bold uppercase tracking-wider", darkMode ? "text-white/50" : "text-gray-400")}>
                         {oc(currentLanguage).siparis_durumu}
                       </h3>
-                      <button onClick={() => setActiveTab('orders')} className="text-[10px] font-semibold text-brand hover:underline">
-                        {dc(currentLanguage).tumunu_gor_2}
-                      </button>
+                      {canAccess('orders') && (
+                        <button onClick={() => setActiveTab('orders')} className="text-[10px] font-semibold text-brand hover:underline">
+                          {dc(currentLanguage).tumunu_gor_2}
+                        </button>
+                      )}
                     </div>
                     {/* Segmented bar */}
                     <div className="flex h-3 rounded-full overflow-hidden gap-0.5">
@@ -1580,13 +1620,13 @@ export default function DashboardPage(props: Props) {
                     {/* Legend */}
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                       {counts.filter(s => s.count > 0).map(s => (
-                        <button key={s.key} onClick={() => setActiveTab('orders')} className="flex items-center gap-1.5 group">
+                        <GezinmeKutusu key={s.key} acik={canAccess('orders')} git={() => setActiveTab('orders')} className="flex items-center gap-1.5 group">
                           <span className={`w-2 h-2 rounded-full ${s.color} flex-shrink-0`} />
                           <span className={cn("text-[11px]", darkMode ? "text-white/60" : "text-gray-500")}>
                             {currentLanguage === 'tr' ? s.labelTR : s.labelEN}
                           </span>
                           <span className={cn("text-[11px] font-bold", darkMode ? "text-white/80" : "text-gray-800")}>{s.count}</span>
-                        </button>
+                        </GezinmeKutusu>
                       ))}
                       {dagilim43.diger > 0 && (
                         <span className={cn("flex items-center gap-1.5 text-[11px]", darkMode ? "text-white/60" : "text-gray-500")}>
@@ -1856,29 +1896,36 @@ export default function DashboardPage(props: Props) {
               </button>
 
               {/* Quick Actions */}
-              <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">{dashT.quick_access}</h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { label: dc(currentLanguage).kalite_yonetimi, tab: 'kalite', icon: Activity, color: '#ff4000' },
-                    { label: dc(currentLanguage).hukuk_uyum, tab: 'hukuk', icon: ShieldCheck, color: '#3b82f6' },
-                    { label: dc(currentLanguage).proje_yonetimi, tab: 'proje', icon: TargetIcon, color: '#8b5cf6' },
-                    { label: oc(currentLanguage).satin_alma, tab: 'satin-alma', icon: ShoppingCart, color: '#10b981' },
-                    { label: dashT.new_order, tab: 'orders', icon: Package, color: '#f59e0b' },
-                    { label: oc(currentLanguage).lojistik, tab: 'lojistik', icon: Truck, color: '#06b6d4' },
-                    { label: currentLanguage === 'en' ? 'Accounting' : 'Muhasebe', tab: 'muhasebe', icon: BookOpen, color: '#ec4899' },
-                    { label: dashT.reports, tab: 'reports', icon: BarChart3, color: '#ef4444' },
-                  ].map((a, i) => (
-                    <button key={i} onClick={() => setActiveTab(a.tab)}
-                      className={cn("flex items-center gap-2 p-3 rounded-xl border transition-all text-left", darkMode ? "border-white/10 hover:border-white/20 hover:bg-white/5" : "border-gray-100 hover:border-gray-200 hover:bg-gray-50")}>
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${a.color}15` }}>
-                        <a.icon className="w-4 h-4" style={{ color: a.color }} />
-                      </div>
-                      <span className={cn("text-xs font-semibold", darkMode ? "text-white/90" : "text-[#1D1D1F]")}>{a.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {(() => {
+                // Yalnız açılabilen sekmenin kısayolu çizilir; hiçbiri kalmazsa başlık ve kap da çizilmez.
+                const kisayollar = [
+                { label: dc(currentLanguage).kalite_yonetimi, tab: 'kalite', icon: Activity, color: '#ff4000' },
+                { label: dc(currentLanguage).hukuk_uyum, tab: 'hukuk', icon: ShieldCheck, color: '#3b82f6' },
+                { label: dc(currentLanguage).proje_yonetimi, tab: 'proje', icon: TargetIcon, color: '#8b5cf6' },
+                { label: oc(currentLanguage).satin_alma, tab: 'satin-alma', icon: ShoppingCart, color: '#10b981' },
+                { label: dashT.new_order, tab: 'orders', icon: Package, color: '#f59e0b' },
+                { label: oc(currentLanguage).lojistik, tab: 'lojistik', icon: Truck, color: '#06b6d4' },
+                { label: currentLanguage === 'en' ? 'Accounting' : 'Muhasebe', tab: 'muhasebe', icon: BookOpen, color: '#ec4899' },
+                { label: dashT.reports, tab: 'reports', icon: BarChart3, color: '#ef4444' },
+                ].filter(a => canAccess(a.tab));
+                if (kisayollar.length === 0) return null;
+                return (
+                  <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                    <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">{dashT.quick_access}</h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {kisayollar.map((a, i) => (
+                        <button key={i} onClick={() => setActiveTab(a.tab)}
+                          className={cn("flex items-center gap-2 p-3 rounded-xl border transition-all text-left", darkMode ? "border-white/10 hover:border-white/20 hover:bg-white/5" : "border-gray-100 hover:border-gray-200 hover:bg-gray-50")}>
+                          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${a.color}15` }}>
+                            <a.icon className="w-4 h-4" style={{ color: a.color }} />
+                          </div>
+                          <span className={cn("text-xs font-semibold", darkMode ? "text-white/90" : "text-[#1D1D1F]")}>{a.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* ── Phase 24: Today's Agenda ── */}
               {(() => {
@@ -1899,21 +1946,21 @@ export default function DashboardPage(props: Props) {
                     icon: Truck, color: 'text-blue-600' as const, bg: 'bg-blue-50' as const,
                     title: currentLanguage === 'tr' ? `Kargoya ver: ${o.customerName}` : `Ship: ${o.customerName}`,
                     sub: `${gorunenSiparisNo(o)} · ${paraYaz(o.totalPrice, { ondalik: 0 })}`,
-                    onClick: () => { setActiveTab('orders'); },
+                    tab: 'orders',
                   })),
                   ...staleLeads.slice(0, 2).map(l => ({
                     key: `lead-${l.id}`,
                     icon: Users, color: 'text-amber-600' as const, bg: 'bg-amber-50' as const,
                     title: currentLanguage === 'tr' ? `Hareketsiz: ${l.name}` : `Stale: ${l.name}`,
                     sub: dc(currentLanguage)._30_gundur_iletisim_yok,
-                    onClick: () => setActiveTab('crm'),
+                    tab: 'crm',
                   })),
                   ...lowStockItems.slice(0, 2).map(i => ({
                     key: `stock-${i.id}`,
                     icon: AlertTriangle, color: 'text-red-600' as const, bg: 'bg-red-50' as const,
                     title: currentLanguage === 'tr' ? `Düşük stok: ${i.name}` : `Low stock: ${i.name}`,
                     sub: `${stokEsikYaz(i)} ${oc(currentLanguage).adet}`,
-                    onClick: () => setActiveTab('inventory'),
+                    tab: 'inventory',
                   })),
                 ];
                 if (agendaItems.length === 0) return null;
@@ -1932,7 +1979,7 @@ export default function DashboardPage(props: Props) {
                       {agendaItems.map(item => {
                         const Icon = item.icon;
                         return (
-                          <button key={item.key} onClick={item.onClick}
+                          <GezinmeKutusu key={item.key} acik={canAccess(item.tab)} git={() => setActiveTab(item.tab)}
                             className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 text-left transition-colors group">
                             <div className={`w-8 h-8 rounded-lg ${item.bg} flex items-center justify-center flex-shrink-0`}>
                               <Icon className={`w-4 h-4 ${item.color}`} />
@@ -1941,8 +1988,8 @@ export default function DashboardPage(props: Props) {
                               <p className="text-sm font-semibold text-gray-800 truncate">{item.title}</p>
                               <p className="text-[10px] text-gray-400 truncate">{item.sub}</p>
                             </div>
-                            <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-gray-500 flex-shrink-0 transition-colors" />
-                          </button>
+                            {canAccess(item.tab) && <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-gray-500 flex-shrink-0 transition-colors" />}
+                          </GezinmeKutusu>
                         );
                       })}
                     </div>
@@ -1977,7 +2024,7 @@ export default function DashboardPage(props: Props) {
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider">{dashT.recent_orders}</h3>
-                    <button onClick={() => { setActiveTab('crm'); setCrmTab('siparisler'); }} className="text-xs text-brand font-semibold hover:underline">{dashT.see_all}</button>
+                    {canAccess('crm') && <button onClick={() => { setActiveTab('crm'); setCrmTab('siparisler'); }} className="text-xs text-brand font-semibold hover:underline">{dashT.see_all}</button>}
                   </div>
                   <div className="space-y-2">
                     {filteredOrders.slice(0, 5).map(o => (
@@ -1985,8 +2032,8 @@ export default function DashboardPage(props: Props) {
                       // idi, ne fare ne klavyeyle acilabiliyordu. <button> secildi:
                       // tabIndex/role/onKeyDown elle yazmaya gerek kalmaz, ekran
                       // okuyucu ve Enter/Space kendiliginden calisir.
-                      <button key={o.id} type="button"
-                        onClick={() => setActiveTab('orders')}
+                      <GezinmeKutusu key={o.id} type="button" acik={canAccess('orders')}
+                        git={() => setActiveTab('orders')}
                         title={dc(currentLanguage).siparisler_ekranina_git}
                         className="w-full text-left flex items-center justify-between py-2 border-b border-gray-50 last:border-0 hover:bg-gray-50/70 rounded-lg px-1 -mx-1 transition-colors cursor-pointer">
                         <div>
@@ -2002,7 +2049,7 @@ export default function DashboardPage(props: Props) {
                           <p className="text-sm font-bold text-[#1D1D1F]">{fmtKpi(siparisTutari(o))}</p>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${o.status === 'Delivered' ? 'bg-green-100 text-green-700' : o.status === 'Cancelled' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{siparisDurumEtiketi(o.status, currentLanguage)}</span>
                         </div>
-                      </button>
+                      </GezinmeKutusu>
                     ))}
                     {filteredOrders.length === 0 && <p className="text-sm text-gray-400 text-center py-4">{dashT.no_orders}</p>}
                   </div>
@@ -2011,15 +2058,15 @@ export default function DashboardPage(props: Props) {
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider">{dashT.low_stock_alert}</h3>
-                    <button onClick={() => setActiveTab('inventory')} className="text-xs text-brand font-semibold hover:underline">{dashT.inventory_link}</button>
+                    {canAccess('inventory') && <button onClick={() => setActiveTab('inventory')} className="text-xs text-brand font-semibold hover:underline">{dashT.inventory_link}</button>}
                   </div>
                   <div className="space-y-2">
                     {/* Ham `i.stockLevel <= i.lowStockThreshold` karşılaştırması undefined'da NaN
                         üretip SESSİZCE false dönüyordu (kalem hiç görünmüyordu) ve hücre
                         "undefined adet" basabiliyordu. Kapı artık Phase 24 ajandasıyla ORTAK. */}
                     {dusukStok.dusuk.slice(0, 5).map(item => (
-                      <button key={item.id} type="button"
-                        onClick={() => setActiveTab('inventory')}
+                      <GezinmeKutusu key={item.id} type="button" acik={canAccess('inventory')}
+                        git={() => setActiveTab('inventory')}
                         title={dc(currentLanguage).envanter_ekranina_git}
                         className="w-full text-left flex items-center justify-between py-2 border-b border-gray-50 last:border-0 hover:bg-gray-50/70 rounded-lg px-1 -mx-1 transition-colors cursor-pointer">
                         <div>
@@ -2030,7 +2077,7 @@ export default function DashboardPage(props: Props) {
                           <p className="text-sm font-bold text-red-500">{adetYaz(item.stockLevel)} {dashT.units}</p>
                           <p className="text-[10px] text-gray-400">Min: {adetYaz(item.lowStockThreshold)}</p>
                         </div>
-                      </button>
+                      </GezinmeKutusu>
                     ))}
                     {dusukStok.dusuk.length === 0 && (
                       <p className="text-sm text-green-600 text-center py-4 flex items-center justify-center gap-2"><CheckCircle2 className="w-4 h-4" />{dashT.all_in_stock}</p>
@@ -2074,9 +2121,11 @@ export default function DashboardPage(props: Props) {
                         <Package className="w-3.5 h-3.5" />
                         {dc(currentLanguage).stok_degeri_ozeti}
                       </h3>
-                      <button onClick={() => setActiveTab('inventory')} className="text-[10px] font-semibold text-brand hover:underline">
-                        {dc(currentLanguage).stoka_git}
-                      </button>
+                      {canAccess('inventory') && (
+                        <button onClick={() => setActiveTab('inventory')} className="text-[10px] font-semibold text-brand hover:underline">
+                          {dc(currentLanguage).stoka_git}
+                        </button>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {(() => {
@@ -2310,9 +2359,11 @@ export default function DashboardPage(props: Props) {
                     </div>
                     <div className="mt-3 pt-3 border-t border-gray-50 flex items-center justify-between text-[10px] text-gray-400">
                       <span>{currentLanguage === 'tr' ? `Toplam: ${leads.length} müşteri adayı` : `Total: ${leads.length} leads`}</span>
-                      <button onClick={() => setActiveTab('crm')} className="text-brand font-semibold hover:underline flex items-center gap-0.5">
-                        {dc(currentLanguage).crm_e_git} <ChevronRight className="w-3 h-3" />
-                      </button>
+                      {canAccess('crm') && (
+                        <button onClick={() => setActiveTab('crm')} className="text-brand font-semibold hover:underline flex items-center gap-0.5">
+                          {dc(currentLanguage).crm_e_git} <ChevronRight className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -2337,9 +2388,11 @@ export default function DashboardPage(props: Props) {
                         <Calendar className="w-3.5 h-3.5" />
                         {dc(currentLanguage)._7_gunluk_takip_plani}
                       </h3>
-                      <button onClick={() => { setActiveTab('crm'); setCrmTab('leads'); }} className="text-[10px] font-semibold text-brand hover:underline">
-                        {dc(currentLanguage).crm_e_git_2}
-                      </button>
+                      {canAccess('crm') && (
+                        <button onClick={() => { setActiveTab('crm'); setCrmTab('leads'); }} className="text-[10px] font-semibold text-brand hover:underline">
+                          {dc(currentLanguage).crm_e_git_2}
+                        </button>
+                      )}
                     </div>
                     <div className="space-y-2">
                       {upcoming.slice(0, 5).map(l => {
@@ -2347,7 +2400,7 @@ export default function DashboardPage(props: Props) {
                         if (!due) return null;
                         const daysLeft = Math.round((due.getTime() - today7.getTime()) / 86400000);
                         return (
-                          <button key={l.id} onClick={() => { setActiveTab('crm'); setSelectedLead(l); }}
+                          <GezinmeKutusu key={l.id} acik={canAccess('crm')} git={() => { setActiveTab('crm'); setSelectedLead(l); }}
                             className={cn("w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-colors", darkMode ? "hover:bg-white/5" : "hover:bg-gray-50")}>
                             <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-[10px] font-black ${daysLeft === 0 ? 'bg-amber-100 text-amber-700' : 'bg-blue-50 text-blue-600'}`}>
                               {daysLeft === 0 ? (dc(currentLanguage).bug) : `${daysLeft}g`}
@@ -2359,7 +2412,7 @@ export default function DashboardPage(props: Props) {
                             <p className={cn("text-[11px] font-bold flex-shrink-0", darkMode ? "text-white/50" : "text-gray-400")}>
                               {tarihYaz(due, { month: 'short', day: 'numeric' }, currentLanguage === 'tr' ? 'tr' : 'en')}
                             </p>
-                          </button>
+                          </GezinmeKutusu>
                         );
                       })}
                     </div>
@@ -2384,9 +2437,11 @@ export default function DashboardPage(props: Props) {
                       <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider">
                         {oc(currentLanguage).en_yuksek_cirolu_musteriler}
                       </h3>
-                      <button onClick={() => setActiveTab('reports')} className="text-[10px] font-semibold text-brand hover:underline">
-                        {dc(currentLanguage).raporlara_git}
-                      </button>
+                      {canAccess('reports') && (
+                        <button onClick={() => setActiveTab('reports')} className="text-[10px] font-semibold text-brand hover:underline">
+                          {dc(currentLanguage).raporlara_git}
+                        </button>
+                      )}
                     </div>
                     <div className="space-y-3">
                       {top5.map((c, i) => {
@@ -2498,44 +2553,49 @@ export default function DashboardPage(props: Props) {
               })()}
 
               {/* ── Phase 38: Recently Viewed ── */}
-              {recentlyViewed.length > 0 && (
-                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-                  <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-                    <History className="w-4 h-4" />
-                    {dc(currentLanguage).son_goruntulenenler}
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {recentlyViewed.map(item => (
-                      <button key={item.id}
-                        onClick={() => {
-                          setActiveTab(item.tab);
-                          if (item.type === 'order') {
-                            const o = orders.find(o => o.id === item.id);
-                            if (o) setSelectedOrder(o);
-                          } else if (item.type === 'lead') {
-                            const l = leads.find(l => l.id === item.id);
-                            if (l) setSelectedLead(l);
-                          }
-                        }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-full text-xs font-medium text-gray-700 transition-colors"
-                      >
-                        {item.type === 'order' ? <Package className="w-3 h-3 text-blue-400 flex-shrink-0" />
-                          : item.type === 'lead' ? <Users className="w-3 h-3 text-brand flex-shrink-0" />
-                          : <List className="w-3 h-3 text-purple-400 flex-shrink-0" />}
-                        <span className="truncate max-w-[140px]">{item.label}</span>
+              {(() => {
+                // Yalnız açılabilen sekmenin çipi çizilir; saklanan listeye dokunulmaz.
+                const cipler = recentlyViewed.filter(item => canAccess(item.tab));
+                if (cipler.length === 0) return null;
+                return (
+                  <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                    <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                      <History className="w-4 h-4" />
+                      {dc(currentLanguage).son_goruntulenenler}
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {cipler.map(item => (
+                        <button key={item.id}
+                          onClick={() => {
+                            setActiveTab(item.tab);
+                            if (item.type === 'order') {
+                              const o = orders.find(o => o.id === item.id);
+                              if (o) setSelectedOrder(o);
+                            } else if (item.type === 'lead') {
+                              const l = leads.find(l => l.id === item.id);
+                              if (l) setSelectedLead(l);
+                            }
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-full text-xs font-medium text-gray-700 transition-colors"
+                        >
+                          {item.type === 'order' ? <Package className="w-3 h-3 text-blue-400 flex-shrink-0" />
+                            : item.type === 'lead' ? <Users className="w-3 h-3 text-brand flex-shrink-0" />
+                            : <List className="w-3 h-3 text-purple-400 flex-shrink-0" />}
+                          <span className="truncate max-w-[140px]">{item.label}</span>
+                        </button>
+                      ))}
+                      <button onClick={() => {
+                        setRecentlyViewed([]);
+                        const uid = auth.currentUser?.uid;
+                        if (uid) setDoc(doc(db, 'userPrefs', uid), { recentlyViewed: [] }, { merge: true }).catch(() => {});
+                      }}
+                        className="text-[10px] text-gray-400 hover:text-gray-600 px-2 py-1.5 ml-auto self-center transition-colors">
+                        {oc(currentLanguage).temizle}
                       </button>
-                    ))}
-                    <button onClick={() => {
-                      setRecentlyViewed([]);
-                      const uid = auth.currentUser?.uid;
-                      if (uid) setDoc(doc(db, 'userPrefs', uid), { recentlyViewed: [] }, { merge: true }).catch(() => {});
-                    }}
-                      className="text-[10px] text-gray-400 hover:text-gray-600 px-2 py-1.5 ml-auto self-center transition-colors">
-                      {oc(currentLanguage).temizle}
-                    </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
           {/* ── Phase 595: Görevler & Hatırlatıcılar ─────────────────────── */}
           {activeTab === 'dashboard' && (() => {
             const tr595 = currentLanguage === 'tr';

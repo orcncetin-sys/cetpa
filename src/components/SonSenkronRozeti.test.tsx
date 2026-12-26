@@ -6,7 +6,7 @@
  * saatlik satır sayılırsa rozet hep «taze» görünür ve gece işlerinin (bakiye, stok miktarı, faturalar) günlerce düşmesini gizler.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SAATLIK_ISLEM_ADI as SUNUCU_ADI } from '../server/acilisTani';
 
 const satirlar = vi.hoisted(() => ({ liste: [] as Array<Record<string, unknown>> }));
@@ -48,5 +48,25 @@ describe('Son senkron rozeti', () => {
       { timestamp: once(2), operation: 'GenelAmacliMaliyetListesiV2', success: true },
     ]);
     expect(container.textContent).toContain('2 sa önce');
+  });
+
+  it('`onNavigate` yokken rozet düğme değildir: aynı içerik ve ipucu `div` ile çizilir', () => {
+    ciz([{ timestamp: once(2), operation: 'ornek-islem', success: true }]);
+    const rozet = screen.getByTitle('Son işlem: ornek-islem');
+    expect(rozet.tagName).toBe('DIV');
+    expect(rozet.textContent).toBe('Mikro senkron: 2 sa önce');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(Array.from(rozet.classList).filter(s => s.startsWith('cursor-') || s.startsWith('hover:'))).toEqual([]);
+  });
+
+  it('`onNavigate` varken rozet düğmedir ve tıklayınca onu çağırır', () => {
+    satirlar.liste = [{ timestamp: once(2), operation: 'ornek-islem', success: true }];
+    const git = vi.fn();
+    render(<SonSenkronRozeti currentLanguage="tr" onNavigate={git} />);
+    const rozet = screen.getByTitle('Son işlem: ornek-islem');
+    expect(rozet.tagName).toBe('BUTTON');
+    expect(Array.from(rozet.classList)).toEqual(expect.arrayContaining(['cursor-pointer', 'hover:brightness-95']));
+    fireEvent.click(rozet);
+    expect(git).toHaveBeenCalledTimes(1);
   });
 });

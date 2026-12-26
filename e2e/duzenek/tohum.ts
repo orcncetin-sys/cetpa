@@ -10,6 +10,9 @@ export interface Kimlik { uid: string; email: string; ad: string; rol: string; a
 
 export const YONETICI: Kimlik = { uid: 'e2e-yonetici', email: 'yonetici@ornek.test', ad: 'E2E Yönetici', rol: 'Admin', abonelik: true };
 
+/** Siparişler sekmesini açamayan iç rol (pano senaryosu): Yönetici'den ayrı uid. */
+export const LOJISTIK: Kimlik = { uid: 'e2e-lojistik', email: 'lojistik@ornek.test', ad: 'E2E Lojistik', rol: 'Logistics', abonelik: true };
+
 export const belgeKoy = (pg: Pg, coll: string, id: string, data: Record<string, unknown>): Promise<unknown> =>
   pg.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (coll, id) DO UPDATE SET data = EXCLUDED.data', [coll, id, JSON.stringify(data)]);
 
