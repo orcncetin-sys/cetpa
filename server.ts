@@ -4964,6 +4964,8 @@ async function startServer() {
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     console.error('[express error]', err?.message || err);
     if (res.headersSent) return;
+    // Gövde ayrıştırıcının sınırı aşılmış: istemci nedeni bilsin (500 «Sunucu hatası.» nedeni gizliyordu).
+    if ((err as Error & { type?: string }).type === 'entity.too.large') { res.status(413).json({ error: 'İstek gövdesi çok büyük.' }); return; }
     // Ayardaki taban adres kuralı çiğnenmiş (guvenliTaban.ts): metin yalnız kuralı söyler, sır/adres yankılamaz → kullanıcıya açık.
     if (err instanceof TabanAdresHatasi) { res.status(400).json({ success: false, error: err.message }); return; }
     res.status(500).json({ error: 'Sunucu hatası.' });

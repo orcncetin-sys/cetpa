@@ -1,36 +1,64 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Brain, Sparkles, X, Loader2, TrendingUp, AlertCircle } from 'lucide-react';
 import { ThinkingOrb } from 'thinking-orbs';
 import Markdown from 'react-markdown';
-import { analyzeDashboard } from '../services/geminiService';
+import { AiHatasi, analyzeDashboard } from '../services/geminiService';
+import type { PanoAnalizGirdisi } from '../utils/pano/analizOzeti';
 import { oc } from '../i18n/ortak';
 
 interface DashboardAnalysisProps {
-  data: Record<string, unknown>;
+  data: PanoAnalizGirdisi;
   /** EN modunda düğme/modal Türkçe kalıyordu (2026-08-31 kullanıcı bildirimi:
    *  "gemini translate forgot") — bileşen dile bağlandı. */
   currentLanguage?: string;
+}
+
+/** Hatanın ekrana basılan nedeni. DÜZ metin: sunucu iletisi Markdown olarak yorumlanmaz. Sıra önemli (ilk eşleşen kazanır). */
+function hataMetni(e: unknown, tr: boolean): string {
+  if (e instanceof AiHatasi) {
+    if (e.kod === 401) return tr ? 'Oturum süresi dolmuş olabilir. Yeniden giriş yapın.' : 'Your session may have expired. Please sign in again.';
+    if (e.kod === 429) return tr ? 'Çok fazla istek gönderildi. Biraz sonra yeniden deneyin.' : 'Too many requests. Please try again shortly.';
+    if (e.kod === 503 && e.sunucuIletisi?.includes('not configured')) {
+      return tr ? 'Yapay zekâ yapılandırılmamış. Ayarlar → AI bölümünden Gemini anahtarını girin.' : 'AI is not configured. Enter the Gemini key under Settings → AI.';
+    }
+    if (e.kod >= 200 && e.kod < 300) return tr ? 'Gemini boş ya da okunamayan yanıt döndürdü.' : 'Gemini returned an empty or unreadable response.';
+    if (e.sunucuIletisi) return e.sunucuIletisi;
+    return tr ? `Sunucu yanıt vermedi (HTTP ${e.kod}).` : `The server did not respond (HTTP ${e.kod}).`;
+  }
+  if (e instanceof Error && e.message === 'Not authenticated') return tr ? 'Oturum bulunamadı. Yeniden giriş yapın.' : 'No session found. Please sign in again.';
+  return tr ? 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.' : 'Could not reach the server. Check your connection.';
 }
 
 export default function DashboardAnalysis({ data, currentLanguage = 'tr' }: DashboardAnalysisProps) {
   const tr = currentLanguage === 'tr';
   const [isOpen, setIsOpen] = useState(false);
   const [analysis, setAnalysis] = useState<string | null>(null);
+  const [hata, setHata] = useState<{ neden: unknown } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  /** Son isteğin numarası: yalnız onun sonucu / hatası duruma yazılır. */
+  const sira = useRef(0);
 
-  const handleAnalyze = async () => {
+  const analizEt = async () => {
+    const no = ++sira.current;
     setIsLoading(true);
-    setIsOpen(true);
+    setAnalysis(null);
+    setHata(null);
     try {
-      const result = await analyzeDashboard(data);
-      setAnalysis(result);
+      const result = await analyzeDashboard(data, { dil: tr ? 'tr' : 'en' });
+      if (no === sira.current) setAnalysis(result);
     } catch (error) {
       console.error(error);
-      setAnalysis(tr ? 'Analiz sırasında bir hata oluştu.' : 'An error occurred during analysis.');
+      if (no === sira.current) setHata({ neden: error });
     } finally {
-      setIsLoading(false);
+      if (no === sira.current) setIsLoading(false);
     }
+  };
+
+  const handleAnalyze = () => {
+    setIsOpen(true);
+    // İstek sürerken ikinci istek gönderilmez; yalnız pencere açılır.
+    if (!isLoading) void analizEt();
   };
 
   return (
@@ -59,7 +87,7 @@ export default function DashboardAnalysis({ data, currentLanguage = 'tr' }: Dash
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-gray-900">{tr ? 'Stratejik Dashboard Analizi' : 'Strategic Dashboard Analysis'}</h2>
-                    <p className="text-sm text-gray-500">{tr ? 'Gemini 3.1 Pro tarafından hazırlanan derinlemesine rapor.' : 'In-depth report prepared by Gemini 3.1 Pro.'}</p>
+                    <p className="text-sm text-gray-500">{tr ? 'Gemini ile hazırlanan özet rapor.' : 'Summary report prepared with Gemini.'}</p>
                   </div>
                 </div>
                 <button onClick={() => setIsOpen(false)} className="p-2 hover:bg-gray-200 rounded-full transition-colors">
@@ -83,6 +111,17 @@ export default function DashboardAnalysis({ data, currentLanguage = 'tr' }: Dash
                       <p className="text-lg font-medium text-gray-900">{tr ? 'Veriler Analiz Ediliyor...' : 'Analyzing data…'}</p>
                       <p className="text-sm text-gray-500">{tr ? 'Yüksek düşünme modu aktif. Bu işlem biraz zaman alabilir.' : 'High-reasoning mode active. This may take a moment.'}</p>
                     </div>
+                  </div>
+                ) : hata ? (
+                  <div role="alert" className="flex flex-col items-center justify-center h-64 space-y-4 text-center">
+                    <AlertCircle className="w-8 h-8 text-red-500" />
+                    <div>
+                      <h3 className="text-lg font-medium text-gray-900">{tr ? 'Analiz yapılamadı' : 'Analysis failed'}</h3>
+                      <p className="text-sm text-gray-500">{hataMetni(hata.neden, tr)}</p>
+                    </div>
+                    <button onClick={() => void analizEt()} disabled={isLoading} className="apple-button-secondary px-8">
+                      {tr ? 'Yeniden dene' : 'Try again'}
+                    </button>
                   </div>
                 ) : (
                   <div className="prose prose-purple max-w-none">

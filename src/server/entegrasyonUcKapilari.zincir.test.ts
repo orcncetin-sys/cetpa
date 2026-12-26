@@ -725,3 +725,18 @@ describe('L4 — LUCA stok çekme kiracı sınırı (kimlik biçimi `luca-<sku>`
     } finally { await belgeSil('settings', 'luca'); }
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+describe('gövde sınırı — genel ayrıştırıcıyı aşan istek 413 döner', () => {
+  const govde = (kb: number): { prompt: string } => ({ prompt: 'a'.repeat(kb * 1024) });
+
+  it('150 KB gövde → 413 + ileti (500 «Sunucu hatası.» değil)', async () => {
+    const r = await istek('POST', '/api/ai/generate', ic('Sales'), govde(150));
+    expect([r.s, r.j]).toEqual([413, { error: 'İstek gövdesi çok büyük.' }]);
+  });
+
+  it('50 KB gövde bu yüzden reddedilmez', async () => {
+    const r = await istek('POST', '/api/ai/generate', ic('Sales'), govde(50));
+    expect(r.s, r.metin).toBe(200);
+  });
+});

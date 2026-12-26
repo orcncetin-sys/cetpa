@@ -19,7 +19,7 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { GoogleGenAI } from '@google/genai';
 import { AiChatSchema, type Sema } from '../schemas.js';
-import { geminiDene, geminiHataMesaji } from '../geminiDayanikli.js';
+import { geminiDene, geminiHataMesaji, GENERATE_BUTCE_MS } from '../geminiDayanikli.js';
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface AiRouteCtx {
@@ -102,7 +102,7 @@ export function aiRoutes(app: Express, C: AiRouteCtx): void {
 
   /**
    * POST /api/ai/generate
-   * Body: { prompt, systemInstruction?, thinkingLevel?, jsonSchema? } — gövdede `model` gelirse YOK SAYILIR (Y1 / K2).
+   * Body: { prompt, thinkingLevel?, jsonSchema? } — gövdede `model` ya da `systemInstruction` gelirse YOK SAYILIR (Y1 / K2).
    * Düşünme düzeyi KORUNUR: tek çağıran pano analizi (`thinkingLevel: 'HIGH'`).
    * Returns: { text: string }
    * Used by: geminiService.ts (lead scoring, dashboard analysis, FMEA, 8D)
@@ -110,21 +110,22 @@ export function aiRoutes(app: Express, C: AiRouteCtx): void {
   app.post('/api/ai/generate', C.requireAuth, C.requireStaff, C.requireMfaVerified, async (req: Request, res: Response) => {
     const client = await C.resolveGeminiClient();
     if (!client) return res.status(503).json({ error: 'AI service not configured. Enter your Gemini API key in Settings → AI.' });
-    const { prompt, systemInstruction, thinkingLevel, jsonSchema } = req.body as {
-      prompt: string; systemInstruction?: string;
+    const { prompt, thinkingLevel, jsonSchema } = req.body as {
+      prompt: string;
       thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE'; jsonSchema?: unknown;
     };
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
-      const response = await geminiDene(() => client.models.generateContent({
+      // Kendi süre sınırı: `httpOptions.timeout` verilince SDK kendi `signal`ını kurar, genel 30 sn'lik `fetch` sınırı devreye girmez.
+      const response = await geminiDene((kalanMs) => client.models.generateContent({
         model: C.resolveGeminiModel(),
         contents: prompt,
         config: {
-          ...(systemInstruction ? { systemInstruction } : {}),
+          httpOptions: { timeout: kalanMs },
           ...(thinkingLevel && thinkingLevel !== 'NONE' ? { thinkingConfig: { thinkingLevel: ThinkingLevel[thinkingLevel] } } : {}),
           ...(jsonSchema ? { responseMimeType: 'application/json', responseSchema: jsonSchema } : {}),
         } as Record<string, unknown>,
-      }));
+      }), 3, GENERATE_BUTCE_MS);
       return res.json({ text: response.text ?? '' });
     } catch (e) {
       console.error('[Gemini generate]', e);

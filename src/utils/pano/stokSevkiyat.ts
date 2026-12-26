@@ -160,7 +160,7 @@ export function stokDegeriOzeti<T extends StokKalemi>(
 }
 
 /** Eşik çözücüsü — sayfadaki `lowStockThreshold ?? minStock` sırası; uydurma varsayılan YOK. */
-const varsayilanEsik = (k: StokKalemi): unknown => k.lowStockThreshold ?? k.minStock;
+export const varsayilanEsik = (k: StokKalemi): unknown => k.lowStockThreshold ?? k.minStock;
 
 export interface DusukStokSonucu<T> {
   /** Stok ve eşik BİLİNİYOR ve stok ≤ eşik. */

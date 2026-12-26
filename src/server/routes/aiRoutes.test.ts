@@ -133,3 +133,61 @@ describe('aiRoutes — ai_gemini sondası', () => {
     expect(s.generateContent).not.toHaveBeenCalled();
   });
 });
+
+/** `/api/ai/generate` — süre bütçesi, zaman aşımının kendi kodu, `systemInstruction` okunmaz. */
+describe('aiRoutes — /api/ai/generate', () => {
+  type Isleyici = (req: unknown, res: unknown) => Promise<unknown>;
+
+  async function cagir(govde: unknown, uret: () => Promise<{ text: string }>) {
+    const generateContent = vi.fn(async (_istek: { config: Record<string, unknown> }) => uret());
+    const isleyiciler = new Map<string, Isleyici>();
+    const app = {
+      ...sahteApp(),
+      post: (yol: string, ...zincir: Isleyici[]) => { isleyiciler.set(yol, zincir[zincir.length - 1]); },
+    };
+    const ctx = { ...sahteCtx(() => {}), resolveGeminiClient: async () => ({ models: { generateContent } }) };
+    aiRoutes(app as unknown as Express, ctx as unknown as AiRouteCtx);
+    const isleyici = isleyiciler.get('/api/ai/generate');
+    if (!isleyici) throw new Error('rota kaydedilmedi');
+    let durum = 200; let yanit: unknown;
+    const res = { status(k: number) { durum = k; return res; }, json(g: unknown) { yanit = g; return res; } };
+    await isleyici({ body: govde }, res);
+    return { durum, yanit, generateContent };
+  }
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('modele kalan süre `httpOptions.timeout` olarak geçer; `systemInstruction` GEÇMEZ, `thinkingLevel: HIGH` geçer', async () => {
+    const r = await cagir({ prompt: 'merhaba', systemInstruction: 'uydurma talimat', thinkingLevel: 'HIGH' }, async () => ({ text: 'tamam' }));
+    expect([r.durum, r.yanit]).toEqual([200, { text: 'tamam' }]);
+    const config = r.generateContent.mock.calls[0][0].config;
+    const sure = (config.httpOptions as { timeout?: unknown } | undefined)?.timeout;
+    expect(typeof sure).toBe('number');
+    expect(sure as number).toBeLessThanOrEqual(90_000);
+    expect(sure as number).toBeGreaterThan(30_000);
+    expect(config).not.toHaveProperty('systemInstruction');
+    expect(config.thinkingConfig).toEqual({ thinkingLevel: 'HIGH' });
+  });
+
+  it('yeniden denemede modele geçen süre AZALIR (sabit bütçe değil, kalan süre)', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const bekleyen = cagir({ prompt: 'merhaba' }, async () => { n += 1; if (n === 1) throw new Error('503 UNAVAILABLE'); return { text: 'tamam' }; });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const r = await bekleyen;
+      expect(r.durum).toBe(200);
+      expect(r.generateContent).toHaveBeenCalledTimes(2);
+      const sureler = r.generateContent.mock.calls.map(c => (c[0].config.httpOptions as { timeout: number }).timeout);
+      expect(sureler[0]).toBe(90_000);
+      expect(sureler[1]).toBeLessThan(sureler[0]);
+      expect(sureler[1]).toBeLessThanOrEqual(88_000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('zaman aşımı → 504 ve kendi iletisi', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await cagir({ prompt: 'merhaba' }, async () => { throw new Error('This operation was aborted'); });
+    expect([r.durum, r.yanit]).toEqual([504, { error: 'Gemini süresinde yanıt vermedi. Birkaç dakika sonra yeniden deneyin.' }]);
+  });
+});

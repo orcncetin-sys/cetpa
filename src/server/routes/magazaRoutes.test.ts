@@ -185,6 +185,7 @@ async function kur(a: Ayar = {}): Promise<Duzenek> {
     d.kacan.genelYakalayici += 1;
     console.error('[express error]', err?.message || err);
     if (res.headersSent) return;
+    if ((err as Error & { type?: string }).type === 'entity.too.large') { res.status(413).json({ error: 'İstek gövdesi çok büyük.' }); return; }
     // Ayardaki taban adres kuralı çiğnenmiş (guvenliTaban.ts): metin yalnız kuralı söyler, sır/adres yankılamaz → kullanıcıya açık.
     if (err instanceof TabanAdresHatasi) { res.status(400).json({ success: false, error: err.message }); return; }
     res.status(500).json({ error: 'Sunucu hatası.' });
@@ -312,6 +313,7 @@ describe('düzenek — sayaçlar GERÇEKTEN sayıyor (çit boş kümeyi sınamas
       'app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {',
       "console.error('[express error]', err?.message || err);",
       'if (res.headersSent) return;',
+      "if ((err as Error & { type?: string }).type === 'entity.too.large') { res.status(413).json({ error: 'İstek gövdesi çok büyük.' }); return; }",
       'if (err instanceof TabanAdresHatasi) { res.status(400).json({ success: false, error: err.message }); return; }',
       "res.status(500).json({ error: 'Sunucu hatası.' });",
       '});',
