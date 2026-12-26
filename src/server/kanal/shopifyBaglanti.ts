@@ -36,7 +36,10 @@ const SEMA = new RegExp('^https?://');
 /** Mağaza alan adı: kırp, küçült, `https://` ve yolu at; `<ad>.myshopify.com` değilse null. */
 export function alanAdiNormallestir(ham: unknown): string | null {
   if (typeof ham !== 'string') return null;
-  const s = ham.trim().toLowerCase().replace(SEMA, '').replace(/[/?#].*$/, '');
+  const kirpik = ham.trim().toLowerCase();
+  if (/[\r\n\u2028\u2029]/.test(kirpik)) return null;
+  // Yol / sorgu / parça bölerek atılır: uzun girdide süre uzunlukla doğru orantılı kalır.
+  const s = kirpik.replace(SEMA, '').split(/[/?#]/, 1)[0];
   return ALAN_ADI.test(s) ? s : null;
 }
 

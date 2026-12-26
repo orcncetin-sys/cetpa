@@ -49,4 +49,22 @@ describe('yolKovasi (YY-1.3)', () => {
     expect(yolKovasi(undefined)).toBe('diger');
     expect(yolKovasi(42)).toBe('diger');
   });
+
+  it('uzun girdide kısa sürede döner', () => {
+    const ham = '/'.repeat(100000) + 'a';
+    const bas = performance.now();
+    const sonuc = yolKovasi(ham);
+    expect(performance.now() - bas).toBeLessThan(1000);
+    expect(sonuc).toBe('diger');
+  });
+
+  it('sondaki birden çok eğik çizgi tek kovaya iner', () => {
+    expect(yolKovasi('/privacy//')).toBe('/privacy');
+    expect(yolKovasi('///')).toBe('/');
+    expect(yolKovasi('/orders///')).toBe('/orders');
+    expect(yolKovasi('')).toBe('diger');
+    expect(yolKovasi('/')).toBe('/');
+    expect(yolKovasi('?a=1')).toBe('/');
+    expect(yolKovasi('#x')).toBe('/');
+  });
 });

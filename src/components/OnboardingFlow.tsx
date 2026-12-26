@@ -23,6 +23,9 @@ const SIZES = {
   en: ['1-5 People', '6-20 People', '21-50 People', '51-200 People', '200+ People'],
 };
 
+/** Kurulum dosyasına yazılan otomatik değerler tarayıcının rastgele kaynağından: `bayt` baytın onaltılık yazımı. */
+const rastgeleHex = (bayt: number): string => Array.from(crypto.getRandomValues(new Uint8Array(bayt)), b => b.toString(16).padStart(2, '0')).join('');
+
 export default function OnboardingFlow({ currentLanguage, onComplete }: OnboardingFlowProps) {
   const [step, setStep] = useState(0);
   const [companyName, setCompanyName] = useState('');
@@ -45,7 +48,7 @@ export default function OnboardingFlow({ currentLanguage, onComplete }: Onboardi
 
   // Self-hosted için deploy paketi (.env + docker-compose) üret ve indir
   const downloadDeployBundle = () => {
-    const dbPass = vps.dbPassword || 'CHANGE_ME_' + Math.random().toString(36).slice(2, 10);
+    const dbPass = vps.dbPassword || 'CHANGE_ME_' + rastgeleHex(32);
     const env = [
       `# CETPA — ${companyName || 'firma'} kurulum env'i (${bugunAnahtari()})`,
       `NODE_ENV=production`,
@@ -54,8 +57,8 @@ export default function OnboardingFlow({ currentLanguage, onComplete }: Onboardi
       `# Firebase Auth + Storage (kendi projenizi girin)`,
       `FIREBASE_CLIENT_EMAIL=`,
       `FIREBASE_PRIVATE_KEY=`,
-      `SESSION_TOKEN_SECRET=${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`,
-      `MFA_COOKIE_SECRET=${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`,
+      `SESSION_TOKEN_SECRET=${rastgeleHex(32)}`,
+      `MFA_COOKIE_SECRET=${rastgeleHex(32)}`,
       erpChoice === 'mikro' ? `# Mikro ERP creds\nMIKRO_IDM_EMAIL=\nMIKRO_IDM_PASSWORD=\nMIKRO_ALIAS=\nMIKRO_API_KEY=` : '',
       erpChoice === 'parasut' ? `# Paraşüt creds\nPARASUT_CLIENT_ID=\nPARASUT_CLIENT_SECRET=\nPARASUT_USERNAME=\nPARASUT_PASSWORD=\nPARASUT_COMPANY_ID=` : '',
     ].filter(Boolean).join('\n');
@@ -86,10 +89,10 @@ export default function OnboardingFlow({ currentLanguage, onComplete }: Onboardi
   // Tek-komut self-hosted kurulum script'i (firma kendi VPS'inde `sudo bash install.sh` çalıştırır).
   // Bizim sunucu SSH ile bağlanmaz / VPS şifresi saklamaz → güvenli.
   const downloadInstallScript = () => {
-    const dbPass = vps.dbPassword || ('cetpa_' + Math.random().toString(36).slice(2, 12));
+    const dbPass = vps.dbPassword || ('cetpa_' + rastgeleHex(32));
     const domain = vps.domain || 'cetpa.example.com';
-    const sessionSecret = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-    const mfaSecret = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    const sessionSecret = rastgeleHex(32);
+    const mfaSecret = rastgeleHex(32);
     const env = [
       `NODE_ENV=production`,
       `PORT=5173`,

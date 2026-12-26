@@ -12,9 +12,27 @@ describe('alanAdiNormallestir', () => {
     expect(alanAdiNormallestir('  HTTPS://Cetpa-Yapi.myshopify.com/admin?x=1 ')).toBe('cetpa-yapi.myshopify.com');
     expect(alanAdiNormallestir('cetpa.myshopify.com')).toBe('cetpa.myshopify.com');
   });
+  it('eğik çizgi olmadan gelen sorgu ve parça da atılır', () => {
+    expect(alanAdiNormallestir('ornek-magaza.myshopify.com?a=1')).toBe('ornek-magaza.myshopify.com');
+    expect(alanAdiNormallestir('ornek-magaza.myshopify.com#x')).toBe('ornek-magaza.myshopify.com');
+  });
   it('myshopify.com dışı, alt alan adı oyunu ve bozuk girdi reddedilir', () => {
     for (const k of ['cetpa.com.tr', 'cetpa.myshopify.com.saldirgan.example', 'a.b.myshopify.com', '-x.myshopify.com', 'myshopify.com', '', null, 42, 'cetpa.myshopify.com:8443', 'kullanici@cetpa.myshopify.com']) {
       expect(alanAdiNormallestir(k), String(k)).toBeNull();
+    }
+  });
+  it('uzun girdide kısa sürede döner', () => {
+    const ham = '#'.repeat(100000) + '\na';
+    const bas = performance.now();
+    const sonuc = alanAdiNormallestir(ham);
+    expect(performance.now() - bas).toBeLessThan(1000);
+    expect(sonuc).toBeNull();
+  });
+  it('satır sonlu alan adı girdisi kabul edilmez', () => {
+    for (const son of ['\n', '\r', '\u2028', '\u2029']) {
+      for (const k of [`magaza.myshopify.com/yol${son}ikinci`, `magaza.myshopify.com?a=1${son}b`, `magaza.myshopify.com#x${son}y`]) {
+        expect(alanAdiNormallestir(k), JSON.stringify(k)).toBeNull();
+      }
     }
   });
 });

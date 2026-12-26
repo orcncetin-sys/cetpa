@@ -9,6 +9,7 @@ import { spawnSync } from 'child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { IMZA } from '../../scripts/mikro-bolme-karsilastir.mjs';
 
 const KOK = join(__dirname, '..', '..');
 const BETIK = join(KOK, 'scripts', 'mikro-bolme-karsilastir.mjs');
@@ -742,5 +743,15 @@ describe('mikro-bolme-karsilastir.mjs', () => {
       expect(k.kod, k.cikti).toBe(1);
       expect(k.cikti).toMatch(/TARANMAYAN DOSYA/);
     });
+  });
+});
+
+describe('imza deseni', () => {
+  it('çok parametreli uyumsuz imza kısa sürede elenir', () => {
+    const satir = 'function f(C: MikroRouteCtx' + ', a: x'.repeat(28) + '!';
+    const bas = performance.now();
+    const eslesti = IMZA.test(satir);
+    expect(performance.now() - bas).toBeLessThan(1000);
+    expect(eslesti).toBe(false);
   });
 });

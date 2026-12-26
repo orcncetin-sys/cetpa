@@ -58,7 +58,9 @@ const VARSAYILAN_DIZIN = 'src/server/routes/mikro';
 
 const AD = '[\\w$]+';
 const ADLAR = `${AD}(?:,\\s*${AD})*,?`;
-const IMZA = /^(?:export )?(?:async )?function \w+\((?:app: Express, )?C: MikroRouteCtx(?:, \w+: [^()=]+)*\)(?:: [^{()=]+)? \{$/;
+// Parametre türünde `:` yok: parametreler tek türlü ayrışır, uzun imzada süre uzunlukla doğru orantılı kalır. Bilinen daralma:
+// türünde `:` olan satır içi nesne türlü parametre izinli imza değildir; gerekirse adlı tür kullanılır.
+export const IMZA = /^(?:export )?(?:async )?function \w+\((?:app: Express, )?C: MikroRouteCtx(?:, \w+: [^()=:]+)*\)(?:: [^{()=]+)? \{$/;
 const KAPANIS = /^\}$/;
 const YAPI_BOZUMU_TEK = new RegExp(`^\\s+const \\{\\s*${ADLAR}\\s*\\} = ${AD};$`);
 const YAPI_BOZUMU_BAS = /^\s+const \{$/;
