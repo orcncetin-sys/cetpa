@@ -1,31 +1,31 @@
-name: Dis Nobetci (uptime)
+name: Dış Nöbetçi (uptime)
 
-# SUNUCUNUN DISINDA calisan tek saglik kontrolu.
+# SUNUCUNUN DIŞINDA çalışan tek sağlık kontrolü.
 #
-# NEDEN VAR (2026-08-24, ucuncu kesinti): Operasyon Bekcisi (runOpsWatchdog) ve
-# disk nobetcisi UYGULAMANIN ICINDE kosuyor. Kutu tikandiginda — disk %100,
-# servis yanit vermiyor — onlar da kosamiyor, dolayisiyla kesintiyi tam da
-# haber vermeleri gereken anda haber veremiyorlar. Uc kesintinin ucunde de
-# durumu kullanici tesadufen fark etti.
+# NEDEN VAR (2026-08-24, üçüncü kesinti): Operasyon Bekçisi (runOpsWatchdog) ve
+# disk nöbetçisi UYGULAMANIN İÇİNDE koşuyor. Kutu tıkandığında (disk %100,
+# servis yanıt vermiyor) onlar da koşamıyor, dolayısıyla kesintiyi tam da
+# haber vermeleri gereken anda haber veremiyorlar. Üç kesintinin üçünde de
+# durumu kullanıcı tesadüfen fark etti.
 #
-# NEDEN GITHUB ACTIONS: ucretsiz, kart gerektirmiyor (kullanici acikca kart
-# bilgisi vermek istemiyor), yeni hesap/servis yok, ve zaten deploy'u yapan
-# altyapinin kendisi. Sunucudan tamamen bagimsiz kosar.
+# NEDEN GITHUB ACTIONS: ücretsiz, kart gerektirmiyor (kullanıcı açıkça kart
+# bilgisi vermek istemiyor), yeni hesap / servis yok ve zaten dağıtımı yapan
+# altyapının kendisi. Sunucudan tamamen bağımsız koşar.
 #
-# NASIL HABER VERIR: GitHub Issue acar. GitHub issue'yu e-posta olarak zaten
-# gonderiyor, yani ek bir posta altyapisi (Resend alan adi dogrulamasi vb.)
-# gerekmiyor. Site geri gelince ayni issue'ya yorum dusup KAPATIR — yani acik
-# issue = su an kesinti var demek.
+# NASIL HABER VERİR: GitHub kaydı (issue) açar. GitHub bu kaydı e-posta olarak
+# zaten gönderiyor, ek bir posta altyapısı gerekmiyor. Erişim geri gelince aynı
+# kayda yorum düşüp KAPATIR; yani açık kayıt = şu an kesinti var demek.
 
 on:
   schedule:
-    # Her 10 dakikada bir. (GitHub cron'u "en erken" garantisi verir; birkac
-    # dakika gecikebilir. Kesinti tespiti icin bu cozunurluk yeterli.)
+    # 10 dakikada bir İSTENİR, ama GitHub zamanlanmış koşuları saatlerce
+    # geciktirebilir. Bu yüzden kesinti gören koşu erişimi kendisi izler:
+    # tespit gecikmesi kısalmaz, yalnız kaydın açık kalma süresi kısalır.
     - cron: '*/10 * * * *'
-  workflow_dispatch:        # elle de tetiklenebilsin (test icin)
+  workflow_dispatch:        # elle de tetiklenebilsin (test için)
 
 permissions:
-  issues: write             # kesinti issue'sunu acmak/kapatmak icin
+  issues: write             # kesinti kaydını açmak / kapatmak için
   contents: read
 
 concurrency:
@@ -35,98 +35,198 @@ concurrency:
 jobs:
   kontrol:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      URL: https://app.cetpa.com.tr/api/health
+      # Kesinti görülünce aynı koşu en çok bu kadar dakika izler. Depo özele
+      # çevrilirse koşucu dakikası kotaya girer; o zaman bu değer düşürülür.
+      IZLEME_DK: 60
+      # Kabuk işlevlerinin TEK tanımı. Her `run:` adımı ayrı kabuktur; kullanan
+      # adım önce bu bloku yükler. `-e` altında güvenli, bash 3.2 ve 5'te aynı.
+      NOBETCI_KABUK: |
+        # İçinde 1-9 rakamı olmayan süre sıfırdır (bash'te ondalık karşılaştırma yok).
+        sifir() {
+          case "$1" in
+            *[1-9]*) return 1 ;;
+            *) return 0 ;;
+          esac
+        }
+        # Tek deneme; stdout'a tek satır:
+        # curl çıkış kodu|HTTP kodu|DNS|bağlantı|TLS|ilk bayt|karşı adres
+        # Sertifika denetimi AÇIK: sertifika hatası da gerçek bir arızadır.
+        olc() {
+          local cikti rc
+          rc=0
+          cikti=$(curl -sS -o /dev/null --max-time 25 -w '%{http_code}|%{time_namelookup}|%{time_connect}|%{time_appconnect}|%{time_starttransfer}|%{remote_ip}' "$URL") || rc=$?
+          printf '%s|%s\n' "$rc" "$cikti"
+        }
+        # Ölçüm satırından kapalı kümeden tek sınıf: tamam, dns, baglanti-yok,
+        # tcp, tls, yanit-yok, http. Sıra önemli: ilk uyan kazanır.
+        sinifla() {
+          local rc kod dns baglanti tls ilkbayt adres
+          IFS='|' read -r rc kod dns baglanti tls ilkbayt adres <<< "$1"
+          if [ "$kod" = 200 ]; then echo tamam
+          elif [ "$rc" = 6 ]; then echo dns
+          elif [ "$kod" != 000 ]; then echo http
+          elif sifir "$dns"; then echo baglanti-yok
+          elif sifir "$baglanti" && [ -z "$adres" ]; then echo tcp
+          elif sifir "$tls"; then echo tls
+          else echo yanit-yok
+          fi
+        }
+        # izle <saniye sınırı> <aralık saniyesi>: art arda İKİ `tamam` görülene ya
+        # da süre dolana kadar dener. Denemeler stderr'e; stdout'a yalnız üç satır.
+        izle() {
+          local sinir=$1 aralik=$2 basla simdi olcum sinif ust_uste=0 duzeldi=0
+          basla=$(date +%s)
+          olcum=""
+          while :; do
+            simdi=$(date +%s)
+            if [ $((simdi - basla)) -ge "$sinir" ]; then break; fi
+            sleep "$aralik"
+            olcum=$(olc)
+            sinif=$(sinifla "$olcum")
+            echo "İzleme: $sinif ($olcum)" >&2
+            if [ "$sinif" = tamam ]; then ust_uste=$((ust_uste + 1)); else ust_uste=0; fi
+            if [ "$ust_uste" -ge 2 ]; then duzeldi=1; break; fi
+          done
+          simdi=$(date +%s)
+          printf 'duzeldi=%s\ndakika=%s\nolcum=%s\n' "$duzeldi" "$(((simdi - basla) / 60))" "$olcum"
+        }
     steps:
-      - name: Sagligi olc
+      - name: Sağlığı ölç
         id: olc
         run: |
-          URL="https://app.cetpa.com.tr/api/health"
-          # Iki deneme: tek seferlik ag hiccup'i kesinti sayilmasin.
-          # -k KULLANMIYORUZ: sertifika hatasi da gercek bir arizadir
-          # (2026-07'de Plesk varsayilan sertifikasi CI health-check'i kirmisti).
-          durum="DOWN"; detay=""
+          eval "$NOBETCI_KABUK"
+          # İki deneme: tek seferlik ağ takılması kesinti sayılmasın.
+          durum=DOWN
           for deneme in 1 2; do
-            cikti=$(curl -s -o /dev/null --max-time 25 \
-              -w '%{http_code}|%{time_connect}|%{time_appconnect}|%{time_starttransfer}' \
-              "$URL" 2>&1) || true
-            kod="${cikti%%|*}"
-            if [ "$kod" = "200" ]; then durum="UP"; detay="$cikti"; break; fi
-            detay="$cikti"
-            [ "$deneme" = "1" ] && sleep 20
+            olcum=$(olc)
+            sinif=$(sinifla "$olcum")
+            echo "Deneme $deneme: $sinif ($olcum)"
+            if [ "$sinif" = tamam ]; then durum=UP; break; fi
+            if [ "$deneme" = 1 ]; then sleep 20; fi
           done
           echo "durum=$durum" >> "$GITHUB_OUTPUT"
-          # Zamanlamalar teshis icin kritik: TCP/TLS acik ama TTFB gelmiyorsa
-          # kutu tikanmis demektir (disk dolu sinifi); hic baglanamiyorsa ag/kapali.
-          echo "detay=$detay" >> "$GITHUB_OUTPUT"
-          echo "Sonuc: $durum ($detay)"
+          echo "sinif=$sinif" >> "$GITHUB_OUTPUT"
+          echo "olcum=$olcum" >> "$GITHUB_OUTPUT"
 
       - name: Kesintiyi bildir / kapat
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
+        env:
+          DURUM: ${{ steps.olc.outputs.durum }}
+          SINIF: ${{ steps.olc.outputs.sinif }}
+          OLCUM: ${{ steps.olc.outputs.olcum }}
         with:
           script: |
-            const durum = '${{ steps.olc.outputs.durum }}';
-            const detay = '${{ steps.olc.outputs.detay }}';
-            const ETIKET = 'kesinti';
-            const BASLIK = 'KESINTI: app.cetpa.com.tr yanit vermiyor';
-
-            const { data: acikIssues } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner, repo: context.repo.repo,
-              state: 'open', labels: ETIKET,
-            });
-            const mevcut = acikIssues.find(i => i.title === BASLIK);
-
-            // detay biciminde: http_code|time_connect|time_appconnect|time_starttransfer
-            const [kod, conn, tls, ttfb] = detay.split('|');
-            const teshis = (kod === '000' && parseFloat(tls || '0') > 0)
-              ? 'TLS el sikisiyor ama TTFB gelmiyor -> KUTU TIKANMIS (disk dolu sinifi). '
-                + 'Saglayici konsolundan gir; disk-nerede.ps1 calistir.'
-              : (kod === '000')
-                ? 'Hic baglanti kurulamadi -> sunucu kapali veya ag sorunu.'
-                : `HTTP ${kod} dondu (200 bekleniyordu).`;
-
-            if (durum === 'DOWN') {
-              const govde = [
-                `**app.cetpa.com.tr/api/health iki denemede de saglikli yanit vermedi.**`,
-                ``,
-                `- HTTP kodu: \`${kod}\``,
-                `- TCP baglanti: \`${conn}s\`  |  TLS: \`${tls}s\`  |  ilk bayt (TTFB): \`${ttfb}s\``,
-                ``,
-                `**Teshis:** ${teshis}`,
-                ``,
-                `Bu kontrol sunucunun DISINDA (GitHub Actions) kosar; uygulama icindeki`,
-                `bekci kutu tikandiginda haber veremedigi icin eklendi.`,
-                ``,
-                `Site geri geldiginde bu issue otomatik kapanir.`,
-              ].join('\n');
-
-              if (mevcut) {
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner, repo: context.repo.repo,
-                  issue_number: mevcut.number,
-                  body: `Hala kapali. HTTP \`${kod}\`, TTFB \`${ttfb}s\`. ${teshis}`,
-                });
-                core.setFailed(`Kesinti suruyor (issue #${mevcut.number}).`);
-              } else {
-                const { data: yeni } = await github.rest.issues.create({
-                  owner: context.repo.owner, repo: context.repo.repo,
-                  title: BASLIK, body: govde, labels: [ETIKET],
-                  // 2026-09-03: 3 kesinti issue'su acilip kapanmis ama kullanici
-                  // fark etmemisti (yalniz gunluk brifing derleyince goruldu).
-                  // Atama, GitHub'in dogrudan "assigned" e-postasini dusurur.
-                  assignees: ['orcncetin-sys'],
-                });
-                core.setFailed(`KESINTI tespit edildi, issue #${yeni.number} acildi.`);
-              }
-            } else if (mevcut) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner, repo: context.repo.repo,
-                issue_number: mevcut.number,
-                body: `Site geri geldi (HTTP 200, TTFB \`${ttfb}s\`). Otomatik kapatiliyor.`,
-              });
-              await github.rest.issues.update({
-                owner: context.repo.owner, repo: context.repo.repo,
-                issue_number: mevcut.number, state: 'closed',
-              });
-              console.log(`Issue #${mevcut.number} kapatildi.`);
-            } else {
-              console.log('Saglikli, acik kesinti issue yok.');
+            const { DURUM: durum, SINIF: sinif, OLCUM: olcum = '' } = process.env;
+            if (durum !== 'UP' && durum !== 'DOWN') {
+              core.setFailed(`Ölçüm sonucu okunamadı (durum: «${durum ?? ''}»); kayda dokunulmadı.`);
+              return;
             }
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            // Eşleme etiketle (başlıkla değil). Çekme istekleri ve insanların açtığı kayıtlar elenir; en yeni önde.
+            const { data } = await github.rest.issues.listForRepo({ ...repo, state: 'open', labels: 'kesinti', per_page: 100 });
+            const acik = data
+              .filter(i => !i.pull_request && i.user?.login === 'github-actions[bot]')
+              .sort((a, b) => b.number - a.number);
+
+            const [rc, kod, dns, baglanti, tls, ilkBayt, adres] = olcum.split('|');
+
+            if (durum === 'UP') {
+              for (const kayit of acik) {
+                await github.rest.issues.createComment({
+                  ...repo, issue_number: kayit.number,
+                  body: `Erişim geri geldi (HTTP 200, ilk bayt ${ilkBayt} sn). Otomatik kapatılıyor.`,
+                });
+                await github.rest.issues.update({ ...repo, issue_number: kayit.number, state: 'closed' });
+                core.info(`Kayıt #${kayit.number} kapatıldı.`);
+              }
+              if (!acik.length) core.info('Sağlıklı, açık kesinti kaydı yok.');
+              return;
+            }
+
+            const neden = {
+              'dns': 'Ad çözümlenemedi (DNS).',
+              'baglanti-yok': '25 saniyede bağlantı kurulamadı; ad çözümü de tamamlanmadı.',
+              'tcp': rc === '7'
+                ? 'TCP bağlantısı reddedildi ya da yol yok. Sunucuda 443 dinlemiyor olabilir; IIS ve güvenlik duvarı kontrol edilmeli.'
+                : '25 saniyede TCP bağlantısı kurulamadı. GitHub koşucusundan sunucuya ağ yolu ya da sunucu tarafı olabilir; yurt içinden erişim ayrıca denenmeli.',
+              'tls': 'TCP açıldı, TLS tamamlanmadı (sertifika, vekil ya da süre aşımı).',
+              'yanit-yok': 'Bağlantı ve TLS açıldı ama yanıt gelmedi: uygulama tıkanmış olabilir (disk dolu / süreç asılı sınıfı).',
+              'http': `Sunucu HTTP ${kod} döndürdü.`,
+            }[sinif];
+            // Adresin KENDİSİ kayda yazılmaz (depo ve kayıtlar herkese açık); yalnız ailesi.
+            const aile = !adres ? 'bilinmiyor (bağlantı kurulmadı)' : adres.includes(':') ? 'IPv6' : 'IPv4';
+            const olculen = [
+              `- DNS: \`${dns} sn\`  |  bağlantı: \`${baglanti} sn\`  |  TLS: \`${tls} sn\`  |  ilk bayt: \`${ilkBayt} sn\``,
+              `- curl çıkış kodu: \`${rc}\`  |  adres ailesi: ${aile}`,
+            ].join('\n');
+
+            if (acik.length) {
+              await github.rest.issues.createComment({
+                ...repo, issue_number: acik[0].number,
+                body: [`Erişim hâlâ yok. **Neden:** ${neden}`, '', olculen].join('\n'),
+              });
+              core.info(`Kesinti sürüyor (kayıt #${acik[0].number}).`);
+              return;
+            }
+            const { data: yeni } = await github.rest.issues.create({
+              ...repo,
+              title: 'KESİNTİ: app.cetpa.com.tr yanıt vermiyor',
+              labels: ['kesinti'],
+              // 2026-09-03: kesinti kayıtları açılıp kapanmış ama kullanıcı fark etmemişti.
+              // Atama, GitHub'ın doğrudan "assigned" e-postasını düşürür.
+              assignees: ['orcncetin-sys'],
+              body: [
+                '**app.cetpa.com.tr/api/health iki denemede de sağlıklı yanıt vermedi.**',
+                '',
+                `**Neden:** ${neden}`,
+                '',
+                olculen,
+                '',
+                'Bu kontrol sunucunun DIŞINDA (GitHub Actions) koşar; uygulama içindeki',
+                'bekçi kutu tıkandığında haber veremediği için eklendi.',
+                '',
+                'Erişim geri geldiğinde bu kayıt otomatik kapanır.',
+              ].join('\n'),
+            });
+            core.info(`Kesinti tespit edildi, kayıt #${yeni.number} açıldı.`);
+
+      - name: Düzelene kadar izle
+        id: izle
+        if: ${{ !cancelled() && steps.olc.outputs.durum == 'DOWN' }}
+        run: |
+          eval "$NOBETCI_KABUK"
+          izle $((IZLEME_DK * 60)) 60 >> "$GITHUB_OUTPUT"
+
+      - name: Düzeldiyse kaydı kapat
+        if: ${{ !cancelled() && steps.izle.outputs.duzeldi == '1' }}
+        uses: actions/github-script@v8
+        env:
+          DAKIKA: ${{ steps.izle.outputs.dakika }}
+          OLCUM: ${{ steps.izle.outputs.olcum }}
+        with:
+          script: |
+            const { DAKIKA: dakika, OLCUM: olcum = '' } = process.env;
+            const ilkBayt = olcum.split('|')[5];
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            // Numara önceki adımdan taşınmaz: izleme sürerken kayıt elle kapatılmış olabilir.
+            const { data } = await github.rest.issues.listForRepo({ ...repo, state: 'open', labels: 'kesinti', per_page: 100 });
+            const acik = data
+              .filter(i => !i.pull_request && i.user?.login === 'github-actions[bot]')
+              .sort((a, b) => b.number - a.number);
+            for (const kayit of acik) {
+              await github.rest.issues.createComment({
+                ...repo, issue_number: kayit.number,
+                body: `Erişim geri geldi (${dakika} dakika sonra; HTTP 200, ilk bayt ${ilkBayt} sn). Otomatik kapatılıyor.`,
+              });
+              await github.rest.issues.update({ ...repo, issue_number: kayit.number, state: 'closed' });
+              core.info(`Kayıt #${kayit.number} kapatıldı.`);
+            }
+            if (!acik.length) core.info('Erişim geri geldi; açık kesinti kaydı yok.');
+
+      # İşi kırmızı yapan TEK yer.
+      - name: Sonuç
+        if: ${{ steps.olc.outputs.durum == 'DOWN' && steps.izle.outputs.duzeldi != '1' }}
+        run: exit 1
