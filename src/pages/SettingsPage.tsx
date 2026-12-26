@@ -3,7 +3,7 @@ import { confirmDelete } from '../lib/confirm';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import {
-  Activity, Bell, CreditCard, Globe, Link, Lock, Mail,
+  Activity, Bell, CreditCard, Globe, Link, Lock,
   MessageSquare, RefreshCw, Shield, Users, X,
 } from 'lucide-react';
 import { db, auth } from '../firebase';
@@ -368,34 +368,6 @@ export default function SettingsPage({
           ))}
           {!adresDuzenler && <p className="text-[10px] text-amber-600">{currentLanguage === 'tr' ? 'Base URL yalnız Yönetici tarafından değiştirilebilir.' : 'Base URL can only be changed by an Admin.'}</p>}
           <p className="text-[10px] text-gray-400">{currentLanguage === 'tr' ? '* Test için sandbox URL kullanın. Canlı: https://api.iyzipay.com' : '* Use sandbox for testing. Live: https://api.iyzipay.com'}</p>
-        </div>
-
-        {/* Resend */}
-        <div className="bg-white rounded-2xl border border-gray-100 p-5 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-blue-50 rounded-xl flex items-center justify-center">
-              <Mail className="w-4.5 h-4.5 text-blue-600" />
-            </div>
-            <div>
-              <h4 className="font-bold text-sm text-gray-900">Resend</h4>
-              <p className="text-[11px] text-gray-400">{currentLanguage === 'tr' ? 'Sipariş durumu otomatik e-posta bildirimleri.' : 'Automatic order status email notifications.'}</p>
-            </div>
-          </div>
-          {[
-            { key: 'apiKey',      label: oc(currentLanguage).api_anahtari,        placeholder: 're_...', isSecret: true  },
-            { key: 'fromAddress', label: currentLanguage === 'tr' ? 'Gönderen Adres' : 'From Address', placeholder: 'siparis@cetpa.com.tr', isSecret: false },
-          ].map(f => (
-            <div key={f.key} className="space-y-0.5">
-              <label className="text-[10px] font-bold text-gray-400 uppercase">{f.label}</label>
-              <input
-                type={f.isSecret ? 'password' : 'email'}
-                placeholder={f.placeholder}
-                onChange={e => setDoc(doc(db, 'settings', 'email'), { [f.key]: e.target.value.trim() }, { merge: true })}
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-400/10 transition-all font-mono"
-              />
-            </div>
-          ))}
-          <p className="text-[10px] text-gray-400">{currentLanguage === 'tr' ? '* Ücretsiz API anahtarı: resend.com' : '* Free API key at resend.com'}</p>
         </div>
       </div>
 

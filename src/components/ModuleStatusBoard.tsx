@@ -28,7 +28,7 @@ const PULSE_TARGETS: PulseTarget[] = [
   { id: 'integrations', label: 'Entegrasyon Anahtarları', path: '/api/integrations/health' },
   { id: 'watchdog', label: 'Ops Bekçisi', path: '/api/ops/watchdog' },
   { id: 'mikro', label: 'Mikro ERP', path: '/api/mikro/status' },
-  { id: 'email', label: 'E-posta (Resend)', path: '/api/email/status' },
+  { id: 'email', label: 'E-posta (SMTP)', path: '/api/email/status' },
   { id: 'ai', label: 'Gemini AI', path: '/api/ai/status' },
   { id: 'parasut', label: 'Paraşüt', path: '/api/parasut/status' },
   { id: 'luca', label: 'Luca', path: '/api/luca/status' },

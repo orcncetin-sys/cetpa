@@ -19,7 +19,8 @@
  * tasiyor. Geriye kalan dort sey (adminDb, tenantSnap, serverTenantId,
  * pgServerTimestamp) server.ts'te kaldigi icin DI ile geciyor.
  */
-import { resendGonderici } from './eposta.js';
+import { smtpIletiGonder, postaYapilandirmasi } from './smtpPosta.js';
+import { postaKosuNedeni } from '../lib/postaNedeni.js';
 import type { AdminDbLike, AdminDocRef, DocDaralt } from './adminDbTypes.js';
 import { zamanla, IS_SAAT_DILIMI } from './zamanla.js';
 import { zamanMs } from '../utils/zaman.js';
@@ -429,9 +430,9 @@ if (etkinMi('haftalik-rapor')) {
   zamanla('0 8 * * 1', kosturucu('haftalik-rapor', async (): Promise<GovdeDonusu> => {
     if (!deps().getAdminDb()) return { sonuc: 'atlandi' };
     const recipient = process.env.REPORT_RECIPIENT_EMAIL;
-    const resendKey = process.env.RESEND_API_KEY;
-    if (!recipient || !resendKey) {
-      console.warn('Weekly report: REPORT_RECIPIENT_EMAIL or RESEND_API_KEY not set, skipping.');
+    // Posta ayarı eksik ya da posta kapalıysa rapor hiç kurulmaz. Alıcı yoksa ortak kutuya DÜŞÜLMEZ (rapor ciro taşır).
+    if (!recipient || !postaYapilandirmasi().tamam) {
+      console.warn('Weekly report: REPORT_RECIPIENT_EMAIL or mail settings not set (or mail is off), skipping.');
       return { sonuc: 'atlandi' };
     }
 
@@ -544,27 +545,12 @@ if (etkinMi('haftalik-rapor')) {
   </div>
 </body></html>`;
 
-      // Sağlayıcı yanıtı OKUNUR (YY-1.2 K4): eskiden yanıt denetlenmeden «gönderildi» yazılıyordu. Yanıt gövdesi ve alıcı adresi
-      // kayda / günlüğe girmez; yalnız durum sınıfı koddur.
-      let yanit: Response;
-      try {
-        yanit = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            from:    resendGonderici(),
-            to:      [recipient],
-            subject: `CETPA Haftalık Rapor — ${weekStr}`,
-            html,
-          }),
-        });
-      } catch (err) {
-        console.error('Weekly report: gönderim ağ hatası:', err instanceof Error ? err.name : 'bilinmeyen');
-        return { sonuc: 'hata', neden: 'ag-hatasi' };
-      }
-      if (!yanit.ok) {
-        console.error(`Weekly report: sağlayıcı reddetti (HTTP ${yanit.status})`);
-        return { sonuc: 'hata', neden: yanit.status >= 500 ? 'http-5xx' : 'http-4xx' };
+      // Gönderim sonucu OKUNUR (YY-1.2 K4): eskiden yanıt denetlenmeden «gönderildi» yazılıyordu. Alıcı adresi ve ham hata
+      // metni kayda / günlüğe girmez; yalnız neden kodu (SMTP sınıfı günlükte kalır, koşu kaydına iki koddan biri yazılır).
+      const gonderim = await smtpIletiGonder({ alici: recipient, konu: `CETPA Haftalık Rapor — ${weekStr}`, html });
+      if (!gonderim.ok) {
+        console.error(`Weekly report: posta gönderilemedi (${gonderim.neden})`);
+        return { sonuc: 'hata', neden: postaKosuNedeni(gonderim.neden) };
       }
       console.log('Weekly report sent');
       return { sonuc: 'tamam' };

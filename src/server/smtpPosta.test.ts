@@ -38,7 +38,7 @@ vi.mock('nodemailer', async (asliniGetir) => {
 });
 
 import { createTransport } from 'nodemailer';
-import { smtpYapilandirmasi, smtpHataSinifi, smtpGonder, smtpDogrula, SMTP_DOGRULAMA_SINIRI_MS, MAGAZA_BILDIRIM_VARSAYILAN_ALICI, yerelAdresMi, kendiIpv4Adresleri, hamSmtpOturumu, teslimSondasi, adaySec, yerelAdaylar } from './smtpPosta';
+import { smtpYapilandirmasi, smtpHataSinifi, smtpGonder, smtpDogrula, SMTP_DOGRULAMA_SINIRI_MS, MAGAZA_BILDIRIM_VARSAYILAN_ALICI, yerelAdresMi, kendiIpv4Adresleri, hamSmtpOturumu, teslimSondasi, adaySec, yerelAdaylar, smtpIletiGonder, postaSondasi, postaYapilandirmasi, magazaKutusu, uyariAlicisi, postaAdresiGecerli } from './smtpPosta';
 import { MAGAZA_BILDIRIM_HATA_SINIFLARI } from '../lib/magazaTalep';
 
 const uretici = vi.mocked(createTransport);
@@ -1060,5 +1060,310 @@ describe('GERÇEK soket — YEREL kip, gerçek nodemailer', () => {
     ortamKur({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(kapi) });
     expect(await smtpGonder(ILETI)).toEqual({ ok: false, sinif: 'baglanti' });
     expect(await smtpDogrula()).toEqual({ ok: false, sinif: 'baglanti' });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GENEL posta (26.12.2026): `smtpIletiGonder`, `postaSondasi` ve yapılandırma yardımcıları. Adresler uydurma;
+// «şirket alanı» koddaki sabitten türetilir.
+// ─────────────────────────────────────────────────────────────────────────────
+const SABIT_KUTU = MAGAZA_BILDIRIM_VARSAYILAN_ALICI;
+const SIRKET_ALANI = SABIT_KUTU.slice(SABIT_KUTU.indexOf('@') + 1);
+const IC = `biri@${SIRKET_ALANI}`;
+const DIS = 'biri@ornek.test';
+const GENEL = { alici: IC, konu: 'Konu', metin: 'gövde' };
+
+describe('postaAdresiGecerli — tek alıcılı, ham komuta yazılabilen adres', () => {
+  it.each([IC, DIS, "o'biri@alt.ornek.test", 'a+b.c@ornek.test', 'şule@ornek.test'])('geçerli: %s', (adres) => {
+    expect(postaAdresiGecerli(adres)).toBe(true);
+  });
+
+  it.each([
+    '', 'ornek.test', 'a@b', 'a@@ornek.test', 'a@b@ornek.test', 'a @ornek.test', ' a@ornek.test', 'a@ornek.test ', 'a@ornek..test', 'a@.ornek.test',
+    'a,b@ornek.test', 'a@ornek.test,c@ornek.test', 'a;b@ornek.test', '<a@ornek.test>', 'a<b@ornek.test', '"a"@ornek.test',
+    'a\r\nRCPT TO:x@ornek.test', 'a\u0000b@ornek.test', 'a\u007fb@ornek.test', 'a\u0085b@ornek.test', 'a@örnek.test', 'a@ornek.tést',
+  ])('geçersiz: %j', (adres) => {
+    expect(postaAdresiGecerli(adres)).toBe(false);
+  });
+});
+
+describe('postaYapilandirmasi / magazaKutusu — taşıma ayarı mağaza ayarından ayrı', () => {
+  const yap = (ortam: Record<string, string>) => postaYapilandirmasi({ APP_URL: URETIM_ADRESI, ...ortam }, []);
+
+  it('bozuk mağaza alıcısı genel postayı «eksik» YAPMAZ; mağaza yapılandırması eskisi gibi eksik sayar', () => {
+    const bozuk = { MAGAZA_BILDIRIM_ALICI: 'bozuk' };
+    expect(yap(bozuk)).toEqual({ tamam: true, eksik: [], kip: 'yerel' });
+    expect(smtpYapilandirmasi({ APP_URL: URETIM_ADRESI, ...bozuk }, [])).toEqual({ tamam: false, eksik: ['MAGAZA_BILDIRIM_ALICI'], kip: 'yerel' });
+  });
+
+  it('taşıma anahtarlarının her biri denetlenir; kapalı kip tamam değil, eksik boş', () => {
+    expect(yap({})).toEqual({ tamam: true, eksik: [], kip: 'yerel' });
+    expect(postaYapilandirmasi({}, [])).toEqual({ tamam: false, eksik: ['APP_URL'], kip: 'yerel' });
+    expect(yap({ SMTP_HOST: 'posta.ornek.test' })).toEqual({ tamam: false, eksik: ['SMTP_USER', 'SMTP_PASS'], kip: 'yerel' });
+    expect(yap({ SMTP_PORT: 'bozuk' })).toEqual({ tamam: false, eksik: ['SMTP_PORT'], kip: 'yerel' });
+    expect(yap({ SMTP_USER: 'u' })).toEqual({ tamam: false, eksik: ['SMTP_PASS'], kip: 'kimlikli' });
+    expect(yap({ SMTP_PASS: 'p' })).toEqual({ tamam: false, eksik: ['SMTP_USER'], kip: 'kimlikli' });
+    expect(yap({ SMTP_USER: 'u', SMTP_PASS: 'p' })).toEqual({ tamam: false, eksik: ['SMTP_HOST'], kip: 'kimlikli' });
+    expect(yap({ MAGAZA_BILDIRIM: 'kapali' })).toEqual({ tamam: false, eksik: [], kip: 'kapali' });
+  });
+
+  it('magazaKutusu: ortam adresi, yoksa sabit kutu; bozuksa null', () => {
+    expect(magazaKutusu({})).toBe(SABIT_KUTU);
+    expect(magazaKutusu({ MAGAZA_BILDIRIM_ALICI: '  ' + DIS + ' ' })).toBe(DIS);
+    expect(magazaKutusu({ MAGAZA_BILDIRIM_ALICI: 'bozuk' })).toBeNull();
+    expect(magazaKutusu({ MAGAZA_BILDIRIM_ALICI: 'a,b@ornek.test' })).toBeNull();
+  });
+});
+
+describe('uyariAlicisi — ortam adresi ya da yerel kutu', () => {
+  const KIMLIKLI = { SMTP_USER: 'u', SMTP_PASS: 'p' };
+
+  it('OPS_ALERT_EMAIL önce, yoksa (boşluksa) REPORT_RECIPIENT_EMAIL; kırpılır', () => {
+    expect(uyariAlicisi({ OPS_ALERT_EMAIL: ` ${IC} `, REPORT_RECIPIENT_EMAIL: `rapor@${SIRKET_ALANI}` })).toEqual({ adres: IC, kaynak: 'ortam' });
+    expect(uyariAlicisi({ OPS_ALERT_EMAIL: '  ', REPORT_RECIPIENT_EMAIL: IC })).toEqual({ adres: IC, kaynak: 'ortam' });
+  });
+
+  it('boş → tanimsiz, bozuk → gecersiz (her kipte)', () => {
+    for (const kip of [{}, KIMLIKLI, { MAGAZA_BILDIRIM: 'kapali' }]) {
+      expect(uyariAlicisi({ ...kip })).toEqual({ adres: SABIT_KUTU, kaynak: 'yerel-kutu', sorun: 'tanimsiz' });
+      expect(uyariAlicisi({ ...kip, OPS_ALERT_EMAIL: 'a,b@ornek.test' })).toEqual({ adres: SABIT_KUTU, kaynak: 'yerel-kutu', sorun: 'gecersiz' });
+    }
+  });
+
+  it('dış alan yalnız YEREL kipte sorun; alan karşılaştırması TAM eşitlik (alt alan dışarıda), harf büyüklüğü önemsiz', () => {
+    expect(uyariAlicisi({ OPS_ALERT_EMAIL: DIS })).toEqual({ adres: SABIT_KUTU, kaynak: 'yerel-kutu', sorun: 'dis-alan' });
+    expect(uyariAlicisi({ OPS_ALERT_EMAIL: `a@alt.${SIRKET_ALANI}` }).sorun).toBe('dis-alan');
+    expect(uyariAlicisi({ ...KIMLIKLI, OPS_ALERT_EMAIL: DIS })).toEqual({ adres: DIS, kaynak: 'ortam' });
+    const buyuk = `a@${SIRKET_ALANI.toUpperCase()}`;
+    expect(uyariAlicisi({ OPS_ALERT_EMAIL: buyuk })).toEqual({ adres: buyuk, kaynak: 'ortam' });
+  });
+
+  it('yerel kutu yedeği: mağaza kutusu şirket alanındaysa o; bozuk ya da dış alandaysa sabit kutu', () => {
+    expect(uyariAlicisi({ MAGAZA_BILDIRIM_ALICI: `satis@${SIRKET_ALANI}` }).adres).toBe(`satis@${SIRKET_ALANI}`);
+    expect(uyariAlicisi({ MAGAZA_BILDIRIM_ALICI: DIS }).adres).toBe(SABIT_KUTU);
+    expect(uyariAlicisi({ MAGAZA_BILDIRIM_ALICI: 'bozuk' }).adres).toBe(SABIT_KUTU);
+    expect(uyariAlicisi({ ...KIMLIKLI, MAGAZA_BILDIRIM_ALICI: DIS }).adres).toBe(SABIT_KUTU);
+  });
+});
+
+describe('smtpIletiGonder — genel posta (sahte taşıyıcı; gerçek bağlantı kurulmaz)', () => {
+  const EK_ADLAR = ['OPS_ALERT_EMAIL', 'REPORT_RECIPIENT_EMAIL'] as const;
+  let t: SahteTasiyici;
+  let gunluk: ReturnType<typeof vi.spyOn>;
+  const yerel = (ek: Parameters<typeof ortamKur>[0] = {}): void => ortamKur({ SMTP_HOST: '127.0.0.1', ...ek });
+  const gonderilen = (i = 0): SendMailOptions => t.sendMail.mock.calls[i][0];
+  const gunlukSatirlari = (): string[] => gunluk.mock.calls.map((c: unknown[]) => c.map(String).join(' '));
+
+  beforeEach(() => {
+    for (const ad of EK_ADLAR) vi.stubEnv(ad, undefined);
+    t = sahteTasiyici();
+    uretici.mockReset();   // tek seferlik sahteyi at: aşağıdaki HER çağrıya geçerli, bu blokta hiçbir test gerçek taşıyıcı üretemesin
+    uretici.mockImplementation(() => t as unknown as ReturnType<typeof createTransport>);
+    gunluk = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    yerel();
+  });
+  afterEach(() => { gunluk.mockRestore(); });
+
+  it('yerel kipte şirket içi alıcı: alıcı ve yanıt adresi NESNE biçiminde; gönderen sabit kutu; html/metin yalnız verileni', async () => {
+    expect(await smtpIletiGonder({ alici: IC, konu: 'K', html: '<p>g</p>', yanitAdresi: DIS })).toEqual({ ok: true });
+    expect(gonderilen()).toEqual({ from: SABIT_KUTU, to: { name: '', address: IC }, replyTo: { name: '', address: DIS }, subject: 'K', html: '<p>g</p>' });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: true });
+    expect(gonderilen(1)).toEqual({ from: SABIT_KUTU, to: { name: '', address: IC }, subject: 'Konu', text: 'gövde' });
+    expect(gunluk).not.toHaveBeenCalled();
+    expect(t.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('gönderen: SMTP_FROM; yoksa kimliklide kullanıcı, yerelde mağaza kutusu; mağaza kutusu bozuksa sabit (posta engellenmez)', async () => {
+    const from = async (ortam: Parameters<typeof ortamKur>[0]): Promise<unknown> => {
+      ortamKur(ortam);
+      t.sendMail.mockClear();
+      expect(await smtpIletiGonder(GENEL)).toEqual({ ok: true });
+      return gonderilen().from;
+    };
+    expect(await from({ SMTP_HOST: '127.0.0.1', MAGAZA_BILDIRIM_ALICI: `satis@${SIRKET_ALANI}` })).toBe(`satis@${SIRKET_ALANI}`);
+    expect(await from({ SMTP_HOST: '127.0.0.1', MAGAZA_BILDIRIM_ALICI: 'bozuk' })).toBe(SABIT_KUTU);
+    expect(await from({ ...TAM })).toBe(TAM.SMTP_USER);
+    expect(await from({ ...TAM, SMTP_FROM: `Ad <gonderen@${SIRKET_ALANI}>` })).toBe(`Ad <gonderen@${SIRKET_ALANI}>`);
+  });
+
+  it('gönderen çağırandan ALINMAZ (fazladan `from` yok sayılır)', async () => {
+    const ileti = { ...GENEL, from: 'sahte@ornek.test' };
+    expect(await smtpIletiGonder(ileti)).toEqual({ ok: true });
+    expect(gonderilen().from).toBe(SABIT_KUTU);
+  });
+
+  it('yerel alan SABİTTİR: dış alandaki SMTP_FROM / mağaza alıcısı onu değiştirmez', async () => {
+    yerel({ SMTP_FROM: 'gonderen@ornek.test', MAGAZA_BILDIRIM_ALICI: 'kutu@ornek.test' });
+    expect(await smtpIletiGonder({ ...GENEL, alici: DIS })).toEqual({ ok: false, neden: 'dis-alici' });
+    expect(uretici).not.toHaveBeenCalled();
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: true });
+  });
+
+  it('«Ad <adres>» biçimli göndericiyle yerel alıcıya gider', async () => {
+    yerel({ SMTP_FROM: 'Şirket Bildirim <gonderen@ornek.test>' });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: true });
+  });
+
+  it('yerel kipte dış alıcı ve alt alan: dis-alici, bağlantı denenmez; büyük harfli şirket alanı geçer; kimliklide kısıt yok', async () => {
+    for (const alici of [DIS, `a@alt.${SIRKET_ALANI}`, `a@${SIRKET_ALANI}.ornek.test`]) {
+      expect(await smtpIletiGonder({ ...GENEL, alici }), alici).toEqual({ ok: false, neden: 'dis-alici' });
+    }
+    expect(uretici).not.toHaveBeenCalled();
+    expect(await smtpIletiGonder({ ...GENEL, alici: `a@${SIRKET_ALANI.toUpperCase()}` })).toEqual({ ok: true });
+    ortamKur({ ...TAM });
+    expect(await smtpIletiGonder({ ...GENEL, alici: DIS })).toEqual({ ok: true });
+  });
+
+  it('kapalı kip BÜTÜN postayı kapatır; yapılandırma eksik; geçersiz alıcı / yanıt adresi: hiçbirinde bağlantı yok', async () => {
+    yerel({ MAGAZA_BILDIRIM: 'kapali' });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: false, neden: 'kapali' });
+    ortamKur({ ...TAM, MAGAZA_BILDIRIM: 'kapali' });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: false, neden: 'kapali' });
+    yerel({ APP_URL: 'http://localhost:3000' });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: false, neden: 'yapilandirilmamis' });
+    yerel();
+    expect(await smtpIletiGonder({ ...GENEL, alici: `${IC},${DIS}` })).toEqual({ ok: false, neden: 'gecersiz-alici' });
+    expect(await smtpIletiGonder({ ...GENEL, yanitAdresi: 'bozuk' })).toEqual({ ok: false, neden: 'gecersiz-alici' });
+    expect(await smtpIletiGonder({ ...GENEL, yanitAdresi: '' })).toEqual({ ok: false, neden: 'gecersiz-alici' });
+    expect(uretici).not.toHaveBeenCalled();
+  });
+
+  it('html ve metin ikisi de yoksa fırlatır (programlama hatası)', async () => {
+    await expect(smtpIletiGonder({ alici: IC, konu: 'K' })).rejects.toThrow(/html ya da metin/);
+    expect(uretici).not.toHaveBeenCalled();
+  });
+
+  it('konu: satır sonu ve denetim karakterleri boşluk olur, 200 karakterde kesilir (vekil çift bölünmez)', async () => {
+    expect(await smtpIletiGonder({ ...GENEL, konu: 'A\r\nBcc: x\tB\u0000C\u2028D' })).toEqual({ ok: true });
+    expect(gonderilen().subject).toBe('A  Bcc: x B C D');
+    await smtpIletiGonder({ ...GENEL, konu: 'x'.repeat(199) + '😀' + 'y'.repeat(50) });
+    expect(gonderilen(1).subject).toBe('x'.repeat(199) + '😀');
+  });
+
+  it('boş zarf tekrarı: yerel kipte bir kez, zarf alıcısı İLETİNİN alıcısı (mağaza kutusu değil), nesne biçiminde', async () => {
+    const alici = `g:biri@${SIRKET_ALANI}`;   // metin zarf olsaydı ayrıştırıcı başka bir adres üretirdi
+    let sayac = 0;
+    t.sendMail.mockImplementation(async () => {
+      sayac += 1;
+      if (sayac === 1) throw hata('551 spoof', { code: 'EENVELOPE', command: 'MAIL FROM', responseCode: 551 });
+      return {};
+    });
+    expect(await smtpIletiGonder({ ...GENEL, alici })).toEqual({ ok: true });
+    expect(t.sendMail).toHaveBeenCalledTimes(2);
+    expect(gonderilen(1).envelope).toEqual({ from: '', to: [{ name: '', address: alici }] });
+    expect(gonderilen(1).from).toBe(SABIT_KUTU);
+  });
+
+  it('boş zarf tekrarı kimlikli kipte YOK', async () => {
+    ortamKur({ ...TAM });
+    t.sendMail.mockImplementation(async () => { throw hata('551', { code: 'EENVELOPE', command: 'MAIL FROM', responseCode: 551 }); });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: false, neden: 'gonderen-reddi' });
+    expect(t.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it('başarısızlık: yalnız neden kodu döner; günlükte TEK `[posta]` satırı, adres / konu / ham metin yok', async () => {
+    t.sendMail.mockImplementation(async () => { throw hata(`550 5.1.1 <${IC}> kutu yok HAM-SUNUCU-METNI`, { code: 'EENVELOPE', command: 'RCPT TO', responseCode: 550 }); });
+    expect(await smtpIletiGonder({ ...GENEL, konu: 'GIZLI-KONU' })).toEqual({ ok: false, neden: 'alici-reddi' });
+    expect(gunlukSatirlari()).toEqual(['[posta] basarisiz neden=alici-reddi']);
+    gunluk.mockClear();
+    yerel({ MAGAZA_BILDIRIM: 'kapali' });
+    await smtpIletiGonder(GENEL);
+    expect(gunlukSatirlari()).toEqual(['[posta] basarisiz neden=kapali']);
+  });
+
+  it('taşıyıcı üretimi fırlatsa da fırlatmaz', async () => {
+    uretici.mockImplementation(() => { throw new Error('HAM-METIN'); });
+    expect(await smtpIletiGonder(GENEL)).toEqual({ ok: false, neden: 'diger' });
+    expect(gunlukSatirlari()).toEqual(['[posta] basarisiz neden=diger']);
+  });
+
+  it('45 sn toplam sınır: `belirsiz`; tek gönderim; taşıyıcı gönderim SONUÇLANINCA kapanır', async () => {
+    vi.useFakeTimers();
+    let reddet: (e: unknown) => void = () => {};
+    t.sendMail.mockImplementation(() => new Promise((_, r) => { reddet = r; }));
+    let sonuc: unknown;
+    const soz = smtpIletiGonder(GENEL).then((s) => { sonuc = s; });
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(sonuc).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await soz;
+    expect(sonuc).toEqual({ ok: false, neden: 'belirsiz' });
+    expect(t.close).not.toHaveBeenCalled();
+    reddet(hata('gec', { code: 'ECONNECTION' }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.close).toHaveBeenCalledTimes(1);
+    expect(t.sendMail).toHaveBeenCalledTimes(1);
+    expect(gunlukSatirlari()).toEqual(['[posta] basarisiz neden=belirsiz']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('sınır `smtpGonder`e UYGULANMAZ: mağaza gönderimi 45 sn sonra da bekler', async () => {
+    vi.useFakeTimers();
+    let coz: (v: unknown) => void = () => {};
+    t.sendMail.mockImplementation(() => new Promise((r) => { coz = r; }));
+    let sonuc: unknown;
+    const soz = smtpGonder(ILETI).then((s) => { sonuc = s; });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(sonuc).toBeUndefined();
+    coz({});
+    await soz;
+    expect(sonuc).toEqual({ ok: true });
+  });
+});
+
+describe('postaSondasi — posta göndermez', () => {
+  let sunucu: SahteSunucu | null = null;
+  let gunluk: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { gunluk = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(async () => { gunluk.mockRestore(); await sunucu?.kapat(); sunucu = null; });
+  const yerel = (kapi: number, ek: Parameters<typeof ortamKur>[0] = {}): void => ortamKur({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(kapi), ...ek });
+
+  it('yerel kip: teslim sondası (EHLO MAIL RCPT; DATA yok), taşıyıcı üretilmez; alıcı reddi koda çevrilir', async () => {
+    sunucu = await sahteSmtpSunucusu();
+    yerel(sunucu.kapi);
+    expect(await postaSondasi(IC)).toEqual({ ok: true });
+    expect(sunucu.gordu.filter((k) => k !== 'QUIT')).toEqual(['EHLO', 'MAIL', 'RCPT', 'RSET']);
+    expect(sunucu.gordu).not.toContain('DATA');
+    expect(uretici).not.toHaveBeenCalled();
+    await sunucu.kapat();
+    sunucu = await sahteSmtpSunucusu({ rcptYaniti: '550 kutu yok' });
+    yerel(sunucu.kapi);
+    expect(await postaSondasi(IC)).toEqual({ ok: false, neden: 'alici-reddi' });
+  });
+
+  it('denetimsiz ya da dış adres ham RCPT TO’ya ULAŞMAZ; kapalı kip ve eksik ayarda oturum açılmaz', async () => {
+    sunucu = await sahteSmtpSunucusu();
+    yerel(sunucu.kapi);
+    expect(await postaSondasi(`a@${SIRKET_ALANI}>\r\nDATA`)).toEqual({ ok: false, neden: 'gecersiz-alici' });
+    expect(await postaSondasi(DIS)).toEqual({ ok: false, neden: 'dis-alici' });
+    yerel(sunucu.kapi, { MAGAZA_BILDIRIM: 'kapali' });
+    expect(await postaSondasi(IC)).toEqual({ ok: false, neden: 'kapali' });
+    yerel(sunucu.kapi, { APP_URL: undefined });
+    expect(await postaSondasi(IC)).toEqual({ ok: false, neden: 'yapilandirilmamis' });
+    expect(sunucu.gordu).toEqual([]);
+  });
+
+  it('kimlikli kip: yalnız verify (alıcı dış alanda olabilir), ham sonda ve sendMail yok; hata sınıfa iner', async () => {
+    ortamKur({ ...TAM });
+    const t = sahteTasiyici();
+    expect(await postaSondasi(DIS)).toEqual({ ok: true });
+    expect(t.verify).toHaveBeenCalledTimes(1);
+    expect(t.sendMail).not.toHaveBeenCalled();
+    expect(t.close).toHaveBeenCalledTimes(1);
+    sahteTasiyici({ verify: async () => { throw hata('535 HAM', { code: 'EAUTH', responseCode: 535 }); } });
+    expect(await postaSondasi(DIS)).toEqual({ ok: false, neden: 'kimlik' });
+  });
+
+  it('toplam 10 sn: yanıtsız verify baglanti olur', async () => {
+    vi.useFakeTimers();
+    ortamKur({ ...TAM });
+    sahteTasiyici({ verify: () => new Promise(() => {}) });
+    let sonuc: unknown;
+    const soz = postaSondasi(DIS).then((s) => { sonuc = s; });
+    await vi.advanceTimersByTimeAsync(SMTP_DOGRULAMA_SINIRI_MS - 1);
+    expect(sonuc).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await soz;
+    expect(sonuc).toEqual({ ok: false, neden: 'baglanti' });
   });
 });

@@ -142,12 +142,13 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
     if (!opsJetonuGecerli(req, res)) return;
     const sonuc = await diskNobetcisi(true);
     res.json({
-      success: !sonuc.hata,
-      ...sonuc,
-      alici: process.env.OPS_ALERT_EMAIL || process.env.REPORT_RECIPIENT_EMAIL || null,
+      success: sonuc.postaDenendi,
+      ...sonuc,   // alıcının yalnız alan adı (`aliciAlani`) ve kaynağı; adres yanıta yazılmaz
       not: sonuc.postaDenendi
         ? 'Test postası gönderildi. Gelen kutunu (ve spam) kontrol et.'
-        : 'Posta GÖNDERİLEMEDİ — hata alanına bak.',
+        : sonuc.atlandi === 'kapali'
+          ? 'Posta GÖNDERİLMEDİ — posta gönderimi kapalı (MAGAZA_BILDIRIM=kapali).'
+          : `Posta GÖNDERİLEMEDİ — ${sonuc.hata ?? 'neden bildirilmedi'}`,
     });
   });
 

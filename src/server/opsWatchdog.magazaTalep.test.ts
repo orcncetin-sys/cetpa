@@ -7,7 +7,7 @@
  *
  * Kontrol GERÇEK giriş noktasından (`runOpsWatchdog`) koşturulur: «yazıldı ama
  * bağlanmadı» sınıfı burada da yakalansın. Diğer kontrollerin dış dünyaya çıkan
- * yolları (ağ, TLS, PostgreSQL istemcisi, Resend) taklit edilir; hiçbir test
+ * yolları (ağ, TLS, PostgreSQL istemcisi, posta) taklit edilir; hiçbir test
  * gerçek ağa çıkmaz.
  *
  * `smtpPosta`, `magazaRoutes` ve `magazaPanelZinciri` taklittir: bekçinin sözleşmesi onların DÖNÜŞ
@@ -32,19 +32,20 @@ import {
   type MagazaBildirimHataSinifi,
 } from '../lib/magazaTalep';
 
-vi.mock('./smtpPosta.js', () => ({ smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn() }));
+vi.mock('./smtpPosta.js', () => ({
+  smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn(),
+  // Uyarı hattı ve uyarı postası (düz işlevler: `restoreAllMocks` / `mockReset` bunları sıfırlamaz).
+  postaYapilandirmasi: () => ({ tamam: true, eksik: [], kip: 'kimlikli' }),
+  postaSondasi: async () => ({ ok: true }),
+  smtpIletiGonder: async () => ({ ok: true }),
+  uyariAlicisi: () => ({ adres: 'ops@ornek.test', kaynak: 'ortam' }),
+  magazaKutusu: () => 'kutu@ornek.test',
+}));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./routes/magazaBayiZinciri.js', () => ({ magazaBayiSayaclari: vi.fn() }));
 // Kiracının KAYNAĞI (ortam değişkeni mi, tarama mı): gerçek ortam OKUNMAZ; her test kendi değerini verir.
 vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
-// Gerçek dışa aktarımlar KALIR (yalnız ağ okuyan ikisi taklit): gerçek `smtpPosta` (aşağıdaki sözleşme testi `importActual` ile
-// yükler) `isValidEmail`'i bu modülden alır — eksik taklit o testi parçalar birleşince kırıyordu (2026-10-08).
-vi.mock('./eposta.js', async (asil) => ({
-  ...(await asil<typeof import('./eposta')>()),
-  resendGonderici: () => 'bekci@example.invalid',
-  resendSagligi: vi.fn(async () => ({ ok: true, detay: 'taklit' })),
-}));
 // Zamanlayıcı kaydı taklit (cron kurulmasın); `isGunu` gerçek.
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {

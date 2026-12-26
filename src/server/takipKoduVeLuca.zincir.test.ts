@@ -43,6 +43,12 @@ vi.mock('firebase-admin/auth', () => ({
     revokeRefreshTokens: async () => undefined,
   }),
 }));
+// Giden posta: taşıyıcı sahte (hiçbir posta sunucusuna bağlantı açılmaz); her ileti kaydedilir.
+vi.mock('nodemailer', () => {
+  const giden: Array<Record<string, unknown>> = [];
+  (globalThis as Record<string, unknown>).__takipLucaPosta = giden;
+  return { createTransport: () => ({ sendMail: async (ileti: Record<string, unknown>) => { giden.push(ileti); }, verify: async () => true, close: () => undefined }) };
+});
 vi.mock('pg-boss', () => ({
   PgBoss: class { on() {} async start() {} async createQueue() {} async work() {} async send() { return null; } async stop() {} },
 }));
@@ -459,15 +465,19 @@ describe('T3 / TC — `GET /api/track/:orderId`: takip kodu YA DA eski rastgele 
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // Durum e-postası yardımcıları (TF ve TW — WhatsApp iletisiyle birebirlik sınaması — ikisi de kullanır).
-const postalar = (once: number) => disari.slice(once).filter(d => d.url === 'https://api.resend.com/emails')
-  .map(d => JSON.parse(d.govde) as { to: string[]; subject: string; html: string });
+/** Kimlikli kip (uydurma değerler): yerel kipte dış alan adlı sınama alıcısı ön redde düşerdi. */
+const POSTA_ORTAMI = { SMTP_HOST: 'posta.ornek.test', SMTP_USER: 'gonderen@ornek.test', SMTP_PASS: 'sinama-parolasi' } as const;
+const postaOrtamiKur = (): void => { Object.assign(process.env, POSTA_ORTAMI); };
+const postaOrtamiSil = (): void => { for (const ad of Object.keys(POSTA_ORTAMI)) delete process.env[ad]; };
+const gidenPosta = (): Array<{ to: { address: string }; subject: string; html: string }> => G.__takipLucaPosta as Array<{ to: { address: string }; subject: string; html: string }>;
+const postalar = (once: number) => gidenPosta().slice(once).map(i => ({ to: [i.to.address], subject: i.subject, html: i.html }));
 const epostaGonder = async (b: Record<string, string>, orderId: string, ek: Record<string, unknown> = {}) => {
-  process.env.RESEND_API_KEY = 'sinama-resend-anahtari';
-  const once = disari.length;
+  postaOrtamiKur();
+  const once = gidenPosta().length;
   try {
     const r = await istek('POST', '/api/email/order-notification', b, { orderId, status: 'Shipped', customerEmail: 'musteri@example.test', customerName: 'Orçun Çetin', ...ek });
     return { r, posta: postalar(once) };
-  } finally { delete process.env.RESEND_API_KEY; }
+  } finally { postaOrtamiSil(); }
 };
 /** E-postanın «SİPARİŞ NO» bloğundaki numara (`#…`); blok yoksa `null`. */
 const postadakiNo = (html: string): string | null =>
@@ -599,13 +609,13 @@ describe('TF — `/api/email/order-notification`: siparişi okur, bağlantı tak
     const { r, posta } = await gonder(ic('HR'), ESKI_ID);
     expect([r.s, r.j]).toEqual([403, { error: 'Bu veri için yetkiniz yok.' }]);
     expect(posta).toEqual([]);
-    process.env.RESEND_API_KEY = 'sinama-resend-anahtari';
+    postaOrtamiKur();
     try {
-      const once = disari.length;
+      const once = gidenPosta().length;
       const bos = await istek('POST', '/api/email/order-notification', ic('Sales'), { status: 'Shipped', customerEmail: 'musteri@example.test' });
       expect(bos.s).toBe(400);
       expect(postalar(once)).toEqual([]);
-    } finally { delete process.env.RESEND_API_KEY; }
+    } finally { postaOrtamiSil(); }
   });
 });
 

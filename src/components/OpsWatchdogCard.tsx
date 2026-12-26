@@ -25,6 +25,9 @@ const KEY_LABEL: Record<string, { tr: string; en: string }> = {
   exchange_rates: { tr: 'Döviz kuru', en: 'FX rates' },
   magaza_talep: { tr: 'Mağaza talep bildirimi', en: 'Store request notification' },
   zamanli_isler: { tr: 'Zamanlanmış işler', en: 'Scheduled jobs' },
+  uyari_hatti: { tr: 'Uyarı postası hattı', en: 'Alert mail path' },
+  backup_tenants: { tr: 'Kiracı yedekleri', en: 'Tenant backups' },
+  ai_gemini: { tr: 'Gemini AI sağlığı', en: 'Gemini AI health' },
 };
 
 interface Props {

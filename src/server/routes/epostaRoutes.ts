@@ -18,7 +18,7 @@
  * oneki) ama isleri e-postanin ta kendisi — `admin/invite` bir davet postasi
  * gonderir, `invites/redeem` o postadaki jetonu kabul eder.
  *
- * `sendEmail` ve `getResendKey` server.ts'te KALDI (baglamdan geliyorlar):
+ * `sendEmail` server.ts'te KALDI (baglamdan geliyor):
  * superadminRoutes de `sendEmail`i kullaniyor, buraya tasinsa server.ts'in
  * bu modulu import etmesi gerekirdi ve bu DONGU olurdu.
  *
@@ -31,7 +31,9 @@ import type { AdminDbLike } from '../adminDbTypes.js';
 import type { Sema } from '../schemas.js';
 import { EmailSendSchema } from '../schemas.js';
 // Yaprak moduller — dongu yok.
-import { resendGonderici, escapeHtml, isValidEmail } from '../eposta.js';
+import { escapeHtml, isValidEmail } from '../eposta.js';
+import { postaYapilandirmasi } from '../smtpPosta.js';
+import { KAMPANYA_ALICI_TAVANI, postaNedeniMetni, type KampanyaNedeni, type PostaNedeni } from '../../lib/postaNedeni.js';
 import {
   APP_ROLES, DIS_ROL_DAVETLE_ACILMAZ_YANITI, DIS_ROL_YONETICI_GEREKLI_YANITI, YONETICI_GEREKLI_YANITI, disRolDegeriMi, disRolHesabinaDokunabilir,
   yalnizYoneticiMi, yoneticiRoluneDokunabilir, type AppRole,
@@ -60,7 +62,6 @@ export interface EpostaRouteCtx {
   writeAuditLog: (...a: any[]) => Promise<unknown>;
   pgServerTimestamp: () => any;
   validate: <T>(sema: Sema<T>, veri: unknown, res: Response) => T | null;
-  getResendKey: () => Promise<{ apiKey: string; from: string } | null>;
   /** Firebase Auth yönetimi — DAR yüzey (yalnız kullanıcı yönetimi uçları
    *  için). Parola HİÇBİR yerde tutulmaz/gösterilmez: hesap rastgele parolayla
    *  açılır, kullanıcı kendi parolasını sıfırlama LİNKİ ile belirler. */
@@ -69,8 +70,9 @@ export interface EpostaRouteCtx {
     deleteUser: (uid: string) => Promise<void>;
     generatePasswordResetLink: (email: string) => Promise<string>;
   };
-  sendEmail: (to: string, subject: string, html: string, fromOverride?: string, replyTo?: string)
-    => Promise<{ id?: string; error?: string }>;
+  /** server.ts `sendEmail` (kendi posta sunucumuz). Fırlatmaz; gönderen çağırandan alınmaz. */
+  sendEmail: (to: string, subject: string, html: string, replyTo?: string)
+    => Promise<{ ok: true } | { ok: false; neden: PostaNedeni }>;
   /** Çağıranın rolü (60 sn önbellek; `requireAuth` + `requireAdmin` az önce okuduğu için sıcaktır). D10 / D11 kapıları için. */
   getUserRole: (uid: string) => Promise<AppRole | null>;
   /** Doğrulanmış e-postası süper yönetici listesinde mi (SaaS operatörü). */
@@ -87,7 +89,24 @@ export interface EpostaRouteCtx {
   iptal: PanelIptalCifti;
 }
 
+/** Toplu kampanya sınırları: süre bütçesi + tek iletinin 45 sn sınırı vekilin yaklaşık 120 sn'lik sınırının altında kalır. */
+const KAMPANYA_SURE_BUTCESI_MS = 60_000;
+const KAMPANYA_ART_ARDA_HATA = 3;
+const KAMPANYA_BEKLEME_MS = 350; // ~3 istek / sn
+
+/** Posta gönderemeyen ucun yanıtı: kapalı kümeden neden + Türkçe metni (istemci `neden`'den kendi dilinde üretir). */
+function postaHatasi(res: Response, neden: PostaNedeni) {
+  const durum = neden === 'gecersiz-alici' ? 400
+    : neden === 'yapilandirilmamis' || neden === 'kapali' || neden === 'dis-alici' ? 503 : 502;
+  return res.status(durum).json({ success: false, error: postaNedeniMetni(neden, 'tr'), neden });
+}
+
+const kampanyaAlicisiMi = (a: unknown): a is { name?: string; email: string } =>
+  typeof a === 'object' && a !== null && typeof (a as { email?: unknown }).email === 'string';
+
 export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
+  /** Gönderimi süren kampanya kimlikleri (süreç belleği): aynı kayıt ikinci kez gönderilmez. */
+  const surenKampanyalar = new Set<string>();
   /** Çağıran, `ilgiliRol` rolünü verebilir / o roldeki hesabı silebilir mi (D11)? Yalnız `Admin` için Yönetici / süper yönetici arar. */
   const yoneticiyeDokunabilir = async (req: Request, ilgiliRol: unknown): Promise<boolean> =>
     yoneticiRoluneDokunabilir(await C.getUserRole(C.reqActor(req).uid), C.isSuperAdmin(req), ilgiliRol);
@@ -100,8 +119,9 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
   // GET /api/email/status
   // requireAuth + requireStaff (2026-10-02): durum uçları kimliksizdi — internetteki herkes saklı kimlik bilgisiyle dış çağrı tetikleyip ayar türevi bilgi alıyordu.
   app.get('/api/email/status', C.requireAuth, C.requireStaff, async (_req: Request, res: Response) => {
-    const creds = await C.getResendKey();
-    res.json({ configured: !!creds });
+    const { tamam, kip } = postaYapilandirmasi();
+    // Dış alıcıya posta yalnız kimlikli kipte mümkün (yerel kip yalnız şirket alan adına teslim eder).
+    res.json({ configured: tamam, kip, disAliciMumkun: kip === 'kimlikli' });
   });
 
   // POST /api/email/send — generic send (used by UI, requires auth)
@@ -109,10 +129,9 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
   app.post('/api/email/send', C.requireAuth, C.requireMfaVerified, C.requireStaff, async (req: Request, res: Response) => {
     const body = C.validate(EmailSendSchema, req.body, res);
     if (!body) return;
-    const result = await C.sendEmail(body.to, body.subject, body.html, body.from, body.replyTo);
-    if (result.error === 'notConfigured') return res.status(503).json({ success: false, notConfigured: true });
-    if (result.error) return res.status(500).json({ success: false, error: result.error });
-    res.json({ success: true, id: result.id });
+    const result = await C.sendEmail(body.to, body.subject, body.html, body.replyTo);
+    if (!result.ok) return postaHatasi(res, result.neden);
+    res.json({ success: true });
   });
 
   // POST /api/email/order-notification
@@ -201,8 +220,7 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
 </div></body></html>`;
 
     const result = await C.sendEmail(customerEmail, subjectText, html);
-    if (result.error === 'notConfigured') return res.status(503).json({ success: false, notConfigured: true });
-    if (result.error) return res.status(500).json({ success: false, error: result.error });
+    if (!result.ok) return postaHatasi(res, result.neden);
 
     // Log to Firestore
     if (C.getAdminDb()) {
@@ -211,7 +229,7 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
         orderId, to: customerEmail, subject: subjectText, status, sentAt: C.pgServerTimestamp(),
       });
     }
-    res.json({ success: true, id: result.id });
+    res.json({ success: true });
   });
 
   // ── Davet Kullanimi (redeem) ──────────────────────────────────────────────
@@ -290,13 +308,13 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
   });
 
   // ── Admin: User Invite ────────────────────────────────────────────────────
-  // POST /api/admin/invite — sends invite email via Resend, stores invite doc in Firestore
+  // POST /api/admin/invite — stores invite doc in Firestore, then sends the invite email
   // Body: { email, role }
   // ── Manuel kullanıcı oluşturma (2026-08-28 kullanıcı isteği) ────────────
   // Davetten farkı: hesap HEMEN açılır, kullanıcının kayıt akışına girmesi
-  // gerekmez. Parola akışı Resend'e BAĞIMLI DEĞİL (canlıdaki anahtar geçersiz
-  // çıkmıştı): rastgele parolayla açılır, dönen parola-belirleme LİNKİNİ admin
-  // istediği kanaldan (WhatsApp vb.) iletir. Parola hiçbir yerde görünmez.
+  // gerekmez. Parola akışı postaya BAĞIMLI DEĞİL: rastgele parolayla açılır,
+  // dönen parola-belirleme LİNKİNİ admin istediği kanaldan (WhatsApp vb.)
+  // iletir. Parola hiçbir yerde görünmez.
   // MÜŞTERİ HESABI (2026-10-21, şartname «müşteri siparişlerim» H6 / H8): dış rol (B2B / Bayi) hesabını YALNIZ Yönetici açar ve
   // gövdede `leadId` (cari) ZORUNLUDUR (yoksa 400). Lead doğrulaması (yok / `companyId`'siz / başka kiracı → 404) Auth hesabı
   // AÇILMADAN önce yapılır: geçmezse hesap açılmaz. Bağ AYNI işleyicide ortak çekirdekle yazılır (`musteriBagiKur`); bağ yazımı
@@ -465,33 +483,24 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
     const token = davetKoduUret();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
 
-    // Store invite in Firestore (if admin available)
-    if (C.getAdminDb()) {
-      try {
-        await C.getAdminDb().collection('invites').doc(token).set({
-          companyId: await C.reqCompanyId(req),
-          email, role, token, expiresAt,
-          createdAt: C.pgServerTimestamp(),
-          used: false,
-        });
-      } catch (e) {
-        console.warn('Could not write invite to Firestore:', (e as Error).message);
-      }
+    // Davet YAZILAMADIYSA bağlantı hiçbir işe yaramaz: posta denenmez, `inviteUrl` dönmez (26.12.2026).
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    try {
+      await C.getAdminDb().collection('invites').doc(token).set({
+        companyId: await C.reqCompanyId(req),
+        email, role, token, expiresAt,
+        createdAt: C.pgServerTimestamp(),
+        used: false,
+      });
+    } catch (e) {
+      console.warn('Could not write invite to Firestore:', (e as Error).message);
+      return res.status(500).json({ success: false, error: 'Davet kaydedilemedi.' });
     }
 
     // Determine app URL for invite link
     const appUrl = process.env.APP_URL || `https://gen-lang-client-0628151245.web.app`;
     const inviteUrl = `${appUrl}/?invite=${token}`;
 
-    // Send via Resend
-    const resendKey = process.env.RESEND_API_KEY;
-    if (!resendKey && !C.getAdminDb()) return res.status(503).json({ success: false, notConfigured: true });
-    if (!resendKey) {
-      // No email config — still return success with the invite URL so admin can share manually
-      return res.json({ success: true, inviteUrl, emailSent: false, note: 'Resend not configured — share the invite URL manually.' });
-    }
-
-    const fromAddress = resendGonderici();
     const html = `
 <!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:system-ui,sans-serif;background:#f5f5f7;margin:0;padding:24px;">
@@ -517,66 +526,102 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
   </div>
 </body></html>`;
 
-    try {
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromAddress, to: [email], subject: `CETPA'ya Davet Edildiniz — ${role} Rolü`, html }),
-      });
-      const d = await r.json() as Record<string, unknown>;
-      if (!r.ok) return res.status(500).json({ success: false, error: (d.message as string) || 'Resend API hatası' });
-      return res.json({ success: true, inviteUrl, emailSent: true, id: d.id });
-    } catch (e) {
-      return res.status(500).json({ success: false, error: e instanceof Error ? e.message : String(e) });
-    }
+    // Posta gitmese de davet geçerlidir: bağlantı döner, yönetici kendisi iletir.
+    const er = await C.sendEmail(email, `CETPA'ya Davet Edildiniz — ${role} Rolü`, html);
+    return res.json({ success: true, emailSent: er.ok, inviteUrl, ...(er.ok ? {} : { neden: er.neden }) });
   });
 
   /**
    * POST /api/email/bulk-campaign
    * Body: { subject, body, recipients: {name, email}[], campaignId? }
-   * Sends an email to each recipient, personalising {{name}} placeholder.
-   * Rate-limited to 3 req/s to stay inside Resend free tier.
-   * Returns: { sent, failed, notConfigured? }
+   * Her alıcıya `{{name}}` doldurulmuş ayrı ileti. Sınırlar: en çok `KAMPANYA_ALICI_TAVANI` alıcı; süre bütçesi dolunca
+   * yeni gönderim başlatılmaz; art arda bağlantı hatasında döngü durur; yeniden deneme YOK.
+   * 200 yanıtı her durumda `{ sent, failed, nedenler: { <neden>: adet } }`.
    */
   app.post('/api/email/bulk-campaign', C.requireAuth, C.requireMfaVerified, C.requireStaff, async (req: Request, res: Response) => {
     const { subject, body, recipients, campaignId } =
-      req.body as { subject: string; body: string; recipients: { name: string; email: string }[]; campaignId?: string };
+      (req.body ?? {}) as { subject?: unknown; body?: unknown; recipients?: unknown; campaignId?: unknown };
 
-    if (!subject || !body || !Array.isArray(recipients) || recipients.length === 0) {
+    if (typeof subject !== 'string' || !subject || typeof body !== 'string' || !body || !Array.isArray(recipients) || recipients.length === 0) {
       return res.status(400).json({ error: 'subject, body, and recipients[] required.' });
     }
+    if (recipients.length > KAMPANYA_ALICI_TAVANI) {
+      return res.status(400).json({ error: `Tek seferde en çok ${KAMPANYA_ALICI_TAVANI} alıcıya gönderilebilir.` });
+    }
+    if (!recipients.every(kampanyaAlicisiMi) || (campaignId && typeof campaignId !== 'string')) {
+      return res.status(400).json({ error: 'Geçersiz istek gövdesi.' });
+    }
 
-    const creds = await C.getResendKey();
-    if (!creds) return res.json({ sent: 0, failed: 0, notConfigured: true });
+    // Kayıt gönderimden ÖNCE okunur. Yabancı kiracının kaydı «yok» sayılır; damgasız eski kayıt kabul edilir.
+    const kimlik = typeof campaignId === 'string' && campaignId ? campaignId : null;
+    const kayit = kimlik === null ? null : C.getAdminDb().collection('campaigns').doc(kimlik);
+    if (kimlik !== null && kayit !== null) {
+      const snap = await kayit.get();
+      if (!snap.exists) return res.status(404).json({ error: 'Kampanya bulunamadı.' });
+      const veri = snap.data() as { companyId?: string; status?: string };
+      const reqCompanyId = await C.reqCompanyId(req);
+      const dc = veri.companyId || '';
+      if (dc && dc !== reqCompanyId) return res.status(404).json({ error: 'Kampanya bulunamadı.' });
+      // Denetim ile ekleme arasında `await` YOK: aynı anda gelen ikinci istek araya giremez.
+      if (veri.status === 'sent' || veri.status === 'failed' || surenKampanyalar.has(kimlik)) {
+        return res.status(409).json({ error: 'Bu kampanya zaten gönderildi ya da gönderiliyor.' });
+      }
+      surenKampanyalar.add(kimlik);
+    }
 
-    let sent = 0;
-    let failed = 0;
-    const BATCH_DELAY_MS = 350; // ~3 req/s
-
-    for (const recipient of recipients) {
-      if (!recipient.email) { failed++; continue; }
-      const personalised = body.replace(/\{\{name\}\}/gi, recipient.name || recipient.email.split('@')[0]);
-      const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px">
-        <p>${personalised.replace(/\n/g, '<br>')}</p>
+    try {
+      let sent = 0;
+      const dusenler: KampanyaNedeni[] = [];
+      const yapilandirma = postaYapilandirmasi();
+      if (!yapilandirma.tamam) {
+        const neden = yapilandirma.kip === 'kapali' ? 'kapali' : 'yapilandirilmamis';
+        for (let i = 0; i < recipients.length; i++) dusenler.push(neden);
+      } else {
+        const bitis = Date.now() + KAMPANYA_SURE_BUTCESI_MS;
+        let artArdaHata = 0;
+        for (const [sira, recipient] of recipients.entries()) {
+          const durma = artArdaHata >= KAMPANYA_ART_ARDA_HATA ? 'durduruldu' : Date.now() >= bitis ? 'sure-doldu' : null;
+          if (durma !== null) {
+            for (let i = sira; i < recipients.length; i++) dusenler.push(durma);
+            break;
+          }
+          const personalised = body.replace(/\{\{name\}\}/gi, recipient.name || recipient.email.split('@')[0]);
+          // Ad ve gövde birlikte kaçışlanır (alıcı adı kayıttan gelir), sonra satır sonları `<br>` olur.
+          const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px">
+        <p>${escapeHtml(personalised).replace(/\n/g, '<br>')}</p>
         <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
         <p style="font-size:11px;color:#999">Bu e-posta Cetpa ERP tarafından gönderilmiştir. Abonelikten çıkmak için lütfen bizimle iletişime geçin.</p>
       </body></html>`;
-      const result = await C.sendEmail(recipient.email, subject, html);
-      if (result.error) { failed++; } else { sent++; }
-      await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
-    }
+          const result = await C.sendEmail(recipient.email, subject, html);
+          if (result.ok) {
+            sent++;
+            artArdaHata = 0;
+          } else {
+            dusenler.push(result.neden);
+            artArdaHata = result.neden === 'baglanti' || result.neden === 'belirsiz' ? artArdaHata + 1 : 0;
+            // Adres reddi bağlantı kurmadan döner: beklemeye gerek yok.
+            if (result.neden === 'dis-alici' || result.neden === 'gecersiz-alici') continue;
+          }
+          await new Promise(r => setTimeout(r, KAMPANYA_BEKLEME_MS));
+        }
+      }
+      const failed = dusenler.length;
+      const nedenler = Object.fromEntries([...new Set(dusenler)].map(n => [n, dusenler.filter(d => d === n).length]));
 
-    // Update campaign record if ID provided
-    if (campaignId && C.getAdminDb()) {
-      await C.getAdminDb().collection('campaigns').doc(campaignId).update({
-        sent,
-        failed,
-        completedAt: C.pgServerTimestamp(),
-        status: 'sent',
-      }).catch(() => {});
-    }
+      // Update campaign record if ID provided
+      if (kayit !== null) {
+        await kayit.update({
+          sent,
+          failed,
+          completedAt: C.pgServerTimestamp(),
+          status: sent > 0 ? 'sent' : 'failed',
+        }).catch(() => {});
+      }
 
-    console.log(`[bulk-campaign] sent=${sent} failed=${failed} total=${recipients.length}`);
-    return res.json({ sent, failed });
+      console.log(`[bulk-campaign] sent=${sent} failed=${failed} total=${recipients.length}`);
+      return res.json({ sent, failed, nedenler });
+    } finally {
+      if (kimlik !== null) surenKampanyalar.delete(kimlik);
+    }
   });
 }

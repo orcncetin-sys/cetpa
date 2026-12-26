@@ -6,6 +6,7 @@ import { db } from '../firebase';
 import type { Lead } from '../types';
 import type { Language } from '../translations';
 import { oc } from '../i18n/ortak';
+import { postaNedeniMetni, type PostaNedeni } from '../lib/postaNedeni';
 
 export interface EmailComposeData {
   open: boolean;
@@ -107,7 +108,8 @@ export default function EmailComposeModal({
                     method: 'POST',
                     body: JSON.stringify({ to: emailCompose.to, subject: emailCompose.subject, html: emailCompose.body.replace(/\n/g, '<br>') }),
                   });
-                  const d = await res.json();
+                  // Vekilin HTML yanıtı JSON değildir: gövde boş sayılır, HTTP koduyla söylenir.
+                  const d = await res.json().catch(() => ({})) as { success?: boolean; neden?: PostaNedeni; error?: string };
                   if (d.success) {
                     onSuccess(currentLanguage === 'tr' ? `E-posta gönderildi → ${emailCompose.to}` : `Email sent → ${emailCompose.to}`);
                     // Save to lead emails array
@@ -120,10 +122,10 @@ export default function EmailComposeModal({
                       });
                     }
                     setEmailCompose(e => ({ ...e, open: false }));
-                  } else if (d.notConfigured) {
-                    onError(currentLanguage === 'tr' ? 'E-posta servisi yapılandırılmamış. Ayarlar > Resend API.' : 'Email not configured. Add Resend API key in Settings.');
+                  } else if (d.neden) {
+                    onError(postaNedeniMetni(d.neden, currentLanguage));
                   } else {
-                    onError(d.error || 'Gönderilemedi');
+                    onError(d.error || (currentLanguage === 'tr' ? `Gönderilemedi (HTTP ${res.status})` : `Send failed (HTTP ${res.status})`));
                   }
                 } catch(err) {
                   onError(err instanceof Error ? err.message : 'Hata');

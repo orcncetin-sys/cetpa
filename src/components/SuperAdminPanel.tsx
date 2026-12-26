@@ -101,6 +101,8 @@ export default function SuperAdminPanel({ currentLanguage, toast }: Props) {
 
   // Detay çekmecesi
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** Posta gitmeyen davetin bağlantısı; yalnız ait olduğu firmanın çekmecesinde çizilir. */
+  const [davetSonucu, setDavetSonucu] = useState<{ companyId: string; url: string; note: string } | null>(null);
   const [detail, setDetail] = useState<TenantDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [savingBilling, setSavingBilling] = useState(false);
@@ -163,7 +165,7 @@ export default function SuperAdminPanel({ currentLanguage, toast }: Props) {
   useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
 
   const openDetail = async (t: Tenant) => {
-    setDetailId(t.companyId); setDetail(null); setDetailLoading(true); setPayOpen(false); setPayResult(null);
+    setDetailId(t.companyId); setDetail(null); setDetailLoading(true); setPayOpen(false); setPayResult(null); setDavetSonucu(null);
     try {
       const res = await authedFetch(`/api/superadmin/tenants/${encodeURIComponent(t.companyId)}`);
       if (res.ok) {
@@ -192,7 +194,7 @@ export default function SuperAdminPanel({ currentLanguage, toast }: Props) {
     } catch { toast(oc(tr).detay_yuklenemedi, 'error'); }
     setDetailLoading(false);
   };
-  const closeDetail = () => { setDetailId(null); setDetail(null); setPayOpen(false); setPayResult(null); };
+  const closeDetail = () => { setDetailId(null); setDetail(null); setPayOpen(false); setPayResult(null); setDavetSonucu(null); };
 
   // Yalnız detay verisini (ör. ödeme geçmişi) tazeler; çekmece/modal/form durumuna dokunmaz.
   const refreshDetail = async (cid: string) => {
@@ -291,10 +293,12 @@ export default function SuperAdminPanel({ currentLanguage, toast }: Props) {
   const inviteUser = async () => {
     if (!detailId || !inviteEmail.trim()) return;
     setInviting(true);
+    setDavetSonucu(null);
     try {
       const res = await authedFetch(`/api/superadmin/tenants/${encodeURIComponent(detailId)}/invite`, { method: 'POST', body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }) });
-      const d = await res.json().catch(() => ({})) as { success?: boolean; error?: string; emailSent?: boolean; inviteUrl?: string };
+      const d = await res.json().catch(() => ({})) as { success?: boolean; error?: string; emailSent?: boolean; inviteUrl?: string; note?: string };
       if (res.ok && d.success) {
+        if (d.emailSent === false && d.inviteUrl) setDavetSonucu({ companyId: detailId, url: d.inviteUrl, note: d.note || '' });
         toast(d.emailSent ? (tr ? 'Davet e-postası gönderildi.' : 'Invite email sent.') : (tr ? 'Davet oluşturuldu (e-posta gönderilemedi — linki paylaşın).' : 'Invite created (email failed — share the link manually).'), d.emailSent ? 'success' : 'info');
         setInviteEmail('');
       } else toast(d.error || (oc(tr).davet_gonderilemedi), 'error');
@@ -607,6 +611,17 @@ export default function SuperAdminPanel({ currentLanguage, toast }: Props) {
                       <UserPlus className="w-3.5 h-3.5" />{inviting ? (oc(tr).gonderiliyor) : (tr ? 'Davet Et' : 'Invite')}
                     </button>
                   </div>
+                  {davetSonucu && davetSonucu.companyId === detailId && (
+                    <div data-testid="davet-sonucu" className="mt-2 text-xs rounded-xl px-3 py-2 border bg-amber-50 border-amber-100 text-amber-700">
+                      <p>{davetSonucu.note}</p>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <code className="flex-1 bg-white rounded-lg px-2 py-1 text-[10px] break-all border border-amber-100">{davetSonucu.url}</code>
+                        <button type="button" onClick={() => void copyLink(davetSonucu.url)} className="apple-button-secondary text-xs px-3 py-1.5 flex items-center gap-1 shrink-0">
+                          {copied ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}{oc(tr).kopyala}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </section>
 
                 {/* ── Yedek kurulumu — ZORUNLU onboarding adımı ── */}

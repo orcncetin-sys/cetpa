@@ -16,15 +16,18 @@ import { magazaPanelSayaclari } from './routes/magazaPanelZinciri.js';
 import { ortamdanKiraci } from './kiraciOrtami.js';
 import { initIsKosturucu, isKosturucuTestSifirla, kosturucu } from './isKosturucu';
 
-vi.mock('./smtpPosta.js', () => ({ smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn() }));
+vi.mock('./smtpPosta.js', () => ({
+  smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn(),
+  // Uyarı hattı ve uyarı postası (düz işlevler: `restoreAllMocks` / `mockReset` bunları sıfırlamaz).
+  postaYapilandirmasi: () => ({ tamam: true, eksik: [], kip: 'kimlikli' }),
+  postaSondasi: async () => ({ ok: true }),
+  smtpIletiGonder: async () => ({ ok: true }),
+  uyariAlicisi: () => ({ adres: 'ops@ornek.test', kaynak: 'ortam' }),
+  magazaKutusu: () => 'kutu@ornek.test',
+}));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
-vi.mock('./eposta.js', async (asil) => ({
-  ...(await asil<typeof import('./eposta')>()),
-  resendGonderici: () => 'bekci@example.invalid',
-  resendSagligi: vi.fn(async () => ({ ok: true, detay: 'taklit' })),
-}));
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {
   const { EventEmitter } = await import('events');

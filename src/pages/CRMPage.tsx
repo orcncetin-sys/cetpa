@@ -54,6 +54,8 @@ const DealerCommissionPanel = React.lazy(() => import('../components/DealerCommi
 import B2BPortal from '../components/B2BPortal';
 import { oncelikEtiketi } from '../utils/durumEtiketi';
 import { oc } from '../i18n/ortak';
+import { kampanyaSonucu, type KampanyaSonucu } from '../lib/kampanyaSonucu';
+import { KAMPANYA_ALICI_TAVANI } from '../lib/postaNedeni';
 import { alanMetni, metinSirala } from '../utils/eksikAlan';
 import { bilinenSayi, toplaBilinen, ekranTutari } from '../utils/para';
 import type {
@@ -259,7 +261,7 @@ export default function CRMPage({
   const [ticketForm, setTicketForm] = useState({ title: '', customerName: '', description: '', priority: 'medium' as 'low' | 'medium' | 'high', orderId: '' });
   const [campaignForm, setCampaignForm] = useState({ subject: '', body: '', segment: 'all' });
   const [campaignSending, setCampaignSending] = useState(false);
-  const [campaignSent, setCampaignSent] = useState<{ count: number; ts: number } | null>(null);
+  const [campaignSent, setCampaignSent] = useState<KampanyaSonucu['serit']>(null);
   const [contractForm, setContractForm] = useState({ customerName: '', title: '', value: 0, startDate: '', endDate: '', status: 'active', autoRenew: false });
   const [showContractForm, setShowContractForm] = useState(false);
   const [priceOverrides] = useState<Array<{ id: string; requestedBy: string; customerName: string; productName: string; standardPrice: number; requestedPrice: number; reason: string; status: 'pending' | 'approved' | 'rejected'; createdAt?: unknown }>>([]);
@@ -961,14 +963,12 @@ export default function CRMPage({
                   />
 
                   {campaignSent && (
-                    <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-2xl px-5 py-4">
-                      <CheckCircle2 size={18} className="text-emerald-600 flex-shrink-0" />
-                      <p className="text-sm font-semibold text-emerald-800">
-                        {currentLanguage === 'tr'
-                          ? `Kampanya gönderildi! ${campaignSent.count} müşteriye e-posta iletildi.`
-                          : `Campaign sent! Email dispatched to ${campaignSent.count} recipients.`}
-                      </p>
-                      <button onClick={() => setCampaignSent(null)} className="ml-auto text-emerald-400 hover:text-emerald-600"><X size={14} /></button>
+                    <div data-testid="kampanya-serit" className={`flex items-center gap-3 border rounded-2xl px-5 py-4 ${campaignSent.tur === 'uyari' ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
+                      {campaignSent.tur === 'uyari'
+                        ? <AlertTriangle size={18} className="text-amber-600 flex-shrink-0" />
+                        : <CheckCircle2 size={18} className="text-emerald-600 flex-shrink-0" />}
+                      <p className={`text-sm font-semibold ${campaignSent.tur === 'uyari' ? 'text-amber-800' : 'text-emerald-800'}`}>{campaignSent.metin}</p>
+                      <button onClick={() => setCampaignSent(null)} className={`ml-auto ${campaignSent.tur === 'uyari' ? 'text-amber-400 hover:text-amber-600' : 'text-emerald-400 hover:text-emerald-600'}`}><X size={14} /></button>
                     </div>
                   )}
 
@@ -1056,6 +1056,14 @@ export default function CRMPage({
                               if (campaignForm.segment === 'active') return huniAsamasi(l) === 'Qualified';
                               return (l.score || 0) >= 70;
                             });
+                            // Tavan kayıttan ve istekten ÖNCE: sunucu 50'den fazlasını reddeder.
+                            if (recipientLeads.length > KAMPANYA_ALICI_TAVANI) {
+                              toast(currentLanguage === 'tr'
+                                ? `Tek seferde en çok ${KAMPANYA_ALICI_TAVANI} alıcıya gönderilebilir (seçili: ${recipientLeads.length}). Segmenti daraltın.`
+                                : `At most ${KAMPANYA_ALICI_TAVANI} recipients per send (selected: ${recipientLeads.length}). Narrow the segment.`, 'error');
+                              return;
+                            }
+                            setCampaignSent(null);
                             // Log campaign to Firestore first (get ID for status update)
                             const campaignRef = await addDoc(collection(db, 'campaigns'), {
                               subject: campaignForm.subject,
@@ -1068,24 +1076,31 @@ export default function CRMPage({
                             });
                             // Call bulk email endpoint
                             const token = await auth.currentUser?.getIdToken();
-                            const r = await fetch('/api/email/bulk-campaign', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-                              body: JSON.stringify({
-                                subject: campaignForm.subject,
-                                body: campaignForm.body,
-                                campaignId: campaignRef.id,
-                                recipients: recipientLeads.map(l => ({ name: l.name as string || '', email: l.email as string })),
-                              }),
-                            });
-                            const result = await r.json() as { sent?: number; failed?: number; notConfigured?: boolean };
-                            setCampaignSent({ count: result.sent ?? recipientLeads.length, ts: Date.now() });
-                            setCampaignForm({ subject: '', body: '', segment: 'all' });
-                            if (result.notConfigured) {
-                              toast(currentLanguage === 'tr' ? 'Kampanya kaydedildi (Resend API anahtarı yapılandırılmamış — e-posta gönderilmedi).' : 'Campaign saved (Resend API key not configured — emails not sent).', 'success');
-                            } else {
-                              toast(currentLanguage === 'tr' ? `${result.sent ?? 0} e-posta gönderildi ✓` : `${result.sent ?? 0} emails sent ✓`, 'success');
+                            // Yanıt okunamazsa (ağ, vekilin HTML sayfası) sonuç BİLİNMİYOR: posta gitmiş olabilir.
+                            let durum: number | null = null;
+                            let yanit: unknown = null;
+                            try {
+                              const r = await fetch('/api/email/bulk-campaign', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+                                body: JSON.stringify({
+                                  subject: campaignForm.subject,
+                                  body: campaignForm.body,
+                                  campaignId: campaignRef.id,
+                                  recipients: recipientLeads.map(l => ({ name: l.name as string || '', email: l.email as string })),
+                                }),
+                              });
+                              durum = r.status;
+                              yanit = await r.json();
+                            } catch (e) { console.error('[campaign-send]', e); }
+                            const sonuc = kampanyaSonucu(durum, yanit, currentLanguage);
+                            if (sonuc.kayitDurumu) {
+                              await updateDoc(doc(db, 'campaigns', campaignRef.id), { status: sonuc.kayitDurumu })
+                                .catch(e => console.error('[campaign-status]', e));
                             }
+                            setCampaignSent(sonuc.serit);
+                            if (sonuc.formuTemizle) setCampaignForm({ subject: '', body: '', segment: 'all' });
+                            toast(sonuc.bildirim.mesaj, sonuc.bildirim.tur);
                           } catch (e) { console.error('[campaign-send]', e); toast(currentLanguage === 'tr' ? 'Kampanya gönderilemedi.' : 'Campaign send failed.', 'error'); }
                           finally { setCampaignSending(false); }
                         }}

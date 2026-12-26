@@ -3,8 +3,15 @@
  *
  * NEDEN VAR (kullanıcı kararı K2, 2026-10-08): mağaza talebi bildirimi Resend ile
  * DEĞİL, kendi posta sunucumuzdan gider (ölçüm: `mail.cetpa.com.tr`, MailEnable,
- * 465 örtük TLS, AUTH LOGIN). Resend yolu `eposta.ts`'te kalır; mevcut Resend
- * çağıranları (davet, bekçi uyarısı, rapor) bu modülü KULLANMAZ.
+ * 465 örtük TLS, AUTH LOGIN). O gün Resend yolu `eposta.ts`'te bırakılmıştı; davet,
+ * bekçi uyarısı ve rapor bu modülü kullanmıyordu. 26.12.2026: Resend kaldırıldı;
+ * onlar dâhil bütün giden posta bu modülden geçer.
+ *
+ * GENEL POSTA (26.12.2026): `smtpIletiGonder` (keyfi alıcı, yanıt adresi) ve `postaSondasi` aynı taşıma ayarını
+ * kullanır; TAŞIMA ayarı (`postaYapilandirmasi`) mağaza ayarından ayrıdır — bozuk `MAGAZA_BILDIRIM_ALICI` genel
+ * postayı engellemez. `MAGAZA_BILDIRIM=kapali` ise BÜTÜN postayı kapatır. Yerel kipte alıcı yalnız şirket alan
+ * adındaki (`MAGAZA_BILDIRIM_VARSAYILAN_ALICI`'nın alanı; sabit, ortamdan türetilmez) bir kutu olabilir: dış alıcıya
+ * bağlantı DENENMEZ (`dis-alici`), çünkü kimliksiz yerel oturum aktarma için değildir.
  *
  * ÜÇ KİP (2026-10-09; kullanıcı: «smtp ayarı eksik olmamalı, aynı sunucuda mail
  * adresi iletisim'den gidecek mail»; şartname kapısı `.wf/SARTNAME-smtp-yerel.md`):
@@ -33,8 +40,8 @@
  *
  * ÜÇ DEĞİŞMEZ:
  *
- * 1) YAPILANDIRMA TEK İŞLEVDEN. `smtpYapilandirmasi()` dışarıya yalnız anahtar
- *    ADI ve kipi verir; değer günlüğe / yanıta / dokümana yazılmaz. Eksikse bağlantı
+ * 1) YAPILANDIRMA TEK İŞLEVDEN. `smtpYapilandirmasi()` (mağaza) ve `postaYapilandirmasi()`
+ *    (yalnız taşıma; ikisi de aynı taşıma okuyucusu) dışarıya yalnız anahtar ADI ve kipi verir; değer günlüğe / yanıta / dokümana yazılmaz. Eksikse bağlantı
  *    DENENMEZ (`{ ok: false, yapilandirilmamis: true }`).
  *
  * 2) SERTİFİKA DOĞRULAMASI KAPATILMAZ. `rejectUnauthorized: false` ve
@@ -53,11 +60,11 @@
  *    işlevi uzak bir adres ÜRETEMEZ: adaylar yalnız geri döngü + kendi adresleri;
  *    `SMTP_HOST` yerel değilse yapılandırma eksik sayılır.
  *
- * 3) HATA METNİ DIŞARI ÇIKMAZ. `sendEmail`'in (Resend) ham sağlayıcı hata metni
- *    döndüren sözleşmesi ÖRNEK ALINMADI: SMTP hata iletisi sunucu yanıtını,
+ * 3) HATA METNİ DIŞARI ÇIKMAZ. `sendEmail`'in eski (26.12.2026'da kaldırılan Resend yolu)
+ *    ham sağlayıcı hata metni döndüren sözleşmesi ÖRNEK ALINMADI: SMTP hata iletisi sunucu yanıtını,
  *    alıcı adresini, sertifika ayrıntısını taşır. Dışarıya yalnız kapalı kümeden
- *    bir SINIF çıkar (`MAGAZA_BILDIRIM_HATA_SINIFLARI`). `smtpGonder` ve
- *    `smtpDogrula` ASLA fırlatmaz.
+ *    bir SINIF çıkar (`MAGAZA_BILDIRIM_HATA_SINIFLARI`; genel yolda `PostaNedeni`). `smtpGonder`, `smtpDogrula` ve
+ *    `postaSondasi` ASLA fırlatmaz; `smtpIletiGonder` yalnız gövdesiz çağrıda (programlama hatası) fırlatır.
  *
  * ADAY SEÇİMİ VE ÇİFT POSTA: birden çok aday yalnız yerel kipte ve yalnız `SMTP_HOST`
  * boşken olur. Aday, posta GÖNDERMEYEN ham bir sondayla (bağlan + 220 karşılama + QUIT)
@@ -71,6 +78,7 @@ import type { SMTPTransportOptions, SendMailOptions } from 'nodemailer';
 import { connect as soketAc } from 'node:net';
 import { networkInterfaces, hostname } from 'node:os';
 import type { MagazaBildirimHataSinifi } from '../lib/magazaTalep.js';
+import type { PostaNedeni } from '../lib/postaNedeni.js';
 import { isValidEmail } from './eposta.js';
 
 export type SmtpSonucu = { ok: true } | { ok: false; sinif: MagazaBildirimHataSinifi };
@@ -134,17 +142,31 @@ const SONDA_YANIT_SINIRI_MS = 5_000;
  * tek tutsa da toplamları 10 sn'yi aşabilir; doğrulama posta göndermediği için
  * beklemeyi bırakmak zararsızdır. `smtpGonder`'de toplam sınır YOK (bilerek):
  * nodemailer süren gönderimi iptal edemez — beklemeyi bırakıp «gitmedi» demek,
- * ileti aslında gittiğinde yeniden denemeyle ÇİFT posta üretirdi.
+ * ileti aslında gittiğinde yeniden denemeyle ÇİFT posta üretirdi. `postaSondasi` da bu sınırı kullanır.
  */
 export const SMTP_DOGRULAMA_SINIRI_MS = 10_000;
 
-interface SmtpAyari {
+/**
+ * `smtpIletiGonder`'in TOPLAM süre sınırı (HTTP isteği vekil sınırını aşmasın). YALNIZ o sarmalda: ortak iç gönderimde
+ * ve `smtpGonder`'de yok. Aşımda sonuç «gitmedi» DEĞİL `belirsiz`dir — süren gönderim iptal edilemez, ileti gitmiş
+ * olabilir; hiçbir çağıran kendiliğinden yeniden denemez.
+ */
+const ILETI_TOPLAM_SINIRI_MS = 45_000;
+/** Genel iletinin konu üst sınırı (karakter). */
+const KONU_SINIRI = 200;
+
+/** Taşıma ayarı: sunucuya NASIL bağlanılacağı. Alıcı ve gönderen bunun parçası değildir. */
+interface TasimaAyari {
   kip: 'kimlikli' | 'yerel';
   /** Sırayla denenecek sunucu adresleri; kimlikli kipte tek (`SMTP_HOST`), yerel kipte IP literalleri. */
   adaylar: string[];
   port: number;
   user: string;
   pass: string;
+}
+
+/** Mağaza bildirimi: taşıma + sabit (ortamdan) alıcı ve gönderen. */
+interface SmtpAyari extends TasimaAyari {
   from: string;
   alici: string;
 }
@@ -205,22 +227,28 @@ function yerelAdayi(host: string): string {
   return geriDonguMu(h) ? GERI_DONGU : h;
 }
 
-/**
- * Ortam değişkenlerini TEK yerde okur. `ayar` yalnız hiçbir anahtar eksik değilken dolu.
- * Eksik adlarının sırası sabit: HOST, (USER, PASS), PORT, ALICI. Yarım kimlikte yalnız boş kalan
- * kimlik anahtarı yazılır (operatörün kararı «tamamla» ya da «ikisini de sil»dir, sunucu değil).
- */
-function smtpAyarlari(ortam: NodeJS.ProcessEnv, kendiAdresleri: readonly string[]): { eksik: string[]; ayar: SmtpAyari | null; kip: SmtpKipi } {
-  const oku = (ad: string): string => (ortam[ad] ?? '').trim();
-  if (oku('MAGAZA_BILDIRIM').toLowerCase() === 'kapali') return { eksik: [], ayar: null, kip: 'kapali' };
-  const host = oku('SMTP_HOST');
-  const user = oku('SMTP_USER');
-  // Parola KIRPILMAZ: baştaki / sondaki boşluk parolanın parçası olabilir.
-  const pass = ortam.SMTP_PASS ?? '';
-  const alici = oku('MAGAZA_BILDIRIM_ALICI') || MAGAZA_BILDIRIM_VARSAYILAN_ALICI;
+const oku = (ortam: NodeJS.ProcessEnv, ad: string): string => (ortam[ad] ?? '').trim();
+
+/** Kip yalnız ortamdan belli olur (kendi adresleri gerekmez). */
+function kipOku(ortam: NodeJS.ProcessEnv): SmtpKipi {
+  if (oku(ortam, 'MAGAZA_BILDIRIM').toLowerCase() === 'kapali') return 'kapali';
   // Kimlik bilgisinin yarısı bile yazılmışsa kimlikli kip hedeflenmiştir: eksik yarı bildirilir, yerel kipe DÜŞÜLMEZ.
   // Kip kararında yalnız boşluktan oluşan parola «yazılmamış» sayılır (USER ile simetrik); parolanın DEĞERİ yine kırpılmaz.
-  const kip: 'kimlikli' | 'yerel' = user !== '' || pass.trim() !== '' ? 'kimlikli' : 'yerel';
+  return oku(ortam, 'SMTP_USER') !== '' || (ortam.SMTP_PASS ?? '').trim() !== '' ? 'kimlikli' : 'yerel';
+}
+
+/**
+ * TAŞIMA ortam değişkenlerini TEK yerde okur. `ayar` yalnız hiçbir anahtar eksik değilken dolu.
+ * Eksik adlarının sırası sabit: HOST, (USER, PASS), PORT, APP_URL (mağaza ayarı ALICI'yı sona ekler). Yarım kimlikte
+ * yalnız boş kalan kimlik anahtarı yazılır (operatörün kararı «tamamla» ya da «ikisini de sil»dir, sunucu değil).
+ */
+function tasimaAyarlari(ortam: NodeJS.ProcessEnv, kendiAdresleri: readonly string[]): { eksik: string[]; ayar: TasimaAyari | null; kip: SmtpKipi } {
+  const kip = kipOku(ortam);
+  if (kip === 'kapali') return { eksik: [], ayar: null, kip };
+  const host = oku(ortam, 'SMTP_HOST');
+  const user = oku(ortam, 'SMTP_USER');
+  // Parola KIRPILMAZ: baştaki / sondaki boşluk parolanın parçası olabilir.
+  const pass = ortam.SMTP_PASS ?? '';
   const port = kapiCoz(ortam.SMTP_PORT, kip === 'yerel' ? YEREL_VARSAYILAN_KAPI : VARSAYILAN_KAPI);
 
   const eksik: string[] = [];
@@ -236,18 +264,32 @@ function smtpAyarlari(ortam: NodeJS.ProcessEnv, kendiAdresleri: readonly string[
     // http://localhost yapar, geliştirme makinesinde APP_URL yoktur — ikisi de aynı makinedeki posta sunucusuna
     // kimliksiz teslim yapıp deneme taleplerini gerçek iletisim@ kutusuna gönderirdi (inceleme 2026-10-09).
     // Kimlikli kip bilinçli yapılandırmadır, bu kurala tabi değil. Hazırlıkta yeşil görünüm için MAGAZA_BILDIRIM=kapali.
-    if (!/^https:\/\//i.test(oku('APP_URL'))) eksik.push('APP_URL');
+    if (!/^https:\/\//i.test(oku(ortam, 'APP_URL'))) eksik.push('APP_URL');
   }
-  // Yazılmış ama e-posta biçiminde olmayan alıcı da «eksik»tir (gönderim zaten reddedilirdi).
-  if (!isValidEmail(alici)) eksik.push('MAGAZA_BILDIRIM_ALICI');
 
   if (eksik.length > 0 || port === null) return { eksik, ayar: null, kip };
   let adaylar: string[];
   if (kip === 'kimlikli') adaylar = [host];
   else if (host) adaylar = [yerelAdayi(host)];
   else adaylar = yerelAdaylar(kendiAdresleri);
-  const from = oku('SMTP_FROM') || (kip === 'kimlikli' ? user : alici);
-  return { eksik, ayar: { kip, adaylar, port, user, pass, from, alici }, kip };
+  return { eksik, ayar: { kip, adaylar, port, user, pass }, kip };
+}
+
+const magazaAlicisiHam = (ortam: NodeJS.ProcessEnv): string => oku(ortam, 'MAGAZA_BILDIRIM_ALICI') || MAGAZA_BILDIRIM_VARSAYILAN_ALICI;
+
+/** Mağaza bildiriminin ayarı: taşıma ayarı + mağaza alıcısı denetimi. */
+function smtpAyarlari(ortam: NodeJS.ProcessEnv, kendiAdresleri: readonly string[]): { eksik: string[]; ayar: SmtpAyari | null; kip: SmtpKipi } {
+  const tasima = tasimaAyarlari(ortam, kendiAdresleri);
+  const { kip } = tasima;
+  if (kip === 'kapali') return { eksik: [], ayar: null, kip };
+  const alici = magazaAlicisiHam(ortam);
+  const eksik = [...tasima.eksik];
+  // Yazılmış ama e-posta biçiminde olmayan alıcı da «eksik»tir (gönderim zaten reddedilirdi).
+  if (!isValidEmail(alici)) eksik.push('MAGAZA_BILDIRIM_ALICI');
+
+  if (eksik.length > 0 || !tasima.ayar) return { eksik, ayar: null, kip };
+  const from = oku(ortam, 'SMTP_FROM') || (kip === 'kimlikli' ? tasima.ayar.user : alici);
+  return { eksik, ayar: { ...tasima.ayar, from, alici }, kip };
 }
 
 /** Yalnız anahtar ADI ve kip döner; değer asla günlüğe / yanıta yazılmaz. `kapali` kipte `tamam` yanlış, `eksik` boş. */
@@ -256,8 +298,49 @@ export function smtpYapilandirmasi(ortam: NodeJS.ProcessEnv = process.env, kendi
   return { tamam: ayar !== null, eksik, kip };
 }
 
+/** GENEL postanın yapılandırması: yalnız taşıma anahtarları (`MAGAZA_BILDIRIM_ALICI` sayılmaz). */
+export function postaYapilandirmasi(ortam: NodeJS.ProcessEnv = process.env, kendiAdresleri: readonly string[] = kendiIpv4Adresleri()): { tamam: boolean; eksik: string[]; kip: SmtpKipi } {
+  const { eksik, ayar, kip } = tasimaAyarlari(ortam, kendiAdresleri);
+  return { tamam: ayar !== null, eksik, kip };
+}
+
+/**
+ * Tek alıcılı, ham komuta / başlığa güvenle yazılabilen adres mi: `isValidEmail` (tek `@`) + denetim karakteri,
+ * boşluk, `,` `;` `<` `>` `"` yok; alan adı yalnız ASCII.
+ */
+export function postaAdresiGecerli(adres: string): boolean {
+  if (!isValidEmail(adres) || /[\u0000-\u001f\u007f-\u009f\s,;<>"]/.test(adres)) return false;
+  return /^[\x21-\x7e]+$/.test(adres.slice(adres.indexOf('@') + 1));
+}
+
+const alanAdi = (adres: string): string => adres.slice(adres.lastIndexOf('@') + 1).toLowerCase();
+/** Şirketin posta alanı: SABİTTEN gelir; `SMTP_FROM` ya da `MAGAZA_BILDIRIM_ALICI` bunu değiştiremez. */
+const YEREL_ALAN = alanAdi(MAGAZA_BILDIRIM_VARSAYILAN_ALICI);
+const yerelAlandaMi = (adres: string): boolean => alanAdi(adres) === YEREL_ALAN;
+
+/** Mağaza kutusu (`MAGAZA_BILDIRIM_ALICI`, yoksa varsayılan); yazılan adres bozuksa `null`. */
+export function magazaKutusu(ortam: NodeJS.ProcessEnv = process.env): string | null {
+  const adres = magazaAlicisiHam(ortam);
+  return postaAdresiGecerli(adres) ? adres : null;
+}
+
+/**
+ * Bekçi / disk uyarısının alıcısı. Ortam adresi (`OPS_ALERT_EMAIL`, yoksa `REPORT_RECIPIENT_EMAIL`) kullanılamıyorsa
+ * yerel kutuya düşülür ve `sorun` nedenini söyler. Yerel (ortak) kutu da kullanılamıyorsa varsayılan sabit.
+ */
+export function uyariAlicisi(ortam: NodeJS.ProcessEnv = process.env): { adres: string; kaynak: 'ortam' | 'yerel-kutu'; sorun?: 'tanimsiz' | 'gecersiz' | 'dis-alan' } {
+  const adres = oku(ortam, 'OPS_ALERT_EMAIL') || oku(ortam, 'REPORT_RECIPIENT_EMAIL');
+  let sorun: 'tanimsiz' | 'gecersiz' | 'dis-alan' | undefined;
+  if (adres === '') sorun = 'tanimsiz';
+  else if (!postaAdresiGecerli(adres)) sorun = 'gecersiz';
+  else if (kipOku(ortam) === 'yerel' && !yerelAlandaMi(adres)) sorun = 'dis-alan';
+  if (sorun === undefined) return { adres, kaynak: 'ortam' };
+  const kutu = magazaKutusu(ortam);
+  return { adres: kutu !== null && yerelAlandaMi(kutu) ? kutu : MAGAZA_BILDIRIM_VARSAYILAN_ALICI, kaynak: 'yerel-kutu', sorun };
+}
+
 /** Kimlikli kip — güvenlik değişmezleri (dosya başı, madde 2) burada toplanır. */
-function kimlikliSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
+function kimlikliSecenekleri(a: TasimaAyari, host: string): SMTPTransportOptions {
   const ortukTls = a.port === VARSAYILAN_KAPI;
   return {
     host,
@@ -281,12 +364,12 @@ function kimlikliSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
 }
 
 /**
- * Yerel kip — makinenin KENDİ adresine, kimlik bilgisi olmadan, düz metin. `host` yalnız `smtpAyarlari`nın
+ * Yerel kip — makinenin KENDİ adresine, kimlik bilgisi olmadan, düz metin. `host` yalnız `tasimaAyarlari`nın
  * ürettiği adaylardan gelir (geri döngü, kendi adresleri ya da yerel olduğu doğrulanmış `SMTP_HOST`); bu
  * işlev uzak adres görmez. `auth` YOK: kimlik bilgisi taşınmaz, gönderilmez. `requireTLS` YOK: ölçüm 2026-10-09,
  * `requireTLS` `ignoreTLS`i ezer ve yükseltmeyi dener.
  */
-function yerelSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
+function yerelSecenekleri(a: TasimaAyari, host: string): SMTPTransportOptions {
   return {
     host,
     port: a.port,
@@ -301,7 +384,7 @@ function yerelSecenekleri(a: SmtpAyari, host: string): SMTPTransportOptions {
   };
 }
 
-const tasiyiciSecenekleri = (a: SmtpAyari, host: string): SMTPTransportOptions =>
+const tasiyiciSecenekleri = (a: TasimaAyari, host: string): SMTPTransportOptions =>
   (a.kip === 'yerel' ? yerelSecenekleri(a, host) : kimlikliSecenekleri(a, host));
 
 /** Bu modülün taşıyıcıdan kullandığı EN DAR yüzey (nodemailer `Mail` buna uyar). */
@@ -493,27 +576,21 @@ async function sondaOturumu(host: string, port: number, zarf: string, alici: str
 export interface SmtpSecenek { kendiAdresleri?: readonly string[] }
 
 /** Birden çok adayda ulaşılabilen ilki (sondayla); tek adayda sonda yok (gönderim aynı yoldan geçer). */
-async function hedefSec(a: SmtpAyari): Promise<string | null> {
+async function hedefSec(a: TasimaAyari): Promise<string | null> {
   return a.adaylar.length === 1 ? a.adaylar[0] : adaySec(a.adaylar, a.port);
 }
 
-/** `MAGAZA_BILDIRIM_ALICI`'ya (yoksa varsayılan kutuya) tek ileti. Asla fırlatmaz. Yapılandırma eksikse bağlantı DENEMEZ. */
-export async function smtpGonder(ileti: { konu: string; html: string; metin: string }, secenek: SmtpSecenek = {}): Promise<SmtpSonucu | { ok: false; yapilandirilmamis: true }> {
+/**
+ * `smtpGonder` ile `smtpIletiGonder`'in ORTAK gönderimi: aday seçimi, tek `sendMail`, yerel kipte bir kez boş zarf
+ * göndereni, taşıyıcıyı kapatma. Toplam süre sınırı YOK. Asla fırlatmaz. `zarfAlicisi`: boş zarf tekrarında `RCPT TO`
+ * — iletinin KENDİ alıcısı.
+ */
+async function ortakGonder(ayar: TasimaAyari, govde: SendMailOptions, zarfAlicisi: NonNullable<SendMailOptions['envelope']>['to']): Promise<SmtpSonucu> {
   let tasiyici: SmtpTasiyici | null = null;
   try {
-    const { ayar } = smtpAyarlari(process.env, secenek.kendiAdresleri ?? kendiIpv4Adresleri());
-    if (!ayar) return { ok: false, yapilandirilmamis: true };
     const host = await hedefSec(ayar);
     if (host === null) return { ok: false, sinif: 'baglanti' };
     tasiyici = createTransport(tasiyiciSecenekleri(ayar, host));
-    const govde: SendMailOptions = {
-      from: ayar.from,
-      // Nesne biçimi: adres ayrıştırıcısından GEÇMEZ (virgül / köşeli ayraç ikinci alıcı üretemez).
-      to: { name: '', address: ayar.alici },
-      subject: ileti.konu,
-      text: ileti.metin,
-      html: ileti.html,
-    };
     try {
       await tasiyici.sendMail(govde);
     } catch (hata) {
@@ -521,7 +598,7 @@ export async function smtpGonder(ileti: { konu: string; html: string; metin: str
       // (`MAIL FROM:<>`) yeniden denenir; başlık From değişmez. MailEnable «Address spoofing» kapısı yalnız sunucuda
       // tanımlı alan adlı gönderene bakar; boş gönderene bakmaz (belge; ölçüm: nodemailer `envelope.from = ''` → `MAIL FROM:<>`).
       if (ayar.kip !== 'yerel' || smtpHataSinifi(hata) !== 'gonderen-reddi') throw hata;
-      await tasiyici.sendMail({ ...govde, envelope: { from: '', to: [ayar.alici] } });
+      await tasiyici.sendMail({ ...govde, envelope: { from: '', to: zarfAlicisi } });
       console.warn('[smtp] yerel teslim: MAIL FROM reddedildi, boş zarf göndereniyle kabul edildi (posta sunucusunda Address spoofing ayarı kimliksiz yerel gönderene kapalı)');
     }
     return { ok: true };
@@ -532,23 +609,95 @@ export async function smtpGonder(ileti: { konu: string; html: string; metin: str
   }
 }
 
-/**
- * Bekçi doğrulaması; posta GÖNDERMEZ. Asla fırlatmaz. Kimlikli kip: nodemailer `verify` (bağlan + TLS + EHLO + AUTH).
- * Yerel kip: aday seçimi + teslim sondası (EHLO + MAIL FROM + RCPT TO + RSET) — kabul reddini de görür.
- */
-export async function smtpDogrula(secenek: SmtpSecenek = {}): Promise<SmtpSonucu | { ok: false; yapilandirilmamis: true }> {
-  let tasiyici: SmtpTasiyici | null = null;
-  let zamanlayici: ReturnType<typeof setTimeout> | undefined;
+/** `MAGAZA_BILDIRIM_ALICI`'ya (yoksa varsayılan kutuya) tek ileti. Asla fırlatmaz. Yapılandırma eksikse bağlantı DENEMEZ. */
+export async function smtpGonder(ileti: { konu: string; html: string; metin: string }, secenek: SmtpSecenek = {}): Promise<SmtpSonucu | { ok: false; yapilandirilmamis: true }> {
   try {
     const { ayar } = smtpAyarlari(process.env, secenek.kendiAdresleri ?? kendiIpv4Adresleri());
     if (!ayar) return { ok: false, yapilandirilmamis: true };
+    return await ortakGonder(ayar, {
+      from: ayar.from,
+      // Nesne biçimi: adres ayrıştırıcısından GEÇMEZ (virgül / köşeli ayraç ikinci alıcı üretemez).
+      to: { name: '', address: ayar.alici },
+      subject: ileti.konu,
+      text: ileti.metin,
+      html: ileti.html,
+    }, [ayar.alici]);
+  } catch (hata) {
+    return { ok: false, sinif: smtpHataSinifi(hata) };
+  }
+}
+
+/**
+ * Genel yolun bağlantı ÖNCESİ kapıları (gönderim ve sonda için aynı): kapalı kip → adres biçimi → taşıma ayarı →
+ * yerel kipte alan. Gönderen çağırandan ALINMAZ.
+ */
+function genelHazirlik(alici: string, yanitAdresi: string | undefined, secenek: SmtpSecenek): { ayar: TasimaAyari; from: string } | { neden: PostaNedeni } {
+  const ortam = process.env;
+  if (kipOku(ortam) === 'kapali') return { neden: 'kapali' };
+  if (!postaAdresiGecerli(alici) || (yanitAdresi !== undefined && !postaAdresiGecerli(yanitAdresi))) return { neden: 'gecersiz-alici' };
+  const { ayar } = tasimaAyarlari(ortam, secenek.kendiAdresleri ?? kendiIpv4Adresleri());
+  if (!ayar) return { neden: 'yapilandirilmamis' };
+  if (ayar.kip === 'yerel' && !yerelAlandaMi(alici)) return { neden: 'dis-alici' };
+  const from = oku(ortam, 'SMTP_FROM') || (ayar.kip === 'kimlikli' ? ayar.user : magazaKutusu(ortam) ?? MAGAZA_BILDIRIM_VARSAYILAN_ALICI);
+  return { ayar, from };
+}
+
+interface Ileti { alici: string; konu: string; html?: string; metin?: string; yanitAdresi?: string }
+type PostaSonucu = { ok: true } | { ok: false; neden: PostaNedeni };
+
+const sonucCevir = (s: SmtpSonucu): PostaSonucu => (s.ok ? s : { ok: false, neden: s.sinif });
+
+async function iletiDene(ileti: Ileti, secenek: SmtpSecenek): Promise<PostaSonucu> {
+  let zamanlayici: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const hazirlik = genelHazirlik(ileti.alici, ileti.yanitAdresi, secenek);
+    if ('neden' in hazirlik) return { ok: false, neden: hazirlik.neden };
+    // Nesne biçimi (başlıkta da zarfta da): metin biçimi ayrıştırıcıdan geçer, başka bir alıcı üretebilir.
+    const alici = { name: '', address: ileti.alici };
+    const govde: SendMailOptions = {
+      from: hazirlik.from,
+      to: alici,
+      ...(ileti.yanitAdresi === undefined ? {} : { replyTo: { name: '', address: ileti.yanitAdresi } }),
+      subject: Array.from(ileti.konu.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')).slice(0, KONU_SINIRI).join(''),
+      ...(ileti.metin === undefined ? {} : { text: ileti.metin }),
+      ...(ileti.html === undefined ? {} : { html: ileti.html }),
+    };
+    const sureDoldu = new Promise<PostaSonucu>((coz) => {
+      zamanlayici = setTimeout(() => coz({ ok: false, neden: 'belirsiz' }), ILETI_TOPLAM_SINIRI_MS);
+    });
+    // Süre sınırı kazanırsa gönderim arkada sürer: `ortakGonder` fırlatmaz (yarış ret işleyicisini de bağlar) ve
+    // taşıyıcıyı gönderim SONUÇLANINCA kapatır.
+    return await Promise.race([ortakGonder(hazirlik.ayar, govde, [{ ...alici }]).then(sonucCevir), sureDoldu]);
+  } catch (hata) {
+    return { ok: false, neden: smtpHataSinifi(hata) };
+  } finally {
+    clearTimeout(zamanlayici);
+  }
+}
+
+/**
+ * Verilen adrese tek ileti (genel posta). Toplam 45 sn; aşımda `belirsiz`. Her başarısızlıkta tek günlük satırı
+ * (adres, konu, ham hata metni YOK). `html` / `metin` ikisi de yoksa programlama hatasıdır ve fırlatır.
+ */
+export async function smtpIletiGonder(ileti: Ileti, secenek: SmtpSecenek = {}): Promise<PostaSonucu> {
+  if (ileti.html === undefined && ileti.metin === undefined) throw new Error('smtpIletiGonder: html ya da metin verilmeli');
+  const sonuc = await iletiDene(ileti, secenek);
+  if (!sonuc.ok) console.warn(`[posta] basarisiz neden=${sonuc.neden}`);
+  return sonuc;
+}
+
+/** `smtpDogrula` ile `postaSondasi`'nın ORTAK gövdesi; posta göndermez, toplam süre sınırlı, asla fırlatmaz. */
+async function ortakDogrula(ayar: TasimaAyari, from: string, alici: string): Promise<SmtpSonucu> {
+  let tasiyici: SmtpTasiyici | null = null;
+  let zamanlayici: ReturnType<typeof setTimeout> | undefined;
+  try {
     const sureDoldu = new Promise<never>((_, reddet) => {
       zamanlayici = setTimeout(() => reddet(Object.assign(new Error('SMTP doğrulaması süre sınırını aştı'), { code: 'ETIMEDOUT' })), SMTP_DOGRULAMA_SINIRI_MS);
     });
     if (ayar.kip === 'yerel') {
       const host = await Promise.race([hedefSec(ayar), sureDoldu]);
       if (host === null) return { ok: false, sinif: 'baglanti' };
-      return await Promise.race([teslimSondasi(host, ayar.port, ayar.from, ayar.alici), sureDoldu]);
+      return await Promise.race([teslimSondasi(host, ayar.port, from, alici), sureDoldu]);
     }
     tasiyici = createTransport(tasiyiciSecenekleri(ayar, ayar.adaylar[0]));
     const dogrulama = tasiyici.verify();
@@ -562,5 +711,34 @@ export async function smtpDogrula(secenek: SmtpSecenek = {}): Promise<SmtpSonucu
   } finally {
     clearTimeout(zamanlayici);
     sessizKapat(tasiyici);
+  }
+}
+
+/**
+ * Bekçi doğrulaması (mağaza); posta GÖNDERMEZ. Asla fırlatmaz. Kimlikli kip: nodemailer `verify` (bağlan + TLS + EHLO +
+ * AUTH). Yerel kip: aday seçimi + teslim sondası (EHLO + MAIL FROM + RCPT TO + RSET) — kabul reddini de görür.
+ */
+export async function smtpDogrula(secenek: SmtpSecenek = {}): Promise<SmtpSonucu | { ok: false; yapilandirilmamis: true }> {
+  try {
+    const { ayar } = smtpAyarlari(process.env, secenek.kendiAdresleri ?? kendiIpv4Adresleri());
+    if (!ayar) return { ok: false, yapilandirilmamis: true };
+    return await ortakDogrula(ayar, ayar.from, ayar.alici);
+  } catch (hata) {
+    return { ok: false, sinif: smtpHataSinifi(hata) };
+  }
+}
+
+/**
+ * Verilen alıcı için sonda (genel posta); posta GÖNDERMEZ, toplam 10 sn, asla fırlatmaz. Adres ve alan denetimi
+ * gönderimle aynıdır: denetimsiz adres ham `RCPT TO`'ya yazılmaz. Kimlikli kipte yalnız bağlantı, TLS ve kimlik
+ * sınanır — alıcı kabulü SINANMAZ.
+ */
+export async function postaSondasi(alici: string, secenek: SmtpSecenek = {}): Promise<PostaSonucu> {
+  try {
+    const hazirlik = genelHazirlik(alici, undefined, secenek);
+    if ('neden' in hazirlik) return { ok: false, neden: hazirlik.neden };
+    return sonucCevir(await ortakDogrula(hazirlik.ayar, hazirlik.from, alici));
+  } catch (hata) {
+    return { ok: false, neden: smtpHataSinifi(hata) };
   }
 }

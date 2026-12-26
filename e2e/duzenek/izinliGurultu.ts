@@ -63,6 +63,10 @@ export const HER_EKRAN: IzinliListe = {
   sunucuKonsol: [
     { kalip: /^[EW] Exchange rates:/, gerekce: 'Kur önbelleği: dış kaynaklar sahte olduğu için «iki kaynak da başarısız» günlüğü beklenir.' },
     { kalip: /^[EW] \[disk-nobetcisi\]/, gerekce: 'Disk nöbetçisi koşulan makinenin doluluğunu yazar (makineye bağlı gürültü; test sonucu değildir).' },
+    {
+      kalip: /^W \[posta\] basarisiz neden=yapilandirilmamis$/,
+      gerekce: 'Düzenekte posta sunucusu yapılandırılmamıştır: koşulan makinenin diski doluysa disk nöbetçisi uyarı postası dener ve posta modülü gönderilemediğini tek satırla yazar (makineye bağlı gürültü; ardından `[disk-nobetcisi]` satırı gelir). Başka neden kodu izinli DEĞİLDİR.',
+    },
   ],
 };
 

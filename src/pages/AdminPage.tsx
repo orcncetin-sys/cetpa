@@ -29,6 +29,7 @@ import { basHarf } from '../utils/buyukHarf';
 import { zamanDate, tarihSaatYaz } from '../utils/zaman';
 import { ISTEMCI_HATALARI_UCU, type IstemciHatalariYaniti, type IstemciHatasiKaydi } from '../lib/istemciHatasi';
 import { oc } from '../i18n/ortak';
+import { postaNedeniMetni, type PostaNedeni } from '../lib/postaNedeni';
 import { noktaYolluYama } from '../utils/noktaYolluYama';
 import { sunucuHataMetni } from '../utils/sunucuHatasi';
 import { mfKaynaksizMi } from '../lib/mfKaynagi';
@@ -94,8 +95,8 @@ export default function AdminPage({
 }: Props) {
   const [inviteEmail, setInviteEmail] = useState('');
   // Manuel kullanıcı ekleme (2026-08-28): hesap HEMEN açılır, davet akışı
-  // gerekmez. Dönen parola-belirleme linki admin'e gösterilir (Resend'e
-  // bağımlı değil — canlıdaki anahtar geçersiz çıkmıştı).
+  // gerekmez. Dönen parola-belirleme linki admin'e gösterilir (posta teslimine
+  // bağımlı değil).
   const [yeniKullanici, setYeniKullanici] = useState({ email: '', ad: '', rol: 'Sales' });
   const [yeniKullaniciDurum, setYeniKullaniciDurum] = useState<{ tip: 'ok' | 'hata'; mesaj: string; link?: string } | null>(null);
   const [yeniKullaniciMesgul, setYeniKullaniciMesgul] = useState(false);
@@ -111,11 +112,13 @@ export default function AdminPage({
   const [acikKullanici, setAcikKullanici] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState('Sales');
   const [inviteLoading, setInviteLoading] = useState(false);
+  /** Davet yazıldı ama posta gitmedi: bağlantıyı yönetici kendisi iletir. Her gönderimde sıfırlanır. */
+  const [davetSonucu, setDavetSonucu] = useState<{ email: string; link: string; neden: PostaNedeni } | null>(null);
   const [p571AuditFilter, setP571AuditFilter] = useState('');
   const [p571AuditAction, setP571AuditAction] = useState<string>('all');
   const [healthData, setHealthData] = useState<{
     status: string; uptime: number; env: string;
-    firebase: boolean; postgres?: boolean; resend: boolean; whatsapp: boolean; iyzico: boolean;
+    firebase: boolean; postgres?: boolean; posta: boolean; whatsapp: boolean; iyzico: boolean;
     timestamp: string;
   } | null>(null);
   const [statsData, setStatsData] = useState<Record<string, number> | null>(null);
@@ -546,7 +549,7 @@ export default function AdminPage({
             </div>
             <div>
               <h3 className="font-bold text-gray-800 text-sm">{currentLanguage==='tr'?'Kullanıcı Davet Et':'Invite User'}</h3>
-              <p className="text-xs text-gray-400">{currentLanguage==='tr'?'E-posta ile davet linki gönder':'Send an invite link via email'}</p>
+              <p className="text-xs text-gray-400">{currentLanguage==='tr'?'Davet bağlantısı oluştur':'Create an invite link'}</p>
             </div>
           </div>
           <form
@@ -554,18 +557,22 @@ export default function AdminPage({
               e.preventDefault();
               if (!inviteEmail.trim()) return;
               setInviteLoading(true);
+              setDavetSonucu(null);
               try {
                 const r = await authFetch('/api/admin/invite', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
                 });
-                const d = await r.json() as { success: boolean; notConfigured?: boolean; error?: string };
+                const d = await r.json() as { success: boolean; emailSent?: boolean; inviteUrl?: string; neden?: PostaNedeni; error?: string };
                 if (d.success) {
-                  toast(currentLanguage === 'tr' ? `Davet gönderildi: ${inviteEmail}` : `Invite sent to ${inviteEmail}`, 'success');
+                  if (d.emailSent === false) {
+                    // Sunucu sözleşmesi: posta gitmediyse bağlantı ve neden birlikte döner.
+                    setDavetSonucu({ email: inviteEmail.trim(), link: d.inviteUrl as string, neden: d.neden as PostaNedeni });
+                  } else {
+                    toast(currentLanguage === 'tr' ? `Davet gönderildi: ${inviteEmail}` : `Invite sent to ${inviteEmail}`, 'success');
+                  }
                   setInviteEmail('');
-                } else if (d.notConfigured) {
-                  toast(currentLanguage === 'tr' ? 'E-posta servisi yapılandırılmamış. Ayarlar > Resend API anahtarını girin.' : 'Email not configured. Add Resend API key in Settings.', 'error');
                 } else {
                   toast(d.error || 'Davet gönderilemedi', 'error');
                 }
@@ -604,13 +611,30 @@ export default function AdminPage({
               {currentLanguage === 'tr' ? 'Davet Gönder' : 'Send Invite'}
             </button>
           </form>
+          {davetSonucu && (
+            <div data-testid="davet-sonucu" className="mt-3 text-xs rounded-xl px-3 py-2 border bg-amber-50 border-amber-100 text-amber-700">
+              <p className="font-bold break-all">{davetSonucu.email}</p>
+              <p>
+                {currentLanguage === 'tr'
+                  ? `Davet bağlantısı oluşturuldu; e-posta gönderilemedi (${postaNedeniMetni(davetSonucu.neden, 'tr')}). Bağlantıyı kendiniz iletin.`
+                  : `The invitation link was created; the email could not be sent (${postaNedeniMetni(davetSonucu.neden, 'en')}). Share the link yourself.`}
+              </p>
+              <div className="mt-1.5 flex items-center gap-2">
+                <code className="flex-1 bg-white rounded-lg px-2 py-1 text-[10px] break-all border border-amber-100">{davetSonucu.link}</code>
+                <button type="button" onClick={() => { void navigator.clipboard.writeText(davetSonucu.link); }}
+                  className="text-[10px] font-bold px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 transition-colors shrink-0">
+                  {oc(currentLanguage).kopyala}
+                </button>
+              </div>
+            </div>
+          )}
           {/* Herkese açık kayıt KAPALI (2026-10-17, şartname «kayıt kapanışı ve kuruş» A1 / A3, İ1-d): davet bağlantısı hesap AÇMAZ.
               Davetli Google ile girer; şifreyle girecekse hesabı yönetici açar. Davet postasının metniyle tutarlı
               (`src/server/davetPostasi.ts` `DAVET_POSTASI`). Eski not «e-posta üzerinden kayıt olabilir» kapanmış akışı anlatıyordu. */}
           <p className="text-[10px] text-gray-400 mt-2">
             {currentLanguage === 'tr'
-              ? 'Davet edilen kişi postadaki davet bağlantısını açar ve o e-posta adresine bağlı Google hesabıyla giriş yapar; rolü davetle önceden atanır. E-posta ve şifreyle girecekse hesabını yukarıdaki «Kullanıcı Ekle (manuel)» ile açın ve parola belirleme bağlantısını siz iletin.'
-              : 'The invitee opens the invitation link in the email and signs in with the Google account linked to that email address; the role is pre-assigned by the invitation. If they will sign in with email and password, create their account with “Add User (manual)” above and share the password-setup link yourself.'}
+              ? 'Davet edilen kişi davet bağlantısını açar ve o e-posta adresine bağlı Google hesabıyla giriş yapar; rolü davetle önceden atanır. E-posta ve şifreyle girecekse hesabını yukarıdaki «Kullanıcı Ekle (manuel)» ile açın ve parola belirleme bağlantısını siz iletin.'
+              : 'The invitee opens the invitation link and signs in with the Google account linked to that email address; the role is pre-assigned by the invitation. If they will sign in with email and password, create their account with “Add User (manual)” above and share the password-setup link yourself.'}
           </p>
         </div>
 
@@ -853,12 +877,12 @@ export default function AdminPage({
               settingsTab: null as string|null,
             },
             {
-              name: 'Resend (E-posta)',
-              ok: healthData ? (healthData.resend ? true : null) : null,
-              status: !healthData ? '…' : healthData.resend ? (oc(currentLanguage).yapilandirildi) : (oc(currentLanguage).yapilandirilmamis),
-              desc: currentLanguage==='tr' ? 'Haftalık rapor & davet emaili' : 'Weekly report & invite emails',
+              name: 'E-posta (kendi sunucumuz)',
+              ok: healthData?.posta ? true : null,
+              status: !healthData ? '…' : healthData.posta ? (oc(currentLanguage).yapilandirildi) : (oc(currentLanguage).yapilandirilmamis),
+              desc: currentLanguage==='tr' ? 'Haftalık rapor ve davet e-postası; ayar sunucu ortamından' : 'Weekly report and invite emails; configured in the server environment',
               optional: true,
-              settingsTab: 'settings' as string|null,
+              settingsTab: null as string|null,
             },
             {
               name: 'WhatsApp (Twilio)',

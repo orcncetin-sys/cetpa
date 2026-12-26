@@ -11,7 +11,7 @@
  * Geçti / kaldı koşulu DEĞİŞMEDİ (24 saatten eski bekleyen iş ya da 10'dan fazla ölü iş → kırmızı): yalnız metin genişledi.
  *
  * Kontrol GERÇEK giriş noktasından (`runOpsWatchdog`) koşturulur — «yazıldı ama bağlanmadı» burada da yakalansın. Diğer
- * kontrollerin dış dünyaya çıkan yolları (ağ, TLS, PostgreSQL istemcisi, Resend, SMTP) taklittir; hiçbir test gerçek ağa çıkmaz.
+ * kontrollerin dış dünyaya çıkan yolları (ağ, TLS, PostgreSQL istemcisi, posta, SMTP) taklittir; hiçbir test gerçek ağa çıkmaz.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { join } from 'node:path';
@@ -24,15 +24,18 @@ import { ortamdanKiraci } from './kiraciOrtami.js';
 import { isKimligi } from '../lib/kuyrukSahipligi';
 import { SRC_KOK, kodSatirlari } from '../test/kaynakTarama';
 
-vi.mock('./smtpPosta.js', () => ({ smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn() }));
+vi.mock('./smtpPosta.js', () => ({
+  smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn(),
+  // Uyarı hattı ve uyarı postası (düz işlevler: `restoreAllMocks` / `mockReset` bunları sıfırlamaz).
+  postaYapilandirmasi: () => ({ tamam: true, eksik: [], kip: 'kimlikli' }),
+  postaSondasi: async () => ({ ok: true }),
+  smtpIletiGonder: async () => ({ ok: true }),
+  uyariAlicisi: () => ({ adres: 'ops@ornek.test', kaynak: 'ortam' }),
+  magazaKutusu: () => 'kutu@ornek.test',
+}));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
-vi.mock('./eposta.js', async (asil) => ({
-  ...(await asil<typeof import('./eposta')>()),
-  resendGonderici: () => 'bekci@example.invalid',
-  resendSagligi: vi.fn(async () => ({ ok: true, detay: 'taklit' })),
-}));
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {
   const { EventEmitter } = await import('events');

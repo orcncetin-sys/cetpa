@@ -906,7 +906,7 @@ function AppContent() {
   // ── System health state ────────────────────────────────────────────────────
   const [healthData, setHealthData] = useState<{
     status: string; uptime: number; env: string;
-    firebase: boolean; resend: boolean; whatsapp: boolean; iyzico: boolean;
+    firebase: boolean; posta: boolean; whatsapp: boolean; iyzico: boolean;
     timestamp: string;
   } | null>(null);
   const fetchSystemHealth = useCallback(async () => {

@@ -7,21 +7,25 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { initOpsWatchdog, runOpsWatchdogAndAlert, type OpsDeps } from './opsWatchdog';
 import type { AdminDbLike, AdminDocRef } from './adminDbTypes';
-import { smtpYapilandirmasi, smtpDogrula } from './smtpPosta.js';
+import { smtpYapilandirmasi, smtpDogrula, smtpIletiGonder } from './smtpPosta.js';
+import type { PostaNedeni } from '../lib/postaNedeni';
 import { magazaSayaclari, magazaTakipSayaclari } from './routes/magazaRoutes.js';
 import { magazaPanelSayaclari } from './routes/magazaPanelZinciri.js';
 import { ortamdanKiraci } from './kiraciOrtami.js';
 import { isKosturucuTestSifirla } from './isKosturucu';
 
-vi.mock('./smtpPosta.js', () => ({ smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn() }));
+vi.mock('./smtpPosta.js', () => ({
+  smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn(),
+  // Uyarı hattı ve uyarı postası (düz işlevler: `restoreAllMocks` / `mockReset` bunları sıfırlamaz).
+  postaYapilandirmasi: () => ({ tamam: true, eksik: [], kip: 'kimlikli' }),
+  postaSondasi: async () => ({ ok: true }),
+  smtpIletiGonder: vi.fn(),
+  uyariAlicisi: () => ({ adres: 'ops@ornek.test', kaynak: 'ortam' }),
+  magazaKutusu: () => 'kutu@ornek.test',
+}));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
-vi.mock('./eposta.js', async (asil) => ({
-  ...(await asil<typeof import('./eposta')>()),
-  resendGonderici: () => 'bekci@example.invalid',
-  resendSagligi: vi.fn(async () => ({ ok: true, detay: 'taklit' })),
-}));
 const isGunuHatasi = vi.hoisted(() => ({ firlat: false }));
 vi.mock('./zamanla.js', async (asil) => {
   const g = await asil<typeof import('./zamanla')>();
@@ -69,18 +73,11 @@ const BAGIMLILIKLAR: OpsDeps = {
 
 
 const ESKI_ORTAM: Record<string, string | undefined> = {};
-const ANAHTARLAR = ['RESEND_API_KEY', 'OPS_ALERT_EMAIL', 'REPORT_RECIPIENT_EMAIL', 'OPS_ALERT_ALWAYS'] as const;
-/** Resend ucuna `yanit` verir (ya da fırlatır); bekçinin öteki kontrollerinin dış çağrıları düşer. */
-function resendTaklidi(yanit: { ok: boolean; status: number } | 'ag') {
-  const f = vi.fn(async (url: unknown) => {
-    if (String(url).includes('api.resend.com/emails')) {
-      if (yanit === 'ag') throw new Error('taklit: Zeynep Yıldız a@b.com');
-      return { ok: yanit.ok, status: yanit.status, text: async () => 'taklit gövde' } as unknown as Response;
-    }
-    throw new Error('taklit: ağ yok');
-  });
-  vi.stubGlobal('fetch', f);
-  return f;
+const ANAHTARLAR = ['OPS_ALERT_EMAIL', 'REPORT_RECIPIENT_EMAIL', 'OPS_ALERT_ALWAYS'] as const;
+/** Uyarı postasına verilen sonucu kurar; bekçinin öteki kontrollerinin dış çağrıları düşer. */
+function postaTaklidi(neden?: PostaNedeni) {
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('taklit: ağ yok'); }));
+  return vi.mocked(smtpIletiGonder).mockResolvedValue(neden ? { ok: false, neden } : { ok: true });
 }
 
 beforeAll(() => {
@@ -93,7 +90,8 @@ beforeEach(() => {
   isKosturucuTestSifirla();
   isGunuHatasi.firlat = false;
   for (const a of ANAHTARLAR) { ESKI_ORTAM[a] = process.env[a]; delete process.env[a]; }
-  process.env.RESEND_API_KEY = 'taklit-anahtar'; process.env.OPS_ALERT_EMAIL = 'ops@example.invalid';
+  process.env.OPS_ALERT_EMAIL = 'ops@ornek.test';
+  vi.mocked(smtpIletiGonder).mockReset();
   vi.mocked(smtpYapilandirmasi).mockReset().mockReturnValue({ tamam: true, eksik: [], kip: 'kimlikli' });
   vi.mocked(smtpDogrula).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(magazaSayaclari).mockReset().mockReturnValue({ eklenen: 0, cakisan: 0, r400: 0, r403: 0, r404: 0, r413: 0, r415: 0, r429: 0, r500: 0, r503: 0 });
@@ -112,38 +110,37 @@ afterEach(() => {
 describe('bekçi uyarı hattı → koşturucu sözleşmesi (K3 bekçi)', () => {
   it('runOpsWatchdog fırlatırsa: hata + adim-hatasi; ham ileti sonuçta YOK', async () => {
     isGunuHatasi.firlat = true;
-    resendTaklidi({ ok: true, status: 200 });
+    postaTaklidi();
     const r = await runOpsWatchdogAndAlert();
     expect(r).toEqual({ sonuc: 'hata', neden: 'adim-hatasi' });
     expect(JSON.stringify(r)).not.toMatch(/Zeynep|12\.345|TL/);
   });
 
-  it('posta sağlayıcı 200: tamam + { kontrol, kirmizi } sayaçları (kırmızı kontrol var)', async () => {
-    const f = resendTaklidi({ ok: true, status: 200 });
+  it('posta sunucusu kabul etti: tamam + { kontrol, kirmizi } sayaçları (kırmızı kontrol var)', async () => {
+    const f = postaTaklidi();
     const r = await runOpsWatchdogAndAlert();
     expect(r.sonuc).toBe('tamam');
     expect(r.ozet?.kontrol).toBeGreaterThan(0);
     expect(r.ozet?.kirmizi).toBeGreaterThan(0);
-    expect(f.mock.calls.some(c => String(c[0]).includes('api.resend.com/emails'))).toBe(true);
+    expect(f.mock.calls.map(c => c[0].alici)).toEqual(['ops@ornek.test']);
   });
 
-  it('posta sağlayıcı 403: hata + posta-reddedildi (bugüne dek «gönderildi» sanılırdı)', async () => {
-    resendTaklidi({ ok: false, status: 403 });
+  it('posta sunucusu reddetti: hata + posta-reddedildi (bugüne dek «gönderildi» sanılırdı)', async () => {
+    postaTaklidi('alici-reddi');
     const r = await runOpsWatchdogAndAlert();
     expect(r).toMatchObject({ sonuc: 'hata', neden: 'posta-reddedildi' });
     expect(r.ozet?.kirmizi).toBeGreaterThan(0);
   });
 
   it('ağ hatası: hata + ag-hatasi; alıcı adresi ve ham ileti sonuçta YOK', async () => {
-    resendTaklidi('ag');
+    postaTaklidi('baglanti');
     const r = await runOpsWatchdogAndAlert();
     expect(r).toMatchObject({ sonuc: 'hata', neden: 'ag-hatasi' });
-    expect(JSON.stringify(r)).not.toMatch(/Zeynep|a@b\.com|ops@example/);
+    expect(JSON.stringify(r)).not.toMatch(/Zeynep|a@b\.com|ornek\.test/);
   });
 
-  it('anahtar / alıcı yok ve bozuk kontrol var: hata + posta-reddedildi (sessiz «tamam» DEĞİL)', async () => {
-    delete process.env.RESEND_API_KEY;
-    resendTaklidi({ ok: true, status: 200 });
+  it('posta yapılandırılmamış ve bozuk kontrol var: hata + posta-reddedildi (sessiz «tamam» DEĞİL)', async () => {
+    postaTaklidi('yapilandirilmamis');
     const r = await runOpsWatchdogAndAlert();
     expect(r).toMatchObject({ sonuc: 'hata', neden: 'posta-reddedildi' });
   });

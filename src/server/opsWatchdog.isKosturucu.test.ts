@@ -62,7 +62,7 @@ describe('bekçi + disk nöbetçisi koşturucuya bağlı', () => {
   });
 
   it('elle koşu (`diskNobetcisi(true)`) koşturucudan geçmez: durum oluşmaz', async () => {
-    vi.stubEnv('RESEND_API_KEY', '');
+    vi.stubEnv('MAGAZA_BILDIRIM', 'kapali');   // posta kapalı: hiçbir posta sunucusuna bağlantı açılmaz
     await diskNobetcisi(true);
     expect(isDurumu('disk-nobetcisi')).toBeNull();
   });

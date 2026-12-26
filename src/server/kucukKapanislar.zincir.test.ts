@@ -48,6 +48,12 @@ vi.mock('firebase-admin/auth', () => {
     }),
   };
 });
+// Giden posta: taşıyıcı sahte (hiçbir posta sunucusuna bağlantı açılmaz); her ileti kaydedilir.
+vi.mock('nodemailer', () => {
+  const giden: Array<Record<string, unknown>> = [];
+  (globalThis as Record<string, unknown>).__kucukKapanislarPosta = giden;
+  return { createTransport: () => ({ sendMail: async (ileti: Record<string, unknown>) => { giden.push(ileti); }, verify: async () => true, close: () => undefined }) };
+});
 vi.mock('pg-boss', () => ({
   PgBoss: class { on() {} async start() {} async createQueue() {} async work() {} async send() { return null; } async stop() {} },
 }));
@@ -95,8 +101,8 @@ let yuklemeDizini = '';
 const gercekFetch = globalThis.fetch;
 /** Sunucunun DIŞARI yapmaya çalıştığı her istek (hiçbiri gitmez). */
 const disari: string[] = [];
-/** Aynı isteklerin adresi + gövdesi (A3: giden davet postasının HTML'i buradan okunur). */
-const disariGovde: Array<{ url: string; govde: string }> = [];
+/** Sahte taşıyıcıya verilen iletiler (A3: giden davet postasının HTML'i buradan okunur). */
+const gidenPosta = (): Array<{ to: { address: string }; subject: string; html: string }> => G.__kucukKapanislarPosta as Array<{ to: { address: string }; subject: string; html: string }>;
 
 const KIRACI = 'CETPA';
 const BASKA_KIRACI = 'BASKA-FIRMA';
@@ -227,7 +233,6 @@ beforeAll(async () => {
   globalThis.fetch = (async (girdi: unknown, init?: RequestInit) => {
     const url = String(typeof girdi === 'string' ? girdi : (girdi as { url?: string }).url ?? girdi);
     disari.push(`${init?.method ?? 'GET'} ${url.replace(/\?.*$/, '')}`);
-    disariGovde.push({ url, govde: typeof init?.body === 'string' ? init.body : '' });
     return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 
@@ -1141,21 +1146,25 @@ describe('R5′ — rol yükseltme kapısı: süper yöneticinin KENDİ belgesi 
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // Şartname «kayıt kapanışı ve kuruş» (2026-10-17) A3 — davet postası kapanmış kayda ÇAĞIRMAZ. İki davet ucu (Yönetimin daveti ve
-// süper yöneticinin kiracı daveti) GERÇEK işleyiciden posta üretir; Resend anahtarı yalnız bu bölümde tanımlıdır, giden istek sahte
-// `fetch`'te kalır (hiçbir yere gitmez). Metin tek kaynaktan (`src/server/davetPostasi.ts`); kaynak çiti `davetPostasi.test.ts`.
+// süper yöneticinin kiracı daveti) GERÇEK işleyiciden posta üretir; SMTP ortamı yalnız bu bölümde tanımlıdır, ileti sahte
+// taşıyıcıda kalır (hiçbir yere gitmez). Metin tek kaynaktan (`src/server/davetPostasi.ts`); kaynak çiti `davetPostasi.test.ts`.
 describe('A3 — davet postası: «Hesap Oluştur» yok; davetli Google ile girer, şifreyle girecekse yönetici «Kullanıcı Ekle (manuel)» kullanır', () => {
   const DUGME = 'Daveti Aç ve Google ile Giriş Yap';
   const YONERGE = 'bu postanın geldiği e-posta adresine bağlı Google hesabıyla giriş yapın';
   const SIFRE_NOTU = 'CETPA yöneticinizden sizin için kullanıcı oluşturmasını isteyin';
-  /** Ucu Resend anahtarı TANIMLIYKEN çağırır; Resend'e giden TEK isteğin gövdesini döner. */
+  /** Kimlikli kip (uydurma değerler): yerel kipte dış alan adlı sınama alıcısı ön redde düşerdi. */
+  const POSTA_ORTAMI = { SMTP_HOST: 'posta.ornek.test', SMTP_USER: 'gonderen@ornek.test', SMTP_PASS: 'sinama-parolasi' } as const;
+  const postaOrtamiKur = (): void => { Object.assign(process.env, POSTA_ORTAMI); };
+  const postaOrtamiSil = (): void => { for (const ad of Object.keys(POSTA_ORTAMI)) delete process.env[ad]; };
+  /** Ucu SMTP ortamı TANIMLIYKEN çağırır; taşıyıcıya giden TEK iletiyi döner. */
   async function postaUret(yol: string, b: Record<string, string>, govde: Record<string, unknown>): Promise<{ r: Yanit; posta: { to: string[]; subject: string; html: string } }> {
-    const once = disariGovde.length;
-    process.env.RESEND_API_KEY = 'sinama-resend-anahtari';
+    const once = gidenPosta().length;
+    postaOrtamiKur();
     let r: Yanit;
-    try { r = await istek('POST', yol, b, govde); } finally { delete process.env.RESEND_API_KEY; }
-    const resend = disariGovde.slice(once).filter(d => d.url === 'https://api.resend.com/emails');
-    expect(resend, r.metin).toHaveLength(1);
-    return { r, posta: JSON.parse(resend[0].govde) as { to: string[]; subject: string; html: string } };
+    try { r = await istek('POST', yol, b, govde); } finally { postaOrtamiSil(); }
+    const iletiler = gidenPosta().slice(once);
+    expect(iletiler, r.metin).toHaveLength(1);
+    return { r, posta: { to: [iletiler[0].to.address], subject: iletiler[0].subject, html: iletiler[0].html } };
   }
   const metinDenetle = (html: string, davetli: string): void => {
     expect(html).toContain(DUGME);

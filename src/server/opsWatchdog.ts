@@ -14,7 +14,6 @@
  * olurlardi. Getter ile her cagride guncel deger okunur ve veritabani
  * baslatma koduna HIC dokunmadan ayrilma yapilabildi.
  */
-import { resendGonderici, resendSagligi } from './eposta.js';
 import type { AdminDbLike } from './adminDbTypes.js';
 import { zamanla, isGunu } from './zamanla.js';
 import { kosturucu, isDurumlari, suankiKosuId, type GovdeDonusu } from './isKosturucu.js';
@@ -23,7 +22,9 @@ import { kosulariOku, zamanliIsleriDegerlendir } from './isKosulari.js';
 // AKTARMAZ — döngü yok (ölçüldü 2026-10-08; çiti: opsWatchdog.magazaTalep.test.ts).
 // Sayaç okuyucuları rota modülleriyle AYNI yoldan (`.js`) içe aktarılır: sayaçlar modül düzeyindedir, farklı yoldan
 // ikinci bir modül örneği oluşsa bekçi hep sıfır görürdü (server.ts içe aktarım notu).
-import { smtpYapilandirmasi, smtpDogrula } from './smtpPosta.js';
+import {
+  smtpYapilandirmasi, smtpDogrula, smtpIletiGonder, postaSondasi, postaYapilandirmasi, uyariAlicisi, magazaKutusu,
+} from './smtpPosta.js';
 import { ortamdanKiraci } from './kiraciOrtami.js';
 import { bakimKilidiDenetimi, bakimKilidiVar } from './bakimKilidi.js';
 import { BEKCI_CEKIRDEK_SQL, CEKIRDEK_HATA_SQL, DIS_ROL_KAYDI_SQL } from './istemciHatasiBelgesi.js';
@@ -119,6 +120,41 @@ function deps(): OpsDeps {
 }
 
 export interface OpsCheckResult { key: string; ok: boolean; detail: string }
+
+/** Ayrıntıya ve günlüğe ADRES yazılmaz; yalnız alan adı. */
+const alanAdi = (adres: string): string => adres.slice(adres.lastIndexOf('@') + 1);
+
+/**
+ * `uyari_hatti` (26.12.2026: Resend kaldırıldı; uyarı postası kendi sunucumuzdan). Satırlar SIRAYLA sınanır, ilk uyan
+ * hüküm verir. Ayrıntıya adres ve ham sunucu metni yazılmaz (yalnız alan adı, anahtar ADI, neden kodu).
+ */
+async function uyariHattiKontrolu(): Promise<{ ok: boolean; detail: string }> {
+  const yapi = postaYapilandirmasi();
+  if (yapi.kip === 'kapali') {
+    return /^https:\/\//i.test((process.env.APP_URL ?? '').trim())
+      ? { ok: false, detail: 'BÜTÜN POSTA KAPALI (MAGAZA_BILDIRIM=kapali): uyarı, disk, rapor ve davet postası gitmiyor' }
+      : { ok: true, detail: 'posta kapalı (hazırlık)' };
+  }
+  if (!yapi.tamam) {
+    const adlar = yapi.eksik.map(ortamAnahtarAdi).join(', ');
+    return { ok: false, detail: `posta taşıma ayarı eksik: ${adlar || 'anahtar adı bildirilmedi'}` };
+  }
+  const alici = uyariAlicisi();
+  const sonda = await postaSondasi(alici.adres);
+  const hat = `SMTP ${yapi.kip} · alıcı alanı: ${alanAdi(alici.adres)}`
+    + (sonda.ok && yapi.kip === 'kimlikli' ? ' · bağlantı ve kimlik doğrulandı (alıcı kabulü sınanmaz)' : '');
+  const yedek = alici.kaynak === 'yerel-kutu' ? ' · yerel kutu kullanılıyor' : '';
+  if (!sonda.ok) return { ok: false, detail: `posta sondası başarısız: ${sonda.neden} · ${hat}${yedek}` };
+  if (alici.sorun === 'gecersiz') return { ok: false, detail: `yapılandırılan uyarı adresi geçersiz · ${hat}${yedek}` };
+  if (alici.sorun === 'dis-alan') {
+    return { ok: true, detail: `yapılandırılan uyarı adresi şirket alan adının dışında; bu kipte ulaşılamıyor, uyarılar yerel kutuya gidiyor · ${hat}` };
+  }
+  if (alici.kaynak === 'yerel-kutu' && magazaKutusu() === null) {
+    return { ok: false, detail: `yerel kutu yedeği kullanılamıyor: MAGAZA_BILDIRIM_ALICI geçersiz · ${hat}${yedek}` };
+  }
+  if (alici.sorun === 'tanimsiz') return { ok: true, detail: `uyarı adresi tanımlı değil, uyarılar yerel kutuya gidiyor · ${hat}` };
+  return { ok: true, detail: hat };
+}
 
 function opsToMs(v: unknown): number {
   if (!v) return 0;
@@ -1095,22 +1131,16 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
 
   // UYARI HATTININ KENDİSİ. Diğer kontroller bir arızayı bulur; bu kontrol
   //     "bulduğunu HABER VEREBİLİYOR MUSUN?" sorusunu sorar. Bekçi postayı
-  //     gönderemezse sonuç yalnızca aşağıdaki `console.warn`'dur — kimse görmez,
+  //     gönderemezse sonuç yalnızca aşağıdaki günlük satırıdır — kimse görmez,
   //     yani izleme var sanılan yerde izleme YOKTUR. Bu kontrol de aynı e-postayla
   //     bildirilemez (tavuk-yumurta) ama süper-admin panelindeki bekçi kartında
   //     ve GET /api/ops/watchdog'da KIRMIZI görünür.
-  //     Günde bir kez tek bir Resend /domains çağrısı — ai_gemini ile aynı desen.
+  //     Günde bir kez tek bir posta sondası (posta GÖNDERMEZ).
   try {
-    const alici = process.env.OPS_ALERT_EMAIL || process.env.REPORT_RECIPIENT_EMAIL;
-    const durum = await resendSagligi();
-    if (!alici) {
-      add('uyari_hatti', false,
-        'OPS_ALERT_EMAIL/REPORT_RECIPIENT_EMAIL tanımlı değil — bekçi arıza bulsa da haber veremez');
-    } else {
-      add('uyari_hatti', durum.ok, `${durum.detay} · alıcı: ${alici}`);
-    }
+    const u = await uyariHattiKontrolu();
+    add('uyari_hatti', u.ok, u.detail);
   } catch (e) {
-    add('uyari_hatti', false, 'kontrol edilemedi: ' + (e instanceof Error ? e.message : String(e)));
+    add('uyari_hatti', false, 'kontrol edilemedi: ' + hataKodu(e));
   }
 
   const d = new Date();
@@ -1199,7 +1229,13 @@ export async function donmusLoglariBuda(): Promise<{ silinen: number; kazanilanM
   }
 }
 
-export async function diskNobetcisi(zorla = false): Promise<{ freeGB: number; totalGB: number; freePct: number; seviye: string; postaDenendi: boolean; hata?: string }> {
+export async function diskNobetcisi(zorla = false): Promise<{
+  freeGB: number; totalGB: number; freePct: number; seviye: string; postaDenendi: boolean; hata?: string;
+  /** Posta bilerek kapalı: denenmedi, hata da değil. */
+  atlandi?: 'kapali';
+  /** Uyarının gittiği / gideceği alan adı (adres DÖNMEZ) ve alıcının kaynağı. */
+  aliciAlani?: string; kaynak?: 'ortam' | 'yerel-kutu';
+}> {
   const bos = { freeGB: 0, totalGB: 0, freePct: 0, seviye: 'BILINMIYOR', postaDenendi: false };
   try {
     const st = await fs.promises.statfs(process.platform === 'win32' ? 'C:\\' : '/');
@@ -1240,43 +1276,38 @@ export async function diskNobetcisi(zorla = false): Promise<{ freeGB: number; to
       + (budama.hata ? ` — ⚠ log budama hatası: ${budama.hata}` : '');
     console.error('[disk-nobetcisi]', mesaj);
 
-    const resendKey = process.env.RESEND_API_KEY;
-    const recipient = process.env.OPS_ALERT_EMAIL || process.env.REPORT_RECIPIENT_EMAIL;
-    if (!resendKey || !recipient) {
-      return { freeGB: freeGB2, totalGB, freePct: freePct2, seviye, postaDenendi: false,
-               hata: `posta yolu yok (RESEND_API_KEY=${resendKey ? 'var' : 'YOK'}, alıcı=${recipient ? 'var' : 'YOK'})` };
-    }
+    const alici = uyariAlicisi();
+    const olcum = {
+      freeGB: freeGB2, totalGB, freePct: freePct2, seviye,
+      aliciAlani: alanAdi(alici.adres), kaynak: alici.kaynak,
+    };
+    if (postaYapilandirmasi().kip === 'kapali') return { ...olcum, postaDenendi: false, atlandi: 'kapali' };
+    // Yerel (ortak) kutuya ham hata metni yazılmaz; tam ayrıntı yalnız ortam adresine gider.
+    const postaMesaji = alici.kaynak === 'ortam' || !budama.hata ? mesaj : mesaj.replace(` — ⚠ log budama hatası: ${budama.hata}`, '');
 
-    const postaRes = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: resendGonderici(),
-        to: [recipient],
-        subject: zorla
-          ? '✅ CETPA disk uyarı TESTİ — bu posta geldiyse uyarı yolu çalışıyor'
-          : `${seviye === 'KRITIK' ? '🔴' : '⚠️'} CETPA sunucu diski: %${freePct.toFixed(0)} boş`,
-        html: `<div style="font-family:-apple-system,Segoe UI,sans-serif">
+    const posta = await smtpIletiGonder({
+      alici: alici.adres,
+      konu: zorla
+        ? '✅ CETPA disk uyarı TESTİ — bu posta geldiyse uyarı yolu çalışıyor'
+        : `${seviye === 'KRITIK' ? '🔴' : '⚠️'} CETPA sunucu diski: %${freePct.toFixed(0)} boş`,
+      html: `<div style="font-family:-apple-system,Segoe UI,sans-serif">
           ${zorla ? '<p style="background:#e8f5e9;padding:8px 12px;border-radius:8px;color:#1b5e20"><b>Bu bir TESTTİR.</b> Elle tetiklendi; disk durumu normal olabilir. Bu postayı aldıysanız uyarı yolu çalışıyor demektir.</p>' : ''}
           <h2 style="margin:0 0 8px">Sunucu disk durumu</h2>
-          <p style="font-size:15px"><b>${mesaj}</b></p>
+          <p style="font-size:15px"><b>${postaMesaji}</b></p>
           <p style="color:#555;font-size:13px">Disk dolduğunda PostgreSQL yazamaz ve uygulama tamamen durur
           (2026-07-31'de yaşandı). Bakılacaklar: <code>C:\\cetpa\\logs</code> boyutu,
           <code>pagefile.sys</code>, yedek klasörleri.</p>
           <p style="font-size:11px;color:#888">Saatlik otomatik kontrol. AI kullanılmaz.</p>
         </div>`,
-      }),
     });
-    // Resend YANITINI OKU. Sadece fetch'in patlamamasına bakmak, gönderilmemiş
-    // postayı "gönderildi" saymaktır — doğrulanmamış alan adında Resend 403
-    // döner ve eskiden bunu göremiyorduk (2026-07-31 testinde yakalandı).
-    if (!postaRes.ok) {
-      const govde = await postaRes.text().catch(() => '');
-      const hata = `Resend HTTP ${postaRes.status}: ${govde.slice(0, 300)}`;
-      console.error('[disk-nobetcisi] posta REDDEDİLDİ —', hata);
-      return { freeGB: freeGB2, totalGB, freePct: freePct2, seviye, postaDenendi: false, hata };
+    // SONUCU OKU: gönderilmemiş postayı "gönderildi" saymak izlemenin sessiz
+    // kalmasıdır (2026-07-31 testinde yakalandı).
+    if (!posta.ok) {
+      const hata = `posta ${posta.neden}`;
+      console.error('[disk-nobetcisi]', hata);
+      return { ...olcum, postaDenendi: false, hata };
     }
-    return { freeGB: freeGB2, totalGB, freePct: freePct2, seviye, postaDenendi: true };
+    return { ...olcum, postaDenendi: true };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.warn('[disk-nobetcisi] çalışamadı:', msg);
@@ -1310,17 +1341,15 @@ export async function runOpsWatchdogAndAlert(): Promise<GovdeDonusu> {
   const always = process.env.OPS_ALERT_ALWAYS === 'true';
   if (!failing.length && !always) return { sonuc: 'tamam', ozet }; // sessizlik = iyi haber
 
-  const resendKey = process.env.RESEND_API_KEY;
-  const recipient = process.env.OPS_ALERT_EMAIL || process.env.REPORT_RECIPIENT_EMAIL;
-  if (!resendKey || !recipient) {
-    console.warn(`Ops uyarısı gönderilemedi (RESEND_API_KEY/OPS_ALERT_EMAIL eksik). Bozuk: ${failing.map(c => c.key).join(', ') || 'yok'}`);
-    // Uyarı gidemedi: bozuk kontrol varken «tamam» demek sessiz yalan olurdu (YY-1.2 K3).
-    return failing.length ? { sonuc: 'hata', neden: 'posta-reddedildi', ozet } : { sonuc: 'tamam', ozet };
-  }
+  // Uyarı bilerek kapalı: denenmez (26.12.2026: MAGAZA_BILDIRIM=kapali bütün postayı kapatır).
+  if (postaYapilandirmasi().kip === 'kapali') return { sonuc: 'atlandi', ozet };
+  const alici = uyariAlicisi();
+  // Yerel (ortak) kutuya düşen ileti AYRINTI TAŞIMAZ; tam ayrıntı yalnız ortam adresine gider.
+  const ayrintili = alici.kaynak === 'ortam';
   const esc = (s: string) => String(s).replace(/[<>&]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch] as string));
   const row = (c: { key: string; ok: boolean; detail: string }) =>
     `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;">${c.ok ? '✅' : '❌'} <b>${esc(c.key)}</b></td>` +
-    `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#555;">${esc(c.detail)}</td></tr>`;
+    (ayrintili ? `<td style="padding:6px 10px;border-bottom:1px solid #eee;color:#555;">${esc(c.detail)}</td>` : '') + '</tr>';
   const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:640px">
     <h2 style="margin:0 0 4px">CETPA Operasyon Bekçisi — ${esc(result.date)}</h2>
     <p style="color:#666;margin:0 0 14px">${failing.length ? `<b style="color:#c00">${failing.length} kontrol başarısız</b>` : 'Tüm kontroller başarılı'}</p>
@@ -1328,34 +1357,26 @@ export async function runOpsWatchdogAndAlert(): Promise<GovdeDonusu> {
       ${failing.map(row).join('')}${failing.length && always ? '<tr><td colspan="2" style="height:10px"></td></tr>' : ''}
       ${always ? result.checks.filter(c => c.ok).map(row).join('') : ''}
     </table>
-    <p style="font-size:11px;color:#888;margin-top:14px">Detay: Yönetim → süper-admin panelindeki Operasyon Bekçisi kartı. Bu e-posta sunucudan otomatik gönderildi (AI kullanılmaz).</p>
+    <p style="font-size:11px;color:#888;margin-top:14px">Ayrıntı: Yönetim paneli → Operasyon Bekçisi. Bu e-posta sunucudan otomatik gönderildi (AI kullanılmaz).</p>
   </div>`;
-  try {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: resendGonderici(),
-        to: [recipient],
-        subject: failing.length
-          ? `⚠️ CETPA: ${failing.length} kontrol başarısız (${failing.map(c => c.key).join(', ')})`
-          : `✅ CETPA: tüm kontroller başarılı — ${result.date}`,
-        html,
-      }),
-    });
-    // Resend yanıtını oku — reddedilen postayı "gönderildi" saymak, izlemenin
-    // sessiz kalmasının ta kendisidir (2026-07-31 dersi).
-    if (!r.ok) {
-      const govde = await r.text().catch(() => '');
-      console.error(`Ops uyarısı REDDEDİLDİ — Resend HTTP ${r.status}: ${govde.slice(0, 300)}`);
-      return { sonuc: 'hata', neden: 'posta-reddedildi', ozet };
-    }
-    console.log(`Ops uyarısı gönderildi → ${recipient} (bozuk: ${failing.length})`);
+  const r = await smtpIletiGonder({
+    alici: alici.adres,
+    konu: failing.length
+      ? `⚠️ CETPA: ${failing.length} kontrol başarısız (${failing.map(c => c.key).join(', ')})`
+      : `✅ CETPA: tüm kontroller başarılı — ${result.date}`,
+    html,
+  });
+  // Sonucu oku — reddedilen postayı "gönderildi" saymak, izlemenin
+  // sessiz kalmasının ta kendisidir (2026-07-31 dersi).
+  if (r.ok) {
+    console.log(`Ops uyarısı gönderildi → alan: ${alanAdi(alici.adres)} (bozuk: ${failing.length})`);
     return { sonuc: 'tamam', ozet };
-  } catch (err) {
-    console.error('Ops uyarı e-postası gönderilemedi:', err);
-    return { sonuc: 'hata', neden: 'ag-hatasi', ozet };
   }
+  console.error(`Ops uyarısı gönderilemedi: posta ${r.neden}. Bozuk: ${failing.map(c => c.key).join(', ') || 'yok'}`);
+  // Uyarı yolu yapılandırılmamış ve bildirilecek kırmızı da yok: bugünkü gibi «tamam». Kırmızı varken «tamam» demek
+  // sessiz yalan olurdu (YY-1.2 K3).
+  if (r.neden === 'yapilandirilmamis' && !failing.length) return { sonuc: 'tamam', ozet };
+  return { sonuc: 'hata', neden: r.neden === 'baglanti' || r.neden === 'belirsiz' ? 'ag-hatasi' : 'posta-reddedildi', ozet };
 }
 
 // In-memory token cache keyed by IDM email (invalidates if user changes creds)
@@ -1376,6 +1397,7 @@ export function initOpsWatchdog(d: OpsDeps): void {
   // Elle koşu (`diskNobetcisi(true)`, ops ucu) kayda girmez. Açılıştan 30 sn sonraki ilk ölçüm de aynı koşturucudan geçer.
   const diskGovdesi = async (): Promise<GovdeDonusu> => {
     const r = await diskNobetcisi();
+    if (r.atlandi) return { sonuc: 'atlandi' };
     if (!r.hata) return { sonuc: 'tamam' };
     return { sonuc: 'hata', neden: r.seviye === 'BILINMIYOR' ? 'adim-hatasi' : 'posta-reddedildi' };
   };

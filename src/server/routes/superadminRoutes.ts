@@ -14,9 +14,10 @@
  * ILK STAGING'DE DENENEN DEGISIKLIK: bu cikarma once `staging/db-routes`
  * dalina gidip cetpa-staging'de (port 5174) dogrulandi, sonra main'e alindi.
  */
-import { resendGonderici } from '../eposta.js';
 import { davetKoduUret } from '../davetKodu.js';
 import { DAVET_POSTASI } from '../davetPostasi.js';
+import { postaNedeniMetni } from '../../lib/postaNedeni.js';
+import type { EpostaRouteCtx } from './epostaRoutes.js';
 import type { AdminDbLike } from '../adminDbTypes.js';
 import type { Express, Request, Response } from 'express';
 import { DIS_ROL_DAVETLE_ACILMAZ_YANITI, EXTERNAL_ROLES } from '../../lib/rbac.js';
@@ -31,7 +32,7 @@ export interface SuperadminRouteCtx {
   requireSuperAdmin: any;
   requireMfaVerified: any;
   isSuperAdmin: (req: Request) => boolean;
-  sendEmail: (...a: any[]) => Promise<any>;
+  sendEmail: EpostaRouteCtx['sendEmail'];
   iyzicoAuth: (...a: any[]) => any;
   /** Plan fiyatlari: plan -> { monthly, yearly }. Tipi TAHMIN ETME -
    *  ilk yazimda Record<string, number> yazilmisti, tsc yakaladi. */
@@ -426,11 +427,7 @@ export function superadminRoutes(app: Express, C: SuperadminRouteCtx): void {
     const appUrl = process.env.APP_URL || `https://gen-lang-client-0628151245.web.app`;
     const inviteUrl = `${appUrl}/?invite=${token}`;
     void C.writeAuditLog(C.reqActor(req), 'Kiracıya kullanıcı davet edildi', `tenant/${cid} ${email} (${role})`);
-    const resendKey = process.env.RESEND_API_KEY;
-    if (!resendKey) return res.json({ success: true, inviteUrl, emailSent: false, note: 'Resend yapılandırılmadı — daveti manuel paylaşın.' });
-    try {
-      const fromAddress = resendGonderici();
-      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui,sans-serif;background:#f5f5f7;margin:0;padding:24px;">
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui,sans-serif;background:#f5f5f7;margin:0;padding:24px;">
   <div style="max-width:480px;margin:auto;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08);">
     <div style="background:#ff4000;padding:28px 32px;"><h1 style="color:#fff;margin:0;font-size:22px;font-weight:800;">CETPA'ya Davet Edildiniz</h1></div>
     <div style="padding:28px 32px;">
@@ -439,17 +436,9 @@ export function superadminRoutes(app: Express, C: SuperadminRouteCtx): void {
       <p style="font-size:12px;color:#1d1d1f;margin:20px 0 0;">${DAVET_POSTASI.sifreNotu}</p>
       <p style="font-size:11px;color:#86868b;margin:12px 0 0;">Bu bağlantı 7 gün geçerlidir.</p>
     </div></div></body></html>`;
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from: fromAddress, to: [email], subject: `CETPA'ya Davet Edildiniz — ${role} Rolü`, html }),
-      });
-      const d = await r.json() as Record<string, unknown>;
-      if (!r.ok) return res.json({ success: true, inviteUrl, emailSent: false, note: (d.message as string) || 'Resend API hatası' });
-      res.json({ success: true, inviteUrl, emailSent: true, id: d.id });
-    } catch (e) {
-      res.json({ success: true, inviteUrl, emailSent: false, note: e instanceof Error ? e.message : String(e) });
-    }
+    // Posta gitmese de davet geçerlidir: bağlantı döner, süper yönetici kendisi iletir.
+    const er = await C.sendEmail(email, `CETPA'ya Davet Edildiniz — ${role} Rolü`, html);
+    res.json({ success: true, emailSent: er.ok, inviteUrl, ...(er.ok ? {} : { neden: er.neden, note: postaNedeniMetni(er.neden, 'tr') }) });
   });
 
   /** Kiracıya abonelik ödeme linki oluşturur (iyzico) ve isteğe bağlı e-posta gönderir. */
@@ -546,8 +535,8 @@ export function superadminRoutes(app: Express, C: SuperadminRouteCtx): void {
             <p style="color:#999;font-size:12px;margin-top:20px">Bağlantı çalışmıyorsa: <br>${C.escapeHtml(safeUrl)}</p>
           </div>`;
         const er = await C.sendEmail(ownerEmail, `Cetpa Ödeme Bağlantısı — ${amountStr} ${currency}`, html);
-        emailed = !er.error;
-        if (er.error) emailError = er.error === 'notConfigured' ? 'E-posta servisi yapılandırılmamış (RESEND_API_KEY).' : er.error;
+        emailed = er.ok;
+        if (!er.ok) emailError = postaNedeniMetni(er.neden, 'tr');
       }
 
       void C.writeAuditLog(C.reqActor(req), 'Kiracı ödeme linki oluşturuldu', `tenant/${cid} — ${amountStr} ${currency} (${plan}/${cycle})${emailed ? ' + e-posta' : ''}`);

@@ -111,7 +111,8 @@ $stagingDbUrl = if ($pgPass) {
 
 # 3) .env - copied from production but with the DB and port overridden.
 #    Secrets are reused so integrations behave the same; if you would rather
-#    keep staging fully isolated from Mikro/Resend/Stripe, blank those keys.
+#    keep staging fully isolated from Mikro/Stripe, blank those keys; to stop
+#    outgoing mail set MAGAZA_BILDIRIM=kapali.
 $stagingEnv = Join-Path $StagingDir '.env'
 if (-not (Test-Path $stagingEnv)) {
   Info 'Deriving staging .env from production .env'

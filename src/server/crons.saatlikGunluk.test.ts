@@ -28,9 +28,12 @@ const sahte = vi.hoisted(() => ({
     ({ ok: true, status: 200, data: {} })),
   kimlik: vi.fn(async (): Promise<{ firmaKodu: string } | null> => ({ firmaKodu: 'SINAMA' })),
   arkaPlanIsiKosan: vi.fn((): string | null => null),
+  sendMail: vi.fn(async (_ileti: Record<string, unknown>): Promise<unknown> => ({})),
   vergiOraniCoz: vi.fn((_indeks: unknown, _tablo: unknown): number | null => null),
 }));
 
+// Giden posta: taşıyıcı sahte (hiçbir posta sunucusuna bağlantı açılmaz); `smtpPosta` gerçek.
+vi.mock('nodemailer', () => ({ createTransport: () => ({ sendMail: sahte.sendMail, verify: async () => true, close: () => undefined }) }));
 vi.mock('./zamanla.js', () => ({
   IS_SAAT_DILIMI: 'Europe/Istanbul',
   zamanla: (ifade: string, is: () => Promise<unknown>) => { yakalanan.isler.set(ifade, is); return { stop() {}, start() {} }; },
@@ -375,50 +378,87 @@ describe('YY-1.2 K3 · saatlik iş: sonuç koşturucuya taşınır', () => {
 
 describe('YY-1.2 K4 · haftalık rapor: sağlayıcı yanıtı OKUNUR', () => {
   const HAFTALIK = '0 8 * * 1';
+  /** nodemailer hata biçimi: ham ileti alıcı adresini taşır (kayda / günlüğe düşmemeli). */
+  const smtpHatasi = (ek: Record<string, unknown>) => async () => { throw Object.assign(new Error('ham sunucu metni: alici@example.test'), ek); };
   beforeEach(() => {
     kosuKaydiniDinle();
     vi.stubEnv('WEEKLY_REPORT_ENABLED', 'true');
     vi.stubEnv('REPORT_RECIPIENT_EMAIL', 'alici@example.test');
-    vi.stubEnv('RESEND_API_KEY', 're_sinama');
+    // Kimlikli kip (uydurma değerler): yerel kipte dış alan adlı sınama alıcısı ön redde düşerdi.
+    vi.stubEnv('MAGAZA_BILDIRIM', '');
+    vi.stubEnv('SMTP_HOST', 'posta.ornek.test');
+    vi.stubEnv('SMTP_PORT', '');
+    vi.stubEnv('SMTP_USER', 'gonderen@ornek.test');
+    vi.stubEnv('SMTP_PASS', 'sinama-parolasi');
+    sahte.sendMail.mockReset().mockResolvedValue({});
   });
-  afterEach(() => { isKosturucuTestSifirla(); vi.unstubAllGlobals(); });
+  afterEach(() => { isKosturucuTestSifirla(); });
 
-  async function haftalikKostur(yanit: () => Promise<unknown>): Promise<number> {
-    const fetchSahte = vi.fn(yanit);
-    vi.stubGlobal('fetch', fetchSahte);
+  async function haftalikKostur(): Promise<number> {
     kur({ kiraci: 'sahip-uid' });
     const is = yakalanan.isler.get(HAFTALIK);
     expect(is, 'haftalık rapor kayıtlı değil').toBeTypeOf('function');
     await is?.();
-    return fetchSahte.mock.calls.length;
+    return sahte.sendMail.mock.calls.length;
   }
 
   it.each([
-    ['sağlayıcı 200', { ok: true, status: 200 }, { sonuc: 'tamam' }],
-    ['sağlayıcı 403', { ok: false, status: 403 }, { sonuc: 'hata', neden: 'http-4xx' }],
-    ['sağlayıcı 500', { ok: false, status: 500 }, { sonuc: 'hata', neden: 'http-5xx' }],
-  ])('%s', async (_ad, yanit, beklenen) => {
-    expect(await haftalikKostur(async () => yanit)).toBe(1);
+    ['sunucu kabul etti', null, { sonuc: 'tamam' }],
+    ['alıcı reddi (550)', { code: 'EENVELOPE', command: 'RCPT TO', responseCode: 550 }, { sonuc: 'hata', neden: 'posta-reddedildi' }],
+    ['kimlik reddi (535)', { code: 'EAUTH', responseCode: 535 }, { sonuc: 'hata', neden: 'posta-reddedildi' }],
+  ])('%s', async (_ad, hata, beklenen) => {
+    if (hata) sahte.sendMail.mockImplementation(smtpHatasi(hata));
+    expect(await haftalikKostur()).toBe(1);
     expect(bitenKayit()).toMatchObject({ is: 'haftalik-rapor', ...beklenen });
+    expect(sahte.sendMail.mock.calls[0][0]).toMatchObject({ to: { name: '', address: 'alici@example.test' }, from: 'gonderen@ornek.test' });
   });
 
   it('ağ hatası: hata + ag-hatasi; kayıtta alıcı adresi ve ham ileti YOK', async () => {
-    await haftalikKostur(async () => { throw new TypeError('fetch failed: alici@example.test'); });
+    sahte.sendMail.mockImplementation(smtpHatasi({ code: 'ECONNECTION' }));
+    await haftalikKostur();
     expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'ag-hatasi' });
-    expect(JSON.stringify(kosuKayitlari)).not.toMatch(/alici@example|fetch failed/);
+    expect(JSON.stringify(kosuKayitlari)).not.toMatch(/alici@example|ham sunucu/);
   });
 
-  it('erken dönüşler atlandi: alıcı / anahtar yok → gönderim denenmez; hedef kiracı belirsiz → kiraci-belirsiz', async () => {
-    vi.stubEnv('RESEND_API_KEY', '');
-    expect(await haftalikKostur(async () => ({ ok: true, status: 200 }))).toBe(0);
-    expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi' });
-    vi.stubEnv('RESEND_API_KEY', 're_sinama');
-    const fetchSahte = vi.fn(async () => ({ ok: true, status: 200 }));
-    vi.stubGlobal('fetch', fetchSahte);
+  it('erken dönüşler atlandi: alıcı / posta ayarı yok ya da posta kapalı → gönderim denenmez; hedef kiracı belirsiz → kiraci-belirsiz', async () => {
+    for (const [ad, deger] of [['REPORT_RECIPIENT_EMAIL', ''], ['SMTP_PASS', ''], ['MAGAZA_BILDIRIM', 'kapali']]) {
+      const eski = process.env[ad];
+      vi.stubEnv(ad, deger);
+      kosuKayitlari.length = 0;
+      expect(await haftalikKostur(), ad).toBe(0);
+      expect(bitenKayit(), ad).toMatchObject({ sonuc: 'atlandi' });
+      vi.stubEnv(ad, eski ?? '');
+    }
     kur({ kiraci: '' });
     await yakalanan.isler.get(HAFTALIK)?.();
-    expect(fetchSahte).not.toHaveBeenCalled();
+    expect(sahte.sendMail).not.toHaveBeenCalled();
     expect(bitenKayit()).toMatchObject({ sonuc: 'atlandi', neden: 'kiraci-belirsiz' });
+  });
+
+  // Yerel kip + şirket dışı alıcı: bağlantı denenmeden ret; rapor ortak kutuya DÜŞMEZ.
+  it('yerel kipte dış alıcı: posta-reddedildi, hiçbir kutuya gönderim yok', async () => {
+    vi.stubEnv('SMTP_HOST', '127.0.0.1');   // tek aday: ret kalkarsa bile bu makinede yoklama yapılmaz
+    vi.stubEnv('SMTP_USER', '');
+    vi.stubEnv('SMTP_PASS', '');
+    vi.stubEnv('APP_URL', 'https://ornek.test');
+    expect(await haftalikKostur()).toBe(0);
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'posta-reddedildi' });
+  });
+
+  it('geçersiz alıcı adresi: posta-reddedildi; süre aşımı (belirsiz): ag-hatasi', async () => {
+    vi.stubEnv('REPORT_RECIPIENT_EMAIL', 'bozuk adres');
+    expect(await haftalikKostur()).toBe(0);
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'posta-reddedildi' });
+    vi.stubEnv('REPORT_RECIPIENT_EMAIL', 'alici@example.test');
+    kosuKayitlari.length = 0;
+    vi.useFakeTimers();
+    try {
+      sahte.sendMail.mockImplementation(() => new Promise(() => undefined));
+      const kosu = haftalikKostur();
+      await vi.advanceTimersByTimeAsync(45_000);
+      await kosu;
+    } finally { vi.useRealTimers(); }
+    expect(bitenKayit()).toMatchObject({ sonuc: 'hata', neden: 'ag-hatasi' });
   });
 
   it('bayrak kapalıyken haftalık iş kurulmaz', () => {

@@ -65,7 +65,9 @@ describe('İ1-d — davet penceresinin notu (AdminPage) postayla tutarlı; eski 
   });
 
   it('yeni not: davet bağlantısı + aynı adrese bağlı Google hesabıyla giriş (postanın yönergesiyle aynı yol); şifre için «Kullanıcı Ekle (manuel)»', () => {
-    expect(kod).toContain('Davet edilen kişi postadaki davet bağlantısını açar ve o e-posta adresine bağlı Google hesabıyla giriş yapar');
+    // 26.12.2026 (Resend kaldırıldı, K6): posta gitmeyebilir; bağlantıyı yönetici de iletebilir — not «postadaki» demez.
+    expect(kod).toContain('Davet edilen kişi davet bağlantısını açar ve o e-posta adresine bağlı Google hesabıyla giriş yapar');
+    expect(suclular([ADMIN], /postadaki davet bağlantısı|invitation link in the email/)).toEqual([]);
     expect(DAVET_POSTASI.yonerge).toContain('e-posta adresine bağlı Google hesabıyla giriş yapın');
     expect(kod).toContain('E-posta ve şifreyle girecekse hesabını yukarıdaki «Kullanıcı Ekle (manuel)» ile açın');
     expect(kod).toContain("currentLanguage==='tr'?'Kullanıcı Ekle (manuel)':'Add User (manual)'");   // gönderme yapılan bölüm VAR

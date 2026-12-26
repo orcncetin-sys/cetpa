@@ -49,3 +49,16 @@ describe('OpsWatchdogCard — kontrol etiketleri', () => {
     expect(screen.queryByText('Mağaza talep bildirimi')).not.toBeInTheDocument();
   });
 });
+
+describe('OpsWatchdogCard — uyarı hattı, kiracı yedekleri, Gemini etiketleri (26.12.2026)', () => {
+  it.each([
+    ['tr', ['Uyarı postası hattı', 'Kiracı yedekleri', 'Gemini AI sağlığı']],
+    ['en', ['Alert mail path', 'Tenant backups', 'Gemini AI health']],
+  ] as const)('%s: çıplak anahtar çizilmez', async (dil, etiketler) => {
+    const checks = ['uyari_hatti', 'backup_tenants', 'ai_gemini'].map(key => ({ key, ok: true, detail: 'tamam' }));
+    vi.mocked(authedFetch).mockImplementation(async () => new Response(JSON.stringify({ results: [{ ...SONUC, checks }] }), { status: 200 }));
+    render(<OpsWatchdogCard currentLanguage={dil} toast={() => {}} />);
+    for (const etiket of etiketler) expect(await screen.findByText(etiket)).toBeInTheDocument();
+    for (const { key } of checks) expect(screen.queryByText(key)).not.toBeInTheDocument();
+  });
+});

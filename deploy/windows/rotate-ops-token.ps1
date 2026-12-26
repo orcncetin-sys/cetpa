@@ -10,7 +10,7 @@
 # NEDEN SCRIPT: elle yapinca iki adim unutuluyor - (1) .env'i BOM'suz UTF-8
 # yazmak, (2) servisi yeniden baslatmak. .env yalniz ACILISTA okunur; restart
 # unutulursa yeni jeton gecerli OLMAZ ve "jeton calismiyor" diye saatler
-# harcanir (Resend anahtarinda tam bu yasandi).
+# harcanir (eski posta saglayicisinin anahtarinda tam bu yasandi).
 #
 # GUVENLIK: yeni jeton bu ekranda GOSTERILMEZ (kabuk gecmisine/loga dusmesin).
 # Panoya kopyalanir; -Show ile gormek istersen acikca istemelisin.

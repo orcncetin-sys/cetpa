@@ -30,7 +30,7 @@ import { aiRoutes } from "./src/server/routes/aiRoutes.js";
 import { ticaretAjaniRoutes } from "./src/server/routes/ticaretAjaniRoutes.js";
 import { superadminRoutes } from "./src/server/routes/superadminRoutes.js";
 import { mikroRoutes } from "./src/server/routes/mikroRoutes.js";
-import { resendGonderici, resendSagligi, resendSagligiOnbellekten, escapeHtml, isValidEmail } from "./src/server/eposta.js";
+import { escapeHtml, isValidEmail } from "./src/server/eposta.js";
 import type { AdminDbLike, DocDaralt } from "./src/server/adminDbTypes.js";
 import { initCrons } from "./src/server/crons.js";
 import { yetimIsleriKapat, surecBaslangiciMs, bakimKilidiMesaji } from "./src/server/mikro/arkaPlanIsi.js";
@@ -119,7 +119,7 @@ import {
   MAGAZA_BILDIRIM_ISCI_SECENEKLERI, MAGAZA_BILDIRIM_KUYRUGU, magazaBildirimIscisi, magazaBildirimIsteyici, magazaBildirimKacanlariKuyrukla, type MagazaBildirimDeps,
   MAGAZA_REVIZE_KUYRUGU, magazaRevizeBildirimIscisi, magazaRevizeBildirimIsteyici, magazaRevizeKacanlariKuyrukla,
 } from "./src/server/kanal/magazaBildirim.js";
-import { smtpYapilandirmasi } from "./src/server/smtpPosta.js";
+import { smtpYapilandirmasi, smtpIletiGonder, postaYapilandirmasi } from "./src/server/smtpPosta.js";
 import { ortamdanKiraci, taramadanKiraci } from "./src/server/kiraciOrtami.js";
 import { DOCS_INDEKS_DDL, DOCS_TABLOSU_DDL } from "./src/server/docsSema.js";
 import { takipKoduMu, eskiTakipYoluAcik, gorunenTakipNo } from './src/lib/takipKodu.js';
@@ -1327,7 +1327,7 @@ zamanla('15 8 * * *', kosturucu('saklama', () => saklamaIsiCalistir({ havuz: pgP
 /** Bekçiyi koştur, BOZUK kontrol varsa e-posta at (2026-07-28).
  *  Tamamen kod — AI/token maliyeti YOK. Sessizlik = iyi haber:
  *  her şey yolundaysa posta GÖNDERİLMEZ (gürültü olmasın).
- *  Gerekli env: RESEND_API_KEY + OPS_ALERT_EMAIL (yoksa REPORT_RECIPIENT_EMAIL).
+ *  Alıcı: OPS_ALERT_EMAIL (yoksa REPORT_RECIPIENT_EMAIL; kullanılamıyorsa yerel kutu — `uyariAlicisi`).
  *  OPS_ALERT_ALWAYS=true dersen her gün özet gelir (bozuk olmasa da). */
 async function writeSyncLog(
   operation: string,
@@ -1446,7 +1446,6 @@ function validateEnv() {
   const PLACEHOLDERS = ['your_gemini_api_key_here', 'your_mikro_idm_password', 'your_md5_hash_here', 'TESTAPKEY'];
   const checks: Array<{ key: string; warn: string }> = [
     { key: 'GEMINI_API_KEY',       warn: 'AI features disabled (Vertex AI fallback active if service account present)' },
-    { key: 'RESEND_API_KEY',       warn: 'E-posta bildirimleri devre dışı' },
     { key: 'SHOPIFY_ACCESS_TOKEN', warn: 'Shopify sync devre dışı' },
     { key: 'MIKRO_IDM_PASSWORD',   warn: 'Mikro JumpBulut auth devre dışı' },
     { key: 'MIKRO_SIFRE',          warn: 'Mikro eski API auth devre dışı' },
@@ -3362,13 +3361,14 @@ async function startServer() {
         return baglantiKaydi(snap.exists ? snap.data() : undefined) !== null;
       } catch { return false; }
     })();
+    const posta = postaYapilandirmasi();
     res.json({
       integrations: [
         { id: 'mikro',       name: 'Mikro ERP (JumpBulut)', configured: has('MIKRO_IDM_EMAIL', 'MIKRO_IDM_PASSWORD', 'MIKRO_API_KEY', 'MIKRO_ALIAS'), requiredKeys: ['MIKRO_IDM_EMAIL', 'MIKRO_IDM_PASSWORD', 'MIKRO_API_KEY', 'MIKRO_ALIAS'], affects: 'Stok/cari/sipariş senkronizasyonu' },
         { id: 'parasut',     name: 'Paraşüt', configured: has('PARASUT_CLIENT_ID', 'PARASUT_CLIENT_SECRET', 'PARASUT_USERNAME', 'PARASUT_PASSWORD', 'PARASUT_COMPANY_ID'), requiredKeys: ['PARASUT_CLIENT_ID', 'PARASUT_CLIENT_SECRET', 'PARASUT_USERNAME', 'PARASUT_PASSWORD', 'PARASUT_COMPANY_ID'], affects: 'Cari/ürün (fiyat dahil)/fatura senkronizasyonu' },
         { id: 'shopify',     name: 'Shopify',               configured: has('SHOPIFY_ACCESS_TOKEN'),                 requiredKeys: ['SHOPIFY_ACCESS_TOKEN'],                 affects: 'Ürün/sipariş sync + SKU otomatik eşleştirme' },
         { id: 'shopify-webhook', name: 'Shopify sipariş bildirimi', configured: magazaBagli, requiredKeys: ['Ayarlar → Entegrasyonlar → Shopify bağlantısı'], affects: 'Online siparişlerin Cetpa\'ya düşmesi (Online Siparişler ekranı)' },
-        { id: 'resend',      name: 'E-posta (Resend)',      configured: has('RESEND_API_KEY') && (await resendSagligi()).ok,                       requiredKeys: ['RESEND_API_KEY'],                       affects: 'Sipariş onayı, davet ve bildirim e-postaları' },
+        { id: 'smtp',        name: 'E-posta (kendi sunucumuz)', configured: posta.tamam,                                        requiredKeys: posta.kip === 'kapali' ? ['MAGAZA_BILDIRIM=kapali'] : posta.eksik, affects: 'Uyarı, rapor ve davet postaları. Yerel kipte yalnız şirket alan adındaki kutulara teslim edilir.' },
         { id: 'stripe',      name: 'Stripe',                configured: has('STRIPE_SECRET_KEY'),                    requiredKeys: ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'], affects: 'Abonelik ve online ödeme' },
         { id: 'iyzico',      name: 'İyzico',                configured: has('IYZICO_API_KEY', 'IYZICO_SECRET_KEY'),  requiredKeys: ['IYZICO_API_KEY', 'IYZICO_SECRET_KEY'],  affects: 'Ödeme linki oluşturma' },
         { id: 'whatsapp',    name: 'WhatsApp',              configured: has('WHATSAPP_360DIALOG_API_KEY') || has('TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN'), requiredKeys: ['WHATSAPP_360DIALOG_API_KEY (veya Twilio çifti)'], affects: 'Müşteri mesajları ve sipariş bildirimleri' },
@@ -3857,40 +3857,11 @@ async function startServer() {
     }
   });
 
-  // ── Email (Resend) ────────────────────────────────────────────────────────────
-  // Credentials: RESEND_API_KEY env var or Firestore settings/email.resendApiKey
-  // From address: RESEND_FROM env var or settings/email.fromAddress
-
-  async function getResendKey(): Promise<{ apiKey: string; from: string } | null> {
-    const apiKey = process.env.RESEND_API_KEY;
-    const from   = resendGonderici();
-    if (apiKey) return { apiKey, from };
-    if (!adminDb) return null;
-    const snap = await adminDb.collection('settings').doc('email').get();
-    if (!snap.exists) return null;
-    const d = snap.data() as Record<string, string>;
-    if (!d.resendApiKey) return null;
-    return { apiKey: d.resendApiKey, from: d.fromAddress || from };
-  }
-
-  async function sendEmail(to: string, subject: string, html: string, fromOverride?: string, replyTo?: string): Promise<{ id?: string; error?: string }> {
-    const creds = await getResendKey();
-    if (!creds) return { error: 'notConfigured' };
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${creds.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from:     fromOverride ?? creds.from,
-        to:       [to],
-        subject,
-        html,
-        ...(replyTo ? { reply_to: replyTo } : {}),
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
-    const d = await r.json() as { id?: string; name?: string; message?: string };
-    if (!r.ok) return { error: d.message ?? d.name ?? `HTTP ${r.status}` };
-    return { id: d.id };
+  // ── E-posta ───────────────────────────────────────────────────────────────────
+  // Giden posta yalnız kendi posta sunucumuzdan (src/server/smtpPosta.ts; 26.12.2026: Resend kaldırıldı). Gönderen
+  // çağırandan ALINMAZ. Asla yeniden denenmez; neden kapalı kümeden döner (lib/postaNedeni).
+  function sendEmail(to: string, subject: string, html: string, replyTo?: string) {
+    return smtpIletiGonder({ alici: to, konu: subject, html, ...(replyTo ? { yanitAdresi: replyTo } : {}) });
   }
 
 
@@ -4452,36 +4423,10 @@ async function startServer() {
       ? await timeout(pgPool.query('SELECT 1 FROM docs LIMIT 1').then(() => true).catch(() => false), 4000, false)
       : false;
 
-    // ── Resend ───────────────────────────────────────────────────────────────
-    // VARLIK DEĞİL GEÇERLİLİK (2026-08-25). Eskiden yalnız `!!RESEND_API_KEY`
-    // bakılıyordu: geçersiz bir anahtarla ya da doğrulanmamış gönderici alan
-    // adıyla panel "E-posta: OK" gösteriyordu — 2026-07-31'de tam bu yüzden
-    // "e-posta çalışıyor" sanılırken hiç posta gitmiyordu.
-    // `resendSagligi()` anahtarı Resend'e karşı sınar ve göndericinin alan
-    // adının doğrulanmış olduğunu kontrol eder; sonucu 1 saat önbellekler
-    // (/api/health 10 dk'da bir yoklanıyor).
-    let resendOk = false;
-    let resendDetay = '';
-    if (process.env.RESEND_API_KEY) {
-      // BLOKE ETME: önbellekten oku, yoksa arka planda tazelensin. Sağlık ucu
-      // dış bir servisi beklerse Resend'in yavaşlaması BİZİM sağlık
-      // yoklamamızı düşürür (uptime.yml + deploy kapısı bu ucu kullanıyor).
-      const d = resendSagligiOnbellekten();
-      resendOk = d?.ok ?? false;
-      resendDetay = d?.detay ?? 'henüz sınanmadı (arka planda kontrol ediliyor)';
-    } else if (adminDb) {
-      // settings/email yolunda anahtar Resend'e karşı sınanmaz (istek başına ek
-      // dış çağrı olmasın); yalnız tanımlı mı diye bakılır ve bu AÇIKÇA belirtilir.
-      const varMi = await timeout(
-        adminDb.collection('settings').doc('email').get()
-          .then(s => !!(s.data()?.resendApiKey)).catch(() => false),
-        2000, false
-      );
-      resendOk = varMi;
-      resendDetay = varMi ? 'settings/email anahtarı tanımlı (geçerliliği sınanmadı)' : 'anahtar yok';
-    } else {
-      resendDetay = 'RESEND_API_KEY tanımlı değil';
-    }
+    // ── E-posta ──────────────────────────────────────────────────────────────
+    // Yalnız yapılandırma ve kip (dış çağrı yok, değer / adres dönmez). Teslimin kendisi bekçinin `uyari_hatti`
+    // kontrolünde sınanır (26.12.2026: Resend kaldırıldı).
+    const posta = postaYapilandirmasi();
 
     // ── WhatsApp ─────────────────────────────────────────────────────────────
     const whatsappOk =
@@ -4505,8 +4450,8 @@ async function startServer() {
       env: process.env.NODE_ENV ?? 'development',
       firebase: firebaseOk,
       postgres: postgresOk,
-      resend: resendOk,
-      resendDetail: resendDetay,   // neden yeşil/kırmızı — 'configured' tek başına yanıltıcıydı
+      posta: posta.tamam,
+      postaKipi: posta.kip,
       whatsapp: whatsappOk,
       iyzico: iyzicoOk,
     });
@@ -4659,7 +4604,7 @@ async function startServer() {
     // Sipariş durum e-postasının takip bağlantısı (2026-10-19, TF): `orders` okuma kapısı + takip kodu havuzu (server/takipKodu).
     requireCollectionAccess, getPgPool: () => pgPool,
     authLimiter, reqActor, reqCompanyId, writeAuditLog, pgServerTimestamp, validate,
-    getResendKey, sendEmail,
+    sendEmail,
     // «Yönetici rolüne yalnız Yönetici dokunur» (D11) ve iki adımlı doğrulama sıfırlama ucu (D10) — ayrıntı modülde.
     getUserRole, isSuperAdmin, mfaSifirla: mfaKaydiniSil,
     authYonetimi: {

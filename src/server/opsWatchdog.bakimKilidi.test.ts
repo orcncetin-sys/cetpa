@@ -5,7 +5,7 @@
  *
  * Saf kural `bakimKilidi.test` / `stokKodGocuTasima.test` içinde sınanıyor; bu dosya kontrolün GERÇEK giriş noktasına (`runOpsWatchdog`)
  * BAĞLANDIĞINI kanıtlar («yazıldı ama bağlanmadı» çiti): kontrol bekçiden çıkarılırsa ya da kilit okunmazsa burası kırmızıdır.
- * Diğer kontrollerin dış dünyaya çıkan yolları (ağ, TLS, PostgreSQL istemcisi, Resend, SMTP) taklittir (opsWatchdog.kuyruk.test deseni).
+ * Diğer kontrollerin dış dünyaya çıkan yolları (ağ, TLS, PostgreSQL istemcisi, posta, SMTP) taklittir (opsWatchdog.kuyruk.test deseni).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { initOpsWatchdog, runOpsWatchdog, type OpsDeps } from './opsWatchdog';
@@ -16,15 +16,18 @@ import { magazaPanelSayaclari } from './routes/magazaPanelZinciri.js';
 import { ortamdanKiraci } from './kiraciOrtami.js';
 import { BAKIM_KILIDI } from './bakimKilidi.js';
 
-vi.mock('./smtpPosta.js', () => ({ smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn() }));
+vi.mock('./smtpPosta.js', () => ({
+  smtpYapilandirmasi: vi.fn(), smtpDogrula: vi.fn(),
+  // Uyarı hattı ve uyarı postası (düz işlevler: `restoreAllMocks` / `mockReset` bunları sıfırlamaz).
+  postaYapilandirmasi: () => ({ tamam: true, eksik: [], kip: 'kimlikli' }),
+  postaSondasi: async () => ({ ok: true }),
+  smtpIletiGonder: async () => ({ ok: true }),
+  uyariAlicisi: () => ({ adres: 'ops@ornek.test', kaynak: 'ortam' }),
+  magazaKutusu: () => 'kutu@ornek.test',
+}));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
-vi.mock('./eposta.js', async (asil) => ({
-  ...(await asil<typeof import('./eposta')>()),
-  resendGonderici: () => 'bekci@example.invalid',
-  resendSagligi: vi.fn(async () => ({ ok: true, detay: 'taklit' })),
-}));
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {
   const { EventEmitter } = await import('events');

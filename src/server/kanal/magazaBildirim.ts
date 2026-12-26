@@ -5,6 +5,7 @@
  * `MAGAZA_BILDIRIM_ALICI`'ya bir e-posta gider — Resend ile DEĞİL, kendi posta
  * sunucumuzdan SMTP ile (`smtpPosta.ts`) ve KİŞİSEL VERİ İÇERMEDEN. Talebin
  * tamamı yalnız ERP'de (Siparişler → Mağaza Talepleri) görünür.
+ * (26.12.2026: Resend kaldırıldı; öteki giden postalar da artık aynı modülden.)
  *
  * BEŞ DEĞİŞMEZ:
  *
