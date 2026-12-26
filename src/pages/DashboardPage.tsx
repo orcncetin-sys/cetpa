@@ -133,6 +133,10 @@ interface Props {
   setActiveTab: (tab: string) => void;
   /** Sekme erişimi (App.tsx `canAccess`) — ZORUNLU: panodaki sekme kartları erişilemeyen sekmeye götürmesin. */
   canAccess: (tab: string) => boolean;
+  /** Durum etiketi tıklaması: siparişler o durumla açılır. Verilmezse sipariş sekmesi süzgeçsiz açılır. */
+  onDurumAc?: (durum: string) => void;
+  /** Hızlı erişimdeki «Yeni Sipariş»: sipariş penceresini açar. Yalnız sipariş yazabilen role verilir; verilmezse öğe çizilmez. */
+  onYeniSiparis?: () => void;
 
   summaryData: SummaryData | null;
   monthlyTarget: number;
@@ -197,7 +201,7 @@ export default function DashboardPage(props: Props) {
   const {
     currentLanguage, currentT, dashT, activeTab, darkMode, kpiCurrency, setKpiCurrency,
     orders, leads, inventory, shipments, filteredOrders, filteredLeads, exchangeRates,
-    user, toast, fmtKpi, setActiveTab, canAccess,
+    user, toast, fmtKpi, setActiveTab, canAccess, onDurumAc, onYeniSiparis,
     summaryData, monthlyTarget, dateRange, setDateRange, dashClock, dashVergiDeadlines,
     recentlyViewed, setRecentlyViewed, quickNote, handleQuickNoteChange,
     shipmentsExpanded, setShipmentsExpanded,
@@ -1620,7 +1624,7 @@ export default function DashboardPage(props: Props) {
                     {/* Legend */}
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                       {counts.filter(s => s.count > 0).map(s => (
-                        <GezinmeKutusu key={s.key} acik={canAccess('orders')} git={() => setActiveTab('orders')} className="flex items-center gap-1.5 group">
+                        <GezinmeKutusu key={s.key} acik={canAccess('orders')} git={() => (onDurumAc ? onDurumAc(s.key) : setActiveTab('orders'))} className="flex items-center gap-1.5 group">
                           <span className={`w-2 h-2 rounded-full ${s.color} flex-shrink-0`} />
                           <span className={cn("text-[11px]", darkMode ? "text-white/60" : "text-gray-500")}>
                             {currentLanguage === 'tr' ? s.labelTR : s.labelEN}
@@ -1903,18 +1907,18 @@ export default function DashboardPage(props: Props) {
                 { label: dc(currentLanguage).hukuk_uyum, tab: 'hukuk', icon: ShieldCheck, color: '#3b82f6' },
                 { label: dc(currentLanguage).proje_yonetimi, tab: 'proje', icon: TargetIcon, color: '#8b5cf6' },
                 { label: oc(currentLanguage).satin_alma, tab: 'satin-alma', icon: ShoppingCart, color: '#10b981' },
-                { label: dashT.new_order, tab: 'orders', icon: Package, color: '#f59e0b' },
+                { label: dashT.new_order, tab: 'orders', icon: Package, color: '#f59e0b', yeniSiparis: true },
                 { label: oc(currentLanguage).lojistik, tab: 'lojistik', icon: Truck, color: '#06b6d4' },
                 { label: currentLanguage === 'en' ? 'Accounting' : 'Muhasebe', tab: 'muhasebe', icon: BookOpen, color: '#ec4899' },
                 { label: dashT.reports, tab: 'reports', icon: BarChart3, color: '#ef4444' },
-                ].filter(a => canAccess(a.tab));
+                ].filter(a => canAccess(a.tab) && (!a.yeniSiparis || onYeniSiparis !== undefined));
                 if (kisayollar.length === 0) return null;
                 return (
                   <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                     <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">{dashT.quick_access}</h3>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {kisayollar.map((a, i) => (
-                        <button key={i} onClick={() => setActiveTab(a.tab)}
+                        <button key={i} onClick={() => (a.yeniSiparis ? onYeniSiparis?.() : setActiveTab(a.tab))}
                           className={cn("flex items-center gap-2 p-3 rounded-xl border transition-all text-left", darkMode ? "border-white/10 hover:border-white/20 hover:bg-white/5" : "border-gray-100 hover:border-gray-200 hover:bg-gray-50")}>
                           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${a.color}15` }}>
                             <a.icon className="w-4 h-4" style={{ color: a.color }} />

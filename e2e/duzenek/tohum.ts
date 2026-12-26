@@ -13,6 +13,9 @@ export const YONETICI: Kimlik = { uid: 'e2e-yonetici', email: 'yonetici@ornek.te
 /** Siparişler sekmesini açamayan iç rol (pano senaryosu): Yönetici'den ayrı uid. */
 export const LOJISTIK: Kimlik = { uid: 'e2e-lojistik', email: 'lojistik@ornek.test', ad: 'E2E Lojistik', rol: 'Logistics', abonelik: true };
 
+/** Sipariş yazamayan (salt okunur) iç rol: hızlı erişimde «Yeni Sipariş» çizilmez. */
+export const MUHASEBE: Kimlik = { uid: 'e2e-muhasebe', email: 'muhasebe@ornek.test', ad: 'E2E Muhasebe', rol: 'Accounting', abonelik: true };
+
 export const belgeKoy = (pg: Pg, coll: string, id: string, data: Record<string, unknown>): Promise<unknown> =>
   pg.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (coll, id) DO UPDATE SET data = EXCLUDED.data', [coll, id, JSON.stringify(data)]);
 
@@ -44,4 +47,9 @@ export async function ekranVerileriniTohumla(pg: Pg): Promise<void> {
   await belgeKoy(pg, 'shipments', 'shp-1', { customerName: 'Örnek Yapı Ltd.', destination: 'Ankara', driver: 'Sürücü Bir', cargoFirm: 'Örnek Kargo', date: '2026-12-03', status: 'Pending', trackingNo: 'TRK-3001', ...c });
   await belgeKoy(pg, 'invoices', 'inv-f-1', { faturaNo: 'FTR-1001', faturaTipi: 'e-fatura', customerName: 'Örnek Müşteri A.Ş.', kdvOran: 20, date: '2026-12-01', totalPrice: 1200, kdvHaric: 1000, kdvTutari: 200, status: 'Kesildi', createdAt: '2026-12-01T10:00:00.000Z', ...c });
   await belgeKoy(pg, 'journalEntries', 'je-1', { date: '2026-12-01', 'fiş': 'YEV-1', aciklama: 'Örnek satış kaydı', debitHesap: '120 Alıcılar', alacakHesap: '600 Satışlar', borc: 1000, alacak: 1000, kategori: 'Satış', ...c });
+}
+
+/** Başka durumda İKİNCİ sipariş (durum süzgeci senaryoları). Yalnız isteyen dosya tohumlar: öteki dosyaların sayımları değişmez. */
+export async function ikinciSiparisiTohumla(pg: Pg): Promise<void> {
+  await belgeKoy(pg, 'orders', 'ord-2', { orderNumber: 'SIP-1002', customerName: 'Deneme Mimarlık Ltd.', totalPrice: 700, status: 'Shipped', orderDate: '2026-11-30', createdAt: '2026-11-30T09:00:00.000Z', companyId: KIRACI });
 }

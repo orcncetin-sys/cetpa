@@ -273,7 +273,12 @@ interface Props {
   setSelectedLead: React.Dispatch<React.SetStateAction<Lead | null>>;
   setIsAddingOrder: React.Dispatch<React.SetStateAction<boolean>>;
   logAuditAction: (action: string, details: string) => Promise<void>;
+  /** Panodaki durum etiketinden gelen istek: durum süzgecinin İLK değeri. Beş durumdan biri değilse «Tümü». */
+  baslangicDurumu?: string;
 }
+
+/** `baslangicDurumu` olarak kabul edilen sipariş durumları. */
+const SIPARIS_DURUMLARI: readonly string[] = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
 
 export default function OrdersPage({
   selectedOrder, setSelectedOrder, lojistikTab, setLojistikTab,
@@ -286,11 +291,12 @@ export default function OrdersPage({
   handleEIrsaliye, eIrsaliyeGonderiliyor, handleIyzicoPaymentLink, setRouteStops, handleBuildRoute, handleClearRoute, p554Bins,
   handleToggleOrderPaid, trackView, openConfirm,
   toast, setActiveTab, setSelectedLead, setIsAddingOrder,
-  logAuditAction,
+  logAuditAction, baslangicDurumu,
 }: Props) {
   const [orderSearch, setOrderSearch] = useState('');
   const [orderSort, setOrderSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'syncedAt', dir: 'desc' });
-  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('All');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>(
+    () => (baslangicDurumu !== undefined && SIPARIS_DURUMLARI.includes(baslangicDurumu) ? baslangicDurumu : 'All'));
   const [orderCustomerFilter, setOrderCustomerFilter] = useState<string|null>(null);
   const [orderDateRange, setOrderDateRange] = useState<'all'|'today'|'week'|'month'|'quarter'>('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string|null>(null);
@@ -1321,6 +1327,7 @@ export default function OrdersPage({
                   return (
                     <button
                       key={s}
+                      aria-pressed={isActive}
                       onClick={() => setOrderStatusFilter(s)}
                       className={cn(
                         "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border",
@@ -1341,6 +1348,7 @@ export default function OrdersPage({
                 {/* Phase 509: Starred filter chip */}
                 {starredOrders.size > 0 && (
                   <button
+                    aria-pressed={orderStatusFilter === '__starred__'}
                     onClick={() => setOrderStatusFilter(orderStatusFilter === '__starred__' ? 'All' : '__starred__')}
                     className={cn(
                       "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all border",

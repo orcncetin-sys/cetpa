@@ -29,6 +29,8 @@
  *     Tarihçe gezintisinde (`popstate`) yönlendirici konumu gecikse bile durum, tarayıcının gerçek adresine ayrıca uydurulur (5. kural).
  *  8. Bir geçiş en çok BİR adres yazımı üretir (`StrictMode` dâhil); bütün yazım `adresYaz` yardımcısından geçer.
  *     Genel sayfalar ve `/magaza-*` yolları bugünkü sırayla, yazımdan ÖNCE denetlenir.
+ *  9. Kaydırma: kullanıcı kaynaklı (`replace` olmayan) yazım ÜST sekmeyi değiştiriyorsa pencere başa döner. `replace` yazımları, alt
+ *     sekme değişimi ve Geri / İleri kaydırmaya dokunmaz.
  *
  * `altSekme` verilmezse kanca yalnız ÜST sekmeyi eşitler (ek parça kurallı olmayan adres sayılır ve silinir).
  */
@@ -95,9 +97,13 @@ export function useRouteSync({ activeTab, setActiveTab, altSekme }: RouteState):
   // ── Adresi değiştiren TEK yer ─────────────────────────────────────────────
   const adresYaz = (hedef: string, replace: boolean): void => {
     const gercek = window.location;
+    // `navigate`ten ÖNCE ölçülür: `gercek` canlı `window.location`dır, yazımdan sonra değişir.
+    const ayniUst = ustKimligi(gercek.pathname) === ustKimligi(hedef);
     // Sorgu yalnız aynı üst sekmenin içinde taşınır ve tarayıcının GERÇEK adresinden okunur; parça taşınmaz.
-    const search = ustKimligi(gercek.pathname) === ustKimligi(hedef) ? gercek.search : '';
+    const search = ayniUst ? gercek.search : '';
     navigate({ pathname: hedef, search }, { replace });
+    // 9) Kullanıcı kaynaklı ÜST sekme değişiminde sayfa başa döner (kaydıran öğe penceredir).
+    if (!replace && !ayniUst) window.scrollTo(0, 0);
   };
 
   // StrictMode'un simüle ettiği sökmede (ve gerçek sökmede) sıfırla: yeniden kurulan etki açılışı baştan, aynı biçimde görür.

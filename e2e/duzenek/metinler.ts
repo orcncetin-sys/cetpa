@@ -49,7 +49,16 @@ export const METIN = {
     baslik: oc(true).siparis_durumu,                     // src/i18n/ortak.ts: siparis_durumu
     tumunuGor: dc(true).tumunu_gor_2,                    // src/i18n/dashboard.ts: tumunu_gor_2
     bekliyor: 'Bekliyor',                                // src/pages/DashboardPage.tsx (`statusConfig` labelTR; bileşen içi sabit)
+    kargoda: 'Kargoda',                                  // src/pages/DashboardPage.tsx (`statusConfig` labelTR) ve OrdersPage.tsx çipi
   },
+  /** Pano «Hızlı Erişim» ve açtığı sipariş penceresi; sipariş listesinin «Tümü» çipi. */
+  hizliErisim: {
+    baslik: 'Hızlı Erişim',                              // src/App.tsx:717 (dashT.quick_access; bileşen içi sabit)
+    yeniSiparis: 'Yeni Sipariş',                         // src/App.tsx:717 (dashT.new_order; bileşen içi sabit)
+    muhasebe: 'Muhasebe',                                // src/pages/DashboardPage.tsx (hızlı erişim dizisi)
+    pencereBasligi: tr.create_new_order,                 // src/components/AddOrderModal.tsx (translations.ts: create_new_order)
+  },
+  tumuCipi: 'Tümü',                                      // src/pages/OrdersPage.tsx (durum çipleri `labelTR`)
   /** Ekran içi arama kutuları (yer tutucu) ve bir okuma eyleminin görünür sonucu. */
   ara: {
     adaylar: tr.search_leads,                            // src/pages/CRMPage.tsx (aday arama kutusu; translations.ts: search_leads)

@@ -2435,6 +2435,9 @@ function AppContent() {
   // yeni istek yapar. Stok sekmesinden çıkınca silinir (sonradan sekmeye dönünce eski arama geri gelmesin).
   const [stokAramaIstegi, setStokAramaIstegi] = useState<{ sku: string; sayac: number } | null>(null);
   useEffect(() => { if (activeTab !== 'inventory') setStokAramaIstegi(null); }, [activeTab]);
+  // Panodaki durum etiketinden gelen istek: Siparişler o durum süzülü açılır. Sipariş sekmesinden çıkınca silinir.
+  const [siparisDurumIstegi, setSiparisDurumIstegi] = useState<string | null>(null);
+  useEffect(() => { if (activeTab !== 'orders') setSiparisDurumIstegi(null); }, [activeTab]);
   // 08.12.2026: Stok sayfasının hareket kartı aldığı listenin TAMAMINI basar; kart `InventoryView` içinde kesilene kadar
   // sayfaya en yeni dilim gider (eskiden sorgudaki sırasız 200). Raporlar ve Yönetim `inventoryMovements`ın tamamını alır.
   const stokSayfasiHareketleri = React.useMemo(() => inventoryMovements.slice(0, STOK_SAYFASI_HAREKET_SAYISI), [inventoryMovements]);
@@ -5644,6 +5647,11 @@ function AppContent() {
                 fmtKpi={fmtKpi}
                 setActiveTab={setActiveTab}
                 canAccess={canAccess}
+                // Seçili sipariş kalmışsa liste yerine ayrıntı açılırdı.
+                onDurumAc={durum => { setSiparisDurumIstegi(durum); setSelectedOrder(null); setActiveTab('orders'); }}
+                onYeniSiparis={hasFullAccess('orders')
+                  ? () => { setSelectedLead(null); setSelectedOrder(null); setActiveTab('orders'); setIsAddingOrder(true); }
+                  : undefined}
                 summaryData={summaryData}
                 monthlyTarget={monthlyTarget}
                 dateRange={dateRange}
@@ -6641,6 +6649,7 @@ function AppContent() {
             <React.Suspense fallback={<div className="flex justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-brand border-t-transparent rounded-full" /></div>}>
               <OrdersPage
                 p554Bins={p554Bins}
+                baslangicDurumu={siparisDurumIstegi ?? undefined}
                 aracKonumlari={aracKonumlari}
                 konumYazabilir={isAllowed(userRole, 'vehiclePositions', 'write')}
                 irsaliyeKesebilir={isAllowed(userRole, 'shipments', 'write')}

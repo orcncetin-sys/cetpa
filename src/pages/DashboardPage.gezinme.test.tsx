@@ -101,10 +101,14 @@ const SON_GORULENLER: Props['recentlyViewed'] = [
   { type: 'lead', id: 'a1', label: 'Aday kısayolu', tab: 'crm' },
 ];
 
-function ac(canAccess: Izin, rol: UserRole = UserRole.Admin) {
+/** App.tsx `hasFullAccess('orders')` kuralı: «Yeni Sipariş» prop'u yalnız tam yetkili role verilir (salt okunur küme SAYILMAZ). */
+const siparisAcabilir = (rol: UserRole) => TAB_PERMISSIONS.orders.full.includes(rol);
+
+function ac(canAccess: Izin, rol: UserRole = UserRole.Admin, ek: Partial<Props> = {}) {
   useAppStore.setState({ userRole: rol });
   const setActiveTab = vi.fn<(tab: string) => void>();
   const bos = () => {};
+  const onYeniSiparis = vi.fn<() => void>();
   const p: Props = {
     currentLanguage: 'tr', currentT: {}, dashT: DASH_T, activeTab: 'dashboard', darkMode: false,
     kpiCurrency: 'TRY', setKpiCurrency: bos,
@@ -118,13 +122,15 @@ function ac(canAccess: Izin, rol: UserRole = UserRole.Admin) {
     p528Dismissed: new Set<string>(), setP528Dismissed: bos, p595Tasks: GOREVLER, p595ShowForm: true, setP595ShowForm: bos,
     p595Draft: { title: 'Yeni görev', dueDate: '', assignedTo: '', module: '', priority: 'Orta' }, setP595Draft: bos,
     setSelectedLead: bos, setCrmTab: bos, setSelectedOrder: bos, setShowOverduePanel: bos, setGlobalSearchOpen: bos,
+    onYeniSiparis: siparisAcabilir(rol) ? onYeniSiparis : undefined,
+    ...ek,
   };
   render(<main><DashboardPage {...p} /></main>);
-  return { setActiveTab, main: screen.getByRole('main') };
+  return { setActiveTab, onYeniSiparis, main: screen.getByRole('main') };
 }
 /** Panoyu çizer ve eşzamansız yüklemeleri (E-Belge özeti) oturtur. */
-async function otur(canAccess: Izin, rol?: UserRole) {
-  const s = ac(canAccess, rol);
+async function otur(canAccess: Izin, rol?: UserRole, ek?: Partial<Props>) {
+  const s = ac(canAccess, rol, ek);
   await act(async () => {});
   return s;
 }
@@ -137,7 +143,7 @@ type Sayim = Record<string, number>;
 
 /** TABAN TABLO: her şey açıkken hedef başına tıklama sayısı. Açılabilen hiçbir nokta kaybolmaz ya da çoğalmaz. */
 const TABAN: Sayim = {
-  orders: 11, crm: 9, reports: 5, inventory: 6, lojistik: 3, muhasebe: 2, vergi: 2, bakim: 1, settings: 1, kalite: 1, hukuk: 1,
+  orders: 10, crm: 9, reports: 5, inventory: 6, lojistik: 3, muhasebe: 2, vergi: 2, bakim: 1, settings: 1, kalite: 1, hukuk: 1,
   proje: 1, 'satin-alma': 1, ebelge: 1,
 };
 const suz = (izin: Izin): Sayim => Object.fromEntries(Object.entries(TABAN).filter(([hedef]) => izin(hedef)));
@@ -156,14 +162,15 @@ function bolumlerCizildi() {
 
 const tiklanabilirler = (kok: HTMLElement) => Array.from(kok.querySelectorAll<HTMLElement>('button, a, [role="button"]'));
 
-/** `main` içindeki her tıklanabilir öğeye bir kez basar; hedef başına `setActiveTab` sayısı. */
-async function hepsineBas(s: Awaited<ReturnType<typeof otur>>): Promise<Sayim> {
+/** `main` içindeki her tıklanabilir öğeye bir kez basar; hedef başına `setActiveTab` sayısı ve «Yeni Sipariş» çağrı sayısı. */
+async function hepsineBas(s: Awaited<ReturnType<typeof otur>>): Promise<{ sayim: Sayim; yeni: number }> {
   s.setActiveTab.mockClear();
+  s.onYeniSiparis.mockClear();
   for (const oge of tiklanabilirler(s.main)) fireEvent.click(oge);
   await act(async () => {});
   const sayim: Sayim = {};
   for (const [hedef] of s.setActiveTab.mock.calls) sayim[hedef] = (sayim[hedef] ?? Number(false)) + 1;
-  return sayim;
+  return { sayim, yeni: s.onYeniSiparis.mock.calls.length };
 }
 
 /** `main` içindeki her öğede Enter: klavyeyle ulaşılan hedefler (tıklaması kalkıp `onKeyDown`'u kalan öğe de yakalanır). */
@@ -177,8 +184,8 @@ async function kos(canAccess: Izin, rol?: UserRole) {
   const s = await otur(canAccess, rol);
   bolumlerCizildi();
   const klavye = klavyeHedefleri(s);
-  const tik = await hepsineBas(s);
-  return { tik, klavye };
+  const { sayim: tik, yeni } = await hepsineBas(s);
+  return { tik, klavye, yeni };
 }
 /** İki klavye ikizinin (7 günlük ciro, ortalama sipariş değeri) tek hedefi. */
 const klavyeBeklenen = (izin: Izin) => (izin('reports') ? ['reports'] : []);
@@ -227,9 +234,10 @@ describe('Pano gezinmesi — taban tablo', () => {
     expect(within(s.main).getAllByText(O.detaya_git)).toHaveLength(4);
     expect(s.main.querySelectorAll('.lucide-chevron-right')).toHaveLength(13);
     expect(klavyeHedefleri(s)).toEqual(['reports']);
-    const sayim = await hepsineBas(s);
+    const { sayim, yeni } = await hepsineBas(s);
     expect(Object.keys(sayim).sort()).toEqual([...HEDEFLER].sort());
     expect(sayim).toEqual(TABAN);
+    expect(yeni).toBe(1);
   });
 });
 
@@ -237,8 +245,9 @@ describe('Pano gezinmesi — her iç rol yalnız açabildiği sekmeye gider', ()
   it.each(STAFF_ROLES)('%s', async (ad) => {
     const rol = enumRolu(ad);
     const izin = rolIzni(rol);
-    const { tik, klavye } = await kos(izin, rol);
+    const { tik, klavye, yeni } = await kos(izin, rol);
     expect(tik).toEqual(suz(izin));
+    expect(yeni).toBe([UserRole.Admin, UserRole.Manager, UserRole.Sales].includes(rol) ? 1 : 0);
     expect(klavye).toEqual(klavyeBeklenen(izin));
   });
 });
@@ -246,8 +255,9 @@ describe('Pano gezinmesi — her iç rol yalnız açabildiği sekmeye gider', ()
 describe('Pano gezinmesi — tek sekme kapalı: yalnız o hedef kaybolur', () => {
   it.each(HEDEFLER)('%s', async (kapali) => {
     const izin: Izin = t => t !== kapali;
-    const { tik, klavye } = await kos(izin);
+    const { tik, klavye, yeni } = await kos(izin);
     expect(tik).toEqual(suz(izin));
+    expect(yeni).toBe(kapali === 'orders' ? 0 : 1);
     expect(klavye).toEqual(klavyeBeklenen(izin));
   });
 });
@@ -257,7 +267,7 @@ describe('Pano gezinmesi — modül kartlarından yalnız biri açık: ızgaran�
     const izin: Izin = t => t === tek;
     const s = await otur(izin);
     expect(izgaralar(s.main).filter(g => g.childElementCount === 1 && /E-Belge|Kasa|Vergi|Bakım/.test(g.textContent ?? ''))).toHaveLength(1);
-    expect(await hepsineBas(s)).toEqual(suz(izin));
+    expect(await hepsineBas(s)).toEqual({ sayim: suz(izin), yeni: 0 });
   });
 });
 
@@ -277,11 +287,12 @@ describe('Pano gezinmesi — hiçbir sekme açılamıyor', () => {
     expect(izgaralar(s.main)).toHaveLength(2);
     expect(izgaralar(s.main).filter(g => g.childElementCount === 0)).toHaveLength(0);
     expect(klavyeHedefleri(s)).toEqual([]);
-    expect(await hepsineBas(s)).toEqual({});
+    expect(await hepsineBas(s)).toEqual({ sayim: {}, yeni: 0 });
     // Tıklanabilir GÖRÜNMEYEN öğe de tıklanınca gezinmemeli: kapalı kutuda `onClick` kalırsa düz görünen kutu yine sekme değiştirirdi.
     for (const oge of Array.from(s.main.querySelectorAll('*'))) fireEvent.click(oge);
     await act(async () => {});
     expect(s.setActiveTab).not.toHaveBeenCalled();
+    expect(s.onYeniSiparis).not.toHaveBeenCalled();
   });
 
   it('bilgi aynen görünür ve tıklanabilir biçim taşımaz', async () => {
@@ -357,6 +368,16 @@ describe('Pano gezinmesi — ölçülen örnekler', () => {
     expect(within(kart).queryAllByRole('button')).toHaveLength(0);
   });
 
+  it('Lojistik: `onDurumAc` verilmiş olsa da durum etiketi düğme değildir ve çağrılmaz', async () => {
+    const onDurumAc = vi.fn<(d: string) => void>();
+    const s = await otur(rolIzni(UserRole.Logistics), UserRole.Logistics, { onDurumAc });
+    const kart = siparisDurumuKarti();
+    expect(within(kart).queryAllByRole('button')).toHaveLength(0);
+    fireEvent.click(within(kart).getByText('Bekliyor'));
+    expect(onDurumAc).not.toHaveBeenCalled();
+    expect(s.setActiveTab).not.toHaveBeenCalled();
+  });
+
   it('Yönetici: aynı kartta «Tümünü gör» var ve sipariş sekmesini açar', async () => {
     const s = await otur(rolIzni(UserRole.Admin), UserRole.Admin);
     fireEvent.click(within(siparisDurumuKarti()).getByRole('button', { name: M.tumunu_gor_2 }));
@@ -385,5 +406,49 @@ describe('Pano gezinmesi — ölçülen örnekler', () => {
     cleanup();
     await otur(rolIzni(UserRole.Logistics), UserRole.Logistics);
     expect(screen.getByText(/Mikro senkron:/).closest('button')).toBeNull();
+  });
+});
+
+describe('Pano gezinmesi — «Yeni Sipariş» ve durum etiketi', () => {
+  const yeniSiparisDugmesi = (main: HTMLElement) => within(main).queryByRole('button', { name: DASH_T.new_order });
+
+  it('«Yeni Sipariş» yalnız `onYeniSiparis` çağırır, sekme değiştirmez', async () => {
+    const s = await otur(hepsiAcik);
+    const dugme = yeniSiparisDugmesi(s.main);
+    expect(dugme).not.toBeNull();
+    fireEvent.click(dugme as HTMLElement);
+    expect(s.onYeniSiparis.mock.calls).toEqual([[]]);
+    expect(s.setActiveTab).not.toHaveBeenCalled();
+  });
+
+  it('her sekme açıkken prop verilmezse «Yeni Sipariş» öğesi yok', async () => {
+    const s = await otur(hepsiAcik, undefined, { onYeniSiparis: undefined });
+    expect(screen.getByRole('heading', { name: DASH_T.quick_access })).toBeTruthy();
+    expect(yeniSiparisDugmesi(s.main)).toBeNull();
+  });
+
+  it.each([['Bekliyor', 'Pending'], ['Hazırlanıyor', 'Processing']])(
+    'durum etiketi «%s»: `onDurumAc` verilmişse o durumla çağrılır, `setActiveTab` çağrılmaz',
+    async (etiket, durum) => {
+      const onDurumAc = vi.fn<(d: string) => void>();
+      const s = await otur(hepsiAcik, undefined, { onDurumAc });
+      fireEvent.click(within(siparisDurumuKarti()).getByRole('button', { name: new RegExp(`^${etiket}`) }));
+      expect(onDurumAc.mock.calls).toEqual([[durum]]);
+      expect(s.setActiveTab).not.toHaveBeenCalled();
+    },
+  );
+
+  it('durum etiketi: `onDurumAc` verilmemişse sipariş sekmesi süzgeçsiz açılır', async () => {
+    const s = await otur(hepsiAcik);
+    fireEvent.click(within(siparisDurumuKarti()).getByRole('button', { name: /^Bekliyor/ }));
+    expect(s.setActiveTab.mock.calls).toEqual([['orders']]);
+  });
+
+  it('«Tümünü gör» `onDurumAc` verilmiş olsa da süzgeçsiz açar', async () => {
+    const onDurumAc = vi.fn<(d: string) => void>();
+    const s = await otur(hepsiAcik, undefined, { onDurumAc });
+    fireEvent.click(within(siparisDurumuKarti()).getByRole('button', { name: M.tumunu_gor_2 }));
+    expect(s.setActiveTab.mock.calls).toEqual([['orders']]);
+    expect(onDurumAc).not.toHaveBeenCalled();
   });
 });
