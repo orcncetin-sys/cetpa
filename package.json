@@ -51,8 +51,9 @@
     "node-cron": "^4.2.1",
     "nodemailer": "^10.0.16",
     "otplib": "^13.4.1",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "pg": "^8.21.0",
+    "pg-connection-string": "^2.14.0",
     "pg-boss": "^12.26.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.4",
@@ -67,7 +68,7 @@
     "tailwind-merge": "^3.5.0",
     "thinking-orbs": "^0.3.1",
     "tsx": "^4.22.3",
-    "vite": "^8.0.1",
+    "vite": "~8.1.7",
     "zod": "^4.4.3",
     "zustand": "^5.0.14"
   },
@@ -99,12 +100,15 @@
     "tailwindcss": "^4.2.2",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.57.2",
-    "vite": "^8.0.1",
+    "vite": "~8.1.7",
     "vitest": "^4.1.8"
   },
   "overrides": {
     "websocket-driver": "^0.8.3",
     "uuid": "^11.1.1",
-    "rimraf": "^6.1.4"
+    "rimraf": "^6.1.4",
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "~1.14.7"
+    }
   }
 }
