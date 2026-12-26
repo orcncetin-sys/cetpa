@@ -10,6 +10,9 @@
  * Kurulum yapılmamış kiracı SESSİZCE ATLANMAZ — sayılır ve raporlanır; aksi
  * halde "yedeklendiğini sanan ama yedeklenmeyen müşteri" ortaya çıkar.
  *
+ * TAM DÖKÜM: kiracı yedeği `pg_dump` kullanmaz; yerel tam döküm ayrıdır, kiracıya verilmez. `--company` yokken her koşuda
+ * kiracı akışından ÖNCE `BACKUP_DIR/tam/` altına alınır (bkz. docs/YEDEK-RCLONE.md).
+ *
  * ÇALIŞTIRMA — `tsx` ŞART (düz `node` DEĞİL):
  *   node --import tsx scripts/backup-tenants.mjs
  *   node --import tsx scripts/backup-tenants.mjs --company <companyId>
@@ -22,16 +25,20 @@
 
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { createWriteStream, mkdirSync, statSync, existsSync, readdirSync, rmSync } from 'fs';
-import { join, dirname, basename } from 'path';
+import {
+  createWriteStream, mkdirSync, statSync, existsSync, readdirSync, rmSync, renameSync, statfsSync, writeFileSync,
+} from 'fs';
+import { join, dirname, basename, isAbsolute } from 'path';
 import { createGzip } from 'zlib';
 import { pipeline } from 'stream/promises';
 import { Readable } from 'stream';
 import pg from 'pg';
+import { parse as adresCoz } from 'pg-connection-string';
 import dotenv from 'dotenv';
 import {
   yedekPlani, KIRACI_SORGUSU, ETIKETSIZ_SAYIM_SORGUSU,
 } from '../src/lib/tenantBackup.js';
+import { pgDumpAdaylari, baglantiOrtami, dokumAlinsinMi, silinecekDokumler } from '../src/lib/tamDokum.js';
 
 dotenv.config({ quiet: true });
 const execFileAsync = promisify(execFile);
@@ -45,6 +52,12 @@ const UPLOAD_ROOT = process.env.UPLOAD_DIR || join(process.cwd(), 'uploads');
 const DB_PREFIX = 'db-backups/';
 const UPLOADS_PREFIX = 'uploads-backups/';
 const LOCAL_RETENTION_DAYS = 3;
+// Kökteki 3 günlük silme desenleri alt klasöre bakmaz; tam dökümler bu yüzden ayrı klasörde.
+const TAM_DIZIN = join(LOCAL_DIR, 'tam');
+const TAM_DOKUM_SURE_MS = 10 * 60_000;
+const EN_KUCUK_DOKUM_BAYT = 10 * 1024;
+// Miras kalırsa dökümü başka sunucuya / veritabanına götürebilecek libpq değişkenleri (servis dosyası ortam değişkenlerinden önce gelir).
+const LIBPQ_DEGISKENLERI = ['PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE', 'PGSERVICE', 'PGSERVICEFILE'];
 
 const argCompany = (() => {
   const i = process.argv.indexOf('--company');
@@ -88,6 +101,146 @@ async function kiraciExport(companyId, hedefYol) {
   }
   return satir;
 }
+
+// ── Yerel tam döküm ─────────────────────────────────────────────────────────
+// Günlüğe ve durum dosyasına yalnız hata SINIFI yazılır: ham hata iletisi adres, kullanıcı adı ya da yol taşıyabilir.
+class DokumHatasi extends Error {
+  constructor(sinif, cikisKodu = null) {
+    super(sinif);
+    this.sinif = sinif;
+    this.cikisKodu = cikisKodu;
+  }
+}
+
+/** `tam/` içindeki dosyalar (klasörler hariç). */
+function tamDosyalari() {
+  return readdirSync(TAM_DIZIN, { withFileTypes: true })
+    .filter(g => g.isFile())
+    .map(g => {
+      const s = statSync(join(TAM_DIZIN, g.name));
+      return { ad: g.name, bayt: s.size, zamanMs: s.mtimeMs };
+    });
+}
+
+const tamDokumDosyalari = () => tamDosyalari().filter(d => d.ad.startsWith('cetpa_tam_') && d.ad.endsWith('.dump'));
+
+async function tamKlasorHazirla() {
+  mkdirSync(TAM_DIZIN, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') return;
+  try {
+    // Yalnız Administrators (S-1-5-32-544) ve SYSTEM (S-1-5-18); devralınan izinler kaldırılır.
+    await execFileAsync('icacls', [TAM_DIZIN, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F'], { windowsHide: true });
+  } catch {
+    console.warn('UYARI tam dokum: klasor izni daraltilamadi');
+  }
+}
+
+/** Disk dolmasın: yer yoksa ya da ölçülemiyorsa döküm alınmaz. */
+function diskKorumasi() {
+  let bosBayt;
+  try {
+    const { bavail, bsize } = statfsSync(TAM_DIZIN);
+    bosBayt = bavail * bsize;
+  } catch {
+    throw new DokumHatasi('disk-olculemedi');
+  }
+  const sonDokum = tamDokumDosyalari().sort((a, b) => b.zamanMs - a.zamanMs)[0];
+  if (!dokumAlinsinMi({ bosBayt, sonDokumBayt: sonDokum?.bayt })) throw new DokumHatasi('disk-yetersiz');
+}
+
+function pgDumpYolu() {
+  let surumKlasorleri = [];
+  if (process.platform === 'win32') {
+    // Klasör yoksa aday listesi yalnız PATH'teki `pg_dump` kalır.
+    try { surumKlasorleri = readdirSync('C:\\Program Files\\PostgreSQL'); } catch { /* kurulum klasörü yok */ }
+  }
+  const verilen = process.env.PG_DUMP_PATH;
+  const adaylar = pgDumpAdaylari({ pgDumpPath: verilen, platform: process.platform, surumKlasorleri });
+  if (verilen) {
+    if (!existsSync(verilen)) throw new DokumHatasi('pg_dump-yok');
+    return adaylar[0];
+  }
+  return adaylar.find(a => isAbsolute(a) && existsSync(a)) ?? 'pg_dump';
+}
+
+/** Bağlantı bilgisi komut satırına DEĞİL, libpq ortam değişkenlerine konur. */
+function pgDumpOrtami() {
+  let parcalar;
+  try {
+    parcalar = adresCoz(DATABASE_URL);
+  } catch {
+    throw new DokumHatasi('adres-okunamadi');
+  }
+  const ortam = { ...process.env };
+  for (const ad of LIBPQ_DEGISKENLERI) delete ortam[ad];
+  return Object.assign(ortam, baglantiOrtami(parcalar));
+}
+
+async function pgDumpKostur(yol, ortam, hedef) {
+  try {
+    // Çıktısı bilerek okunmaz: stderr sunucu adresi / kullanıcı adı içerebilir.
+    await execFileAsync(yol, ['--no-password', '--format=custom', '--no-owner', `--file=${hedef}`], {
+      env: ortam, windowsHide: true, timeout: TAM_DOKUM_SURE_MS, maxBuffer: 32 * 1024 * 1024,
+    });
+  } catch (e) {
+    if (e.code === 'ENOENT') throw new DokumHatasi('pg_dump-yok');
+    // Sayı olmayan diğer kodlar (ör. EACCES) süreç hiç sonuç vermedi demektir.
+    if (typeof e.code === 'string') throw new DokumHatasi('yazilamadi');
+    if (e.killed) throw new DokumHatasi('pg_dump-sure');
+    throw new DokumHatasi('pg_dump-cikis', e.code ?? null);
+  }
+}
+
+/** Hiçbir hata dışarı sızmaz: döküm başarısız olsa da kiracı yedekleri alınmalı. */
+async function tamDokumAl() {
+  let sonuc = 'tamam';
+  let dosya = null;
+  let bayt = null;
+  let cikisKodu = null;
+  const gecici = join(TAM_DIZIN, `cetpa_tam_${stamp}_${process.pid}.dump.tmp`);
+  try {
+    await tamKlasorHazirla();
+    diskKorumasi();
+    const yol = pgDumpYolu();
+    await pgDumpKostur(yol, pgDumpOrtami(), gecici);
+    const boyut = existsSync(gecici) ? statSync(gecici).size : null;
+    if (boyut === null || boyut < EN_KUCUK_DOKUM_BAYT) throw new DokumHatasi('kucuk-dokum');
+    const ad = `cetpa_tam_${stamp}.dump`;
+    renameSync(gecici, join(TAM_DIZIN, ad));
+    dosya = ad;
+    bayt = boyut;
+  } catch (e) {
+    sonuc = e instanceof DokumHatasi ? e.sinif : 'yazilamadi';
+    if (e instanceof DokumHatasi) cikisKodu = e.cikisKodu;
+  }
+  // Başarıda dosya taşınmıştır; kalan her geçici dosya yarım dökümdür.
+  try { rmSync(gecici, { force: true }); } catch { /* 1 saat sonra saklama siler */ }
+
+  // Saklama başarısız koşuda da çalışır; silinemeyen dosya ötekileri ve alınmış dökümün sonucunu etkilemez.
+  try {
+    for (const ad of silinecekDokumler(tamDosyalari(), Date.now())) {
+      try { rmSync(join(TAM_DIZIN, ad), { force: true }); } catch { /* sonraki koşuda yeniden denenir */ }
+    }
+  } catch { /* klasör okunamıyor: aşağıdaki durum yazımı da düşer ve raporlanır */ }
+
+  const hatalar = new Set(sonuc === 'tamam' ? [] : [sonuc]);
+  try {
+    const tutulan = tamDokumDosyalari();
+    const durumGecici = join(TAM_DIZIN, 'durum.json.tmp');
+    writeFileSync(durumGecici, JSON.stringify({
+      zaman: new Date().toISOString(), sonuc, dosya, bayt, cikisKodu,
+      tutulan: tutulan.length, toplamBayt: tutulan.reduce((t, d) => t + d.bayt, 0),
+    }));
+    renameSync(durumGecici, join(TAM_DIZIN, 'durum.json'));
+  } catch {
+    hatalar.add('yazilamadi');
+  }
+  for (const sinif of hatalar) console.error(`HATA tam dokum: ${sinif}`);
+  if (hatalar.size) process.exitCode = 1;
+}
+
+// `--company` tek kiracı içindir; tam döküm bütün veritabanıdır.
+if (!process.argv.includes('--company')) await tamDokumAl();
 
 // ── Ana akış ────────────────────────────────────────────────────────────────
 const { rows: ayarlar } = await pool.query(

@@ -17,6 +17,53 @@
 > Kurulum yapılmamış kiracı Operasyon Bekçisi'nde **FAIL** üretir ve yedek
 > görevi `exit 1` ile biter — sessizce atlanmaz.
 
+## Yerel tam döküm (kurulum gerektirmez)
+
+Aynı görev her koşuda, kiracı yedeklerinden **önce**, bütün veritabanının yerel tam dökümünü (`pg_dump`) kendiliğinden
+alır. rclone kurulumu ya da firma başına ayar gerekmez. `--company` ile yapılan tek kiracılık elle koşuda alınmaz.
+
+- **Yeri:** `BACKUP_DIR` altındaki `tam\` klasörü (varsayılan `C:\cetpa\backups\tam`), adı `cetpa_tam_<UTC damga>.dump`.
+  Windows'ta klasörü yalnız Administrators ve SYSTEM okur.
+- **Kiracıya verilmez:** tam döküm bütün firmaların verisini içerir.
+- **Sunucu dışı kopyası yoktur:** disk ya da sunucu kaybına karşı korumaz.
+- **Saklama:** UTC günü başına en yeni döküm; en yeni 7 gün; toplam 2 GB (en eskiden silinir). En yeni döküm silinmez.
+- **Disk koruması:** diskte 5 GB'tan ya da son dökümün 3 katından az boş alan varsa döküm alınmaz.
+- **Sonuç:** `tam\durum.json` (`sonuc`: `tamam` ya da hata sınıfı). Hata olursa görev günlüğüne `HATA tam dokum: <sınıf>`
+  yazılır ve görev `exit 1` ile biter.
+
+| `sonuc` | Anlamı |
+|---|---|
+| `pg_dump-yok` | `pg_dump` bulunamadı (`PG_DUMP_PATH` ile tam yol verilebilir) |
+| `pg_dump-cikis` | `pg_dump` hata koduyla çıktı (`cikisKodu`) |
+| `pg_dump-sure` | 10 dakikada bitmedi |
+| `adres-okunamadi` | `DATABASE_URL` ayrıştırılamadı |
+| `disk-yetersiz` / `disk-olculemedi` | Boş alan az ya da ölçülemedi |
+| `kucuk-dokum` | Döküm dosyası oluşmadı ya da 10 KB'tan küçük |
+| `yazilamadi` | Dosya sistemi hatası ya da sınıflanamayan hata |
+
+### Elle geri yükleme
+
+Önce boş bir veritabanına yükleyip kontrol edin; canlı veritabanının üzerine doğrudan yüklemeyin.
+
+```powershell
+createdb cetpa_restore_test
+pg_restore --no-owner -d cetpa_restore_test C:\cetpa\backups\tam\<dosya>.dump
+# satır sayıları beklenenle uyuşuyor mu?
+dropdb cetpa_restore_test
+```
+
+### `pg_dump-cikis` görülürse
+
+Betik `pg_dump` çıktısını bilerek kaydetmez (sunucu adresi / kullanıcı adı içerebilir). Nedeni görmek için aynı komutu
+sunucuda elle koşun; bağlantı bilgisini `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` ortam değişkenleriyle
+verin (komut satırına adres ya da parola yazmayın) ve iş bitince oturumu kapatın:
+
+```powershell
+pg_dump --no-password --format=custom --no-owner --file=$env:TEMP\deneme.dump
+# hata iletisini okuyun, sonra deneme dosyasını silin
+Remove-Item $env:TEMP\deneme.dump -ErrorAction SilentlyContinue
+```
+
 ## Neden rclone
 
 2026-08-19: Firebase Storage bu projede hiç etkinleştirilmemişti (bekçi iki aday
@@ -121,16 +168,17 @@ RCLONE_PATH=C:\ProgramData\chocolatey\bin\rclone.exe
 
 ### 5) Elle bir kez çalıştır
 
+Betikler `tsx` ile koşar (düz `node` değil); uygulama klasöründen çalıştırın:
+
 ```powershell
-node C:\cetpa\scripts\backup-db-offsite.mjs
+cd C:\cetpa
+node --import tsx scripts\backup-tenants.mjs
 ```
 
-Beklenen çıktı:
+Kurulumu yapılmış her firma için beklenen satır:
 
 ```
-Off-site hedef: rclone -> gdrive:cetpa-backups
-pg_dump tamamlandi, boyut: X MB
-DB yedegi yuklendi ve DOGRULANDI (X MB uzakta).
+  [<firma>] DB: N satir, X KB — DOGRULANDI
 ```
 
 **"DOGRULANDI"** kritik: script yüklemekle yetinmez, `rclone lsjson` ile dosyanın
@@ -139,19 +187,16 @@ yükleme sessizce "başarılı" sayılmaz.
 
 ## Doğrulama
 
-Operasyon Bekçisi (Yönetim → Müşteri Yönetimi) kartındaki iki satır yeşile
-dönmelidir:
-
-```
-DB yedeği (offsite)   cetpa_db_....dump — 0.5 saat önce, 5120 KB
-Uploads yedeği        cetpa_uploads_....tar.gz — 0.5 saat önce, ...
-```
+- Görev çıktısının sonundaki `OZET` bölümünde `HATA` ve `KURULUM YOK` sayıları 0 olmalı.
+- Yerel tam döküm için `C:\cetpa\backups\tam\durum.json` içinde `"sonuc":"tamam"` yazmalı ve `zaman` son koşuyu
+  göstermeli. Operasyon Bekçisi bu dosyayı henüz okumuyor; durum yalnız sunucuda klasöre bakılarak görülür.
 
 ## Saklama
 
 | Yer | Süre |
 |---|---|
-| Sunucu (`C:\cetpa\backups`) | 3 gün |
+| Sunucu, kiracı dosyaları (`C:\cetpa\backups`) | 3 gün |
+| Sunucu, tam döküm (`C:\cetpa\backups\tam`) | 7 gün / 2 GB |
 | Uzak (Drive) | 30 gün |
 
 ## ⚠️ Yedek almak ≠ yedek çalışıyor
