@@ -29,8 +29,8 @@ describe('VergiTakvimi · dönem etiketi ve KDV önerisi', () => {
   it('son tarihi 2026-12-26 olan KDV satırı: etiket 2026/11, öneri Kasım siparişinden (Aralık siparişi girmez)', async () => {
     satirlar([{ vergiTuru: 'KDV Beyannamesi', sonTarih: '2026-12-26', donem: '2026/12', durum: 'Yapılacak', sorumlu: 'Mali Müşavir' }]);
     ac();
-    await screen.findByText('KDV Beyannamesi');
-    // «Tümü» süzgeci yok: satır bugünden bağımsız görünsün diye süzgeci değiştiriyoruz
+    // Varsayılan süzgeç geçmiş son tarihli satırı göstermez: satır bugünden bağımsız görünsün diye ÖNCE «Tümü» seçilir
+    // (27.12.2026: süzgeçten önce satırı bekleyen satır, son tarih geçince testi düşürdü).
     (await screen.findByRole('button', { name: /Tümü/ })).click();
     expect(await screen.findByText(/Dönem:?\s*2026\/11/)).toBeInTheDocument();
     expect(screen.queryByText(/2026\/12/)).toBeNull();
