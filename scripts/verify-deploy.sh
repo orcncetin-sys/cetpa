@@ -749,7 +749,18 @@ yazan|POST|/api/mikro/fatura/kaydet|401"
     elif grep -q '/api/surum' "$SBETIK"; then
       pass "sürüm ucu: 200 + no-store, sunucu = istemci paketi ($SSURUM); ana betik /api/surum'u soruyor (şerit bağlı)"
     else
-      fail "sürüm ucu: kimlik aynı ($SSURUM) ama ana betikte /api/surum YOK — «yeni sürüm» şeridi istemciye bağlanmamış"
+      # Paketleyici ortak kodu ana betikten ayrı parçaya bölebilir (26.12.2026: paketleyici güncellenince sürüm sorgusu başka
+      # parçaya taşındı, şerit bağlıyken bu sonda kırmızı verdi). Açılışta yüklenen öteki parçalara da bakılır: index.html'deki
+      # `modulepreload` adresleri ana betiğin durağan içe aktardıklarıdır. Tembel (sonradan yüklenen) parça bağ sayılmaz.
+      SPARCA=""
+      for SYOL in $(printf '%s' "$ISAYFA" | grep -oE 'rel="modulepreload"[^>]*href="/assets/[A-Za-z0-9_.-]+\.js"' | grep -oE '/assets/[A-Za-z0-9_.-]+\.js'); do
+        if curl -s --compressed --max-time 20 "$BASE_URL$SYOL" 2>/dev/null | grep -q '/api/surum'; then SPARCA="$SYOL"; break; fi
+      done
+      if [ -n "$SPARCA" ]; then
+        pass "sürüm ucu: 200 + no-store, sunucu = istemci paketi ($SSURUM); açılışta yüklenen $SPARCA /api/surum'u soruyor (şerit bağlı)"
+      else
+        fail "sürüm ucu: kimlik aynı ($SSURUM) ama ana betikte /api/surum YOK (açılışta yüklenen öteki parçalarda da yok) — «yeni sürüm» şeridi istemciye bağlanmamış"
+      fi
     fi
     rm -f "$SBETIK"
   fi

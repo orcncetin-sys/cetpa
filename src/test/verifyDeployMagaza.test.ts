@@ -598,6 +598,49 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — «yeni 
     tekFail(await post((i): Yanit | null => (i.yol === '/' ? { kod: 200, govde: sayfa, basliklar: { 'content-type': 'text/html' } } : null)), 'cetpa-surum', 'yok');
   });
 
+  // Paketleyici sürüm sorgusunu ana betikten ayrı bir parçaya bölebilir: açılışta yüklenen parça da bağ sayılır, tembel parça sayılmaz.
+  const SORGUSUZ_BETIK: Yanit = { kod: 200, govde: 'const yollar=["/siparisler","/magaza-panel-baglan","/magaza-bayi-baglan"];export{yollar};', basliklar: { 'content-type': 'text/javascript' } };
+  const onYuklemeliSayfa = (...parcalar: string[]): Yanit => ({
+    kod: 200,
+    govde: ANA_SAYFA.replace('</head>', `${parcalar.map(p => `<link rel="modulepreload" crossorigin href="${p}">`).join('')}</head>`),
+    basliklar: { 'content-type': 'text/html; charset=utf-8' },
+  });
+  const betik = (govde: string): Yanit => ({ kod: 200, govde, basliklar: { 'content-type': 'text/javascript' } });
+
+  it('sürüm sorgusu açılışta yüklenen başka parçada (ana betikte yok) → PASS ve parçanın adını söyler; yalnız GET', async () => {
+    const k = await post((i): Yanit | null => {
+      if (i.yol === '/') return onYuklemeliSayfa('/assets/ortak-AAAA1111.js', '/assets/surum-BBBB2222.js', '/assets/sonraki-CCCC3333.js');
+      if (i.yol === ANA_BETIK) return SORGUSUZ_BETIK;
+      if (i.yol === '/assets/ortak-AAAA1111.js') return betik('export const a=1;');
+      if (i.yol === '/assets/surum-BBBB2222.js') return betik('export const s="/api/surum";');
+      return null;
+    });
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(iceren(k.pass, 'sürüm ucu', 'açılışta yüklenen /assets/surum-BBBB2222.js', 'şerit bağlı')).toHaveLength(1);
+    const parcaIstekleri = istekler.filter(i => i.yol.startsWith('/assets/') && i.yol !== ANA_BETIK);
+    expect(parcaIstekleri.map(i => i.yontem).every(y => y === 'GET')).toBe(true);
+    expect(parcaIstekleri.map(i => i.yol)).not.toContain('/assets/sonraki-CCCC3333.js');   // bulununca aramayı keser
+  });
+
+  it('açılışta yüklenen parçaların hiçbiri sürüm ucunu sormuyor → FAIL', async () => {
+    tekFail(await post((i): Yanit | null => {
+      if (i.yol === '/') return onYuklemeliSayfa('/assets/ortak-AAAA1111.js', '/assets/baska-DDDD4444.js');
+      if (i.yol === ANA_BETIK) return SORGUSUZ_BETIK;
+      if (i.yol.startsWith('/assets/')) return betik('export const a=1;');
+      return null;
+    }), 'ana betikte /api/surum YOK', 'öteki parçalarda da yok', 'bağlanmamış');
+  });
+
+  it('sürüm sorgusu yalnız TEMBEL parçada (index.html ön yüklemiyor) → FAIL: sonradan yüklenen parça bağ sayılmaz', async () => {
+    tekFail(await post((i): Yanit | null => {
+      if (i.yol === '/') return onYuklemeliSayfa('/assets/ortak-AAAA1111.js');
+      if (i.yol === ANA_BETIK) return betik('const yollar=["/siparisler","/magaza-panel-baglan","/magaza-bayi-baglan"];const t=()=>import("./tembel-EEEE5555.js");export{yollar,t};');
+      if (i.yol === '/assets/ortak-AAAA1111.js') return betik('export const a=1;');
+      if (i.yol === '/assets/tembel-EEEE5555.js') return betik('export const s="/api/surum";');
+      return null;
+    }), 'ana betikte /api/surum YOK', 'bağlanmamış');
+  });
+
   it('ana betik /api/surum\'u sormuyor (şerit istemciye bağlanmamış) → FAIL', async () => {
     tekFail(await post((i): Yanit | null => (i.yol === ANA_BETIK ? { kod: 200, govde: 'const yollar=["/siparisler","/magaza-panel-baglan","/magaza-bayi-baglan"];export{yollar};', basliklar: { 'content-type': 'text/javascript' } } : null)),
       'ana betikte /api/surum YOK', 'bağlanmamış');
