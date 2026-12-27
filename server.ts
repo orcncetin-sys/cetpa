@@ -128,6 +128,7 @@ import { takipKoduMu, eskiTakipYoluAcik, gorunenTakipNo } from './src/lib/takipK
 import { takipKoduAlVeyaUret, takipKoduylaSiparis } from './src/server/takipKodu.js';
 import { gorulebilirSiparisOku } from './src/server/gorulebilirSiparis.js';
 import { yaziciyiIstegeBagla } from './src/server/bakimKilidi.js';
+import { mfaCerezAnahtari } from './src/server/mfaAnahtari.js';
 
 dotenv.config();
 
@@ -148,8 +149,8 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
 if (process.env.NODE_ENV === 'production') {
   const problems: string[] = [];
   if (!process.env.DATABASE_URL) problems.push('DATABASE_URL (uygulama /api/db olmadan calisamaz)');
-  // Oturum/MFA HMAC secret'i her ikisi de yoksa SABİT kamuya-acik sabite duser
-  // (createHash(... 'cetpa-mfa-fallback')) -> token'lar forge edilebilir (P2).
+  // Oturum ve MFA çerezi imza anahtarları bu iki değerden türetilir (MFA sırası: src/server/mfaAnahtari.ts);
+  // ikisi de yoksa geliştirme yedeği devreye girerdi, üretimde açılış durur (P2).
   if (!process.env.SESSION_TOKEN_SECRET && !process.env.FIREBASE_PRIVATE_KEY) {
     problems.push('SESSION_TOKEN_SECRET veya FIREBASE_PRIVATE_KEY (yoksa oturum/MFA imzasi sabit sabite duser)');
   }
@@ -773,9 +774,7 @@ async function initMfaTable(): Promise<void> {
   console.log('MFA (TOTP) tablosu hazır ✓');
 }
 
-// MFA doğrulama çerezi için imzalama anahtarı (restart'larda stabil olmalı).
-const MFA_COOKIE_SECRET = process.env.MFA_COOKIE_SECRET
-  || createHash('sha256').update(process.env.FIREBASE_PRIVATE_KEY || 'cetpa-mfa-fallback').digest('hex');
+const MFA_COOKIE_SECRET = mfaCerezAnahtari(process.env);
 const MFA_COOKIE = '__cetpa_mfa';
 /** Oturum çerezinin adı — modül düzeyinde: hız sınırı anahtarı da (startServer, /api/db bloğundan ÖNCE) okur. */
 const SESSION_COOKIE = '__cetpa_session';
@@ -794,7 +793,9 @@ function verifyMfaToken(token: string | null, uid: string): boolean {
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return false;
   const expected = createHmac('sha256', MFA_COOKIE_SECRET).update(payload).digest('base64url');
-  if (sig !== expected) return false;
+  // Sabit zamanlı; uzunluk BAYTLA karşılaştırılır (`timingSafeEqual` uzunluk farkında fırlatır, çağıranlar try taşımaz).
+  const a = Buffer.from(sig), b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return false;
   try {
     const [tUid, tExp] = Buffer.from(payload, 'base64url').toString().split('|');
     return tUid === uid && Number(tExp) > Date.now();
