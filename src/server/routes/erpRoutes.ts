@@ -22,6 +22,8 @@ import type { Express, Request, RequestHandler, Response } from 'express';
 import type { AdminDbLike, AdminDocRef, AdminQuerySnapshot, DocDaralt } from '../adminDbTypes.js';
 import { isimAnahtari, firmaAnahtari } from '../../lib/isimAnahtari.js';
 import { yaziciyiIstegeBagla } from '../bakimKilidi.js';
+import { guvenliIstek, DisIstekHatasi } from '../guvenliDisIstek.js';
+import { disIstekIletisi } from '../disIstekIletisi.js';
 
 /** Parasut API kok adresi. Kod icinde SABIT - istemciden gelmez, dolayisiyla
  *  SSRF yuzeyi yok (2026-08-25 denetiminde bu ACIKCA dogrulandi). */
@@ -294,12 +296,25 @@ export function erpRoutes(app: Express, C: ErpRouteCtx): void {
       // Quick version check — oturum HANGİ adresten alındıysa o adrese (kimlik ayardan geliyorsa ortam değişkeni boştur;
       // eskiden burada hep ortam değişkeni okunuyor, ayarla kurulan bağlantı `undefined/CompanyInfo`'ya gidiyordu).
       const taban = hasEnvCreds ? process.env.SAP_SERVICE_LAYER_URL : fsCreds?.serviceLayerUrl;
-      const r = await fetch(`${taban}/CompanyInfo`, {
-        headers: { Cookie: `B1SESSION=${session}`, Accept: 'application/json' },
-        redirect: 'manual',   // oturum çerezi doğrulanmamış bir adrese taşınmasın (bkz. server.ts getSAPSession)
-      });
-      if (!r.ok) return res.json({ configured: true, connected: false, error: `SAP Service Layer returned HTTP ${r.status}` });
-      const info = await r.json() as { CompanyName?: string; Version?: string };
+      const basliklar = { Cookie: `B1SESSION=${session}`, Accept: 'application/json' };
+      let info: { CompanyName?: string; Version?: string };
+      if (hasEnvCreds) {
+        const r = await fetch(`${taban}/CompanyInfo`, {
+          headers: basliklar,
+          redirect: 'manual',   // oturum çerezi doğrulanmamış bir adrese taşınmasın (bkz. server.ts getSAPSession)
+        });
+        if (!r.ok) return res.json({ configured: true, connected: false, error: `SAP Service Layer returned HTTP ${r.status}` });
+        info = await r.json() as typeof info;
+      } else {
+        // Ayardan gelen adres: dış istek göndericisi (yönlendirme izlemez, bağlanılan IP denetlenir).
+        const r = await guvenliIstek(`${taban}/CompanyInfo`, { yontem: 'GET', basliklar, sureSiniriMs: 15_000, enCokYanitBayt: 65_536 });
+        if (r.durum < 200 || r.durum > 299) return res.json({ configured: true, connected: false, error: `SAP Service Layer returned HTTP ${r.durum}` });
+        // Ayrıştırma iletisi dönmez: hedefin gövdesinden parça taşır.
+        let cozulen: unknown;
+        try { cozulen = JSON.parse(r.govde.toString('utf8')); } catch { cozulen = null; }
+        if (!cozulen || typeof cozulen !== 'object') return res.json({ configured: true, connected: false, error: 'SAP yanıtı okunamadı.' });
+        info = cozulen as typeof info;
+      }
       return res.json({
         configured:  true,
         connected:   true,
@@ -308,6 +323,7 @@ export function erpRoutes(app: Express, C: ErpRouteCtx): void {
         companyName: info.CompanyName,
       });
     } catch (err) {
+      if (err instanceof DisIstekHatasi) return res.json({ configured: true, connected: false, error: disIstekIletisi(err.neden) });
       return res.json({ configured: true, connected: false, error: err instanceof Error ? err.message : String(err) });
     }
   });

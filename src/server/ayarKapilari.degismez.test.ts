@@ -107,11 +107,12 @@ describe('/api/db settings kapıları server.ts\'e bağlı', () => {
 
 describe('ayardan okunan taban adres doğrulanır', () => {
   it('SSRF kapısından geçen HER çağrı yönlendirmeyi izlemez (doğrulanan adres ile isteğin gittiği adres ayrışmasın)', () => {
-    // server.ts: SAP /Login + giden webhook + webhook test ucu = 3. Kapıdan geçen yeni bir `fetch` eklenirse buraya da eklenir.
-    expect(say(SERVER, /redirect: 'manual'/)).toBe(3);
-    expect(say(SERVER, /const r = await fetch\(url, \{ method: 'POST', headers, body: bodyStr, redirect: 'manual' \}\);/)).toBe(1);
+    // server.ts: yalnız ortam kimlikli SAP /Login = 1. Giden webhook ve webhook test ucu `guvenliIstek` kullanır (yönlendirme izlemez;
+    // blok başına çit: guvenliDisIstek.degismez.test.ts). Kapıdan geçen yeni bir `fetch` eklenirse buraya da eklenir.
+    expect(say(SERVER, /redirect: 'manual'/)).toBe(1);
+    expect(say(SERVER, /const r = await guvenliIstek\(String\(url\), \{/)).toBe(1);
     expect(say(join(SRC, 'server', 'routes', 'erpRoutes.ts'), /redirect: 'manual',/)).toBe(1);
-    expect(say(SERVER, /^const isSafePublicUrl = genelAdresMi;$/)).toBe(1);
+    expect(say(SERVER, /^const isSafePublicUrl = genelAdresKati;$/)).toBe(1);
   });
   it('webhook test ucu rol kapılı; SAP oturumu adres + kimlik özetine bağlı', () => {
     expect(say(SERVER, /app\.post\('\/api\/webhooks\/test', requireAuth, requireMfaVerified, requireCollectionAccess\('webhookConfigs', 'write'\),/)).toBe(1);

@@ -26,12 +26,14 @@ export const IYZICO_TABAN: TabanKurali = {
 };
 
 /**
- * SSRF kapısı — yalnız GENEL http(s) adresine izin verir (iç ağ / döngü / bulut metadata engeli). server.ts `isSafePublicUrl`
- * bunun takma adıdır (webhook hedefi ve SAP taban adresi aynı kapıdan geçer).
+ * Adres denetimi — yalnız GENEL http(s) adresine izin verir (iç ağ / döngü / bulut metadata engeli). `genelAdresKati`
+ * (src/server/guvenliDisIstek.ts) bunun üstüne kuruludur ve server.ts `isSafePublicUrl` odur (webhook hedefi ve SAP taban
+ * adresi aynı kapıdan geçer).
  * 2026-10-02 incelemesi: eski sürüm IPv6'yı HİÇ yakalamıyordu — WHATWG URL IPv6 hostname'ini köşeli parantezle verir (`[::1]`),
  * `h === '::1'` asla eşleşmez; `fd…` / `fc…` / `fe80…` ön ek denetimi ise parantez yüzünden IPv6'ya değil, o harflerle başlayan
  * meşru ALAN ADLARINA (`fc-erp.musteri.com`) uyuyordu. Ondalık / onaltılık IPv4 yazımını URL ayrıştırıcı noktalı biçime çevirir
- * (`http://2130706433` → `127.0.0.1`), ayrıca ele almak gerekmez. DNS'in iç ağa çözülmesi (rebinding) bu kapının DIŞINDADIR.
+ * (`http://2130706433` → `127.0.0.1`), ayrıca ele almak gerekmez. Adın hangi IP'ye çözüldüğü bu kapının DIŞINDADIR
+ * (bağlantı anında `guvenliIstek` denetler).
  */
 export function genelAdresMi(ham: string): boolean {
   let u: URL;

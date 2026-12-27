@@ -69,7 +69,9 @@ import { kiraciWhere, kiraciDamgala, sunucuAlanKorumaSql, sunucuKorumaVar, sunuc
 import { esikBelgesiMi, onayLimitiDegisti } from './src/lib/muhasebeEsikleri.js';
 import { rolIcinMaskele, maskeyiGeriYukle, farkDegeriMaskele, ayarAdresAlaniDegisti } from './src/lib/sirMaske.js';
 import { kimlikYuzeyiKarari, KIMLIK_YUZEYI_RETLERI, ROL_OKUNAMADI_YANITI } from './src/lib/kimlikYuzeyi.js';
-import { izinliTaban, genelHttpsTaban, genelAdresMi, TabanAdresHatasi, LUCA_TABAN, IYZICO_TABAN } from './src/lib/guvenliTaban.js';
+import { izinliTaban, genelHttpsTaban, TabanAdresHatasi, LUCA_TABAN, IYZICO_TABAN } from './src/lib/guvenliTaban.js';
+import { genelAdresKati, guvenliIstek, DisIstekHatasi } from './src/server/guvenliDisIstek.js';
+import { disIstekIletisi } from './src/server/disIstekIletisi.js';
 import { shopifyRoutes, shopifyIsiIsle } from './src/server/routes/shopifyRoutes.js';
 import { BAGLANTI_KOLEKSIYONU, baglantiKaydi } from './src/server/kanal/shopifyBaglanti.js';
 import { MAGAZA_KAYNAGI } from './src/server/kanal/shopifyEsleme.js';
@@ -343,9 +345,9 @@ function reqActor(req: Request): { uid: string; email: string } {
 }
 
 
-/** SSRF guard — yalnız public http(s) host'lara izin verir (iç ağ/metadata engeli). Kural ve testleri: src/lib/guvenliTaban.ts
- *  `genelAdresMi` (2026-10-02: IPv6 yazımı hiç yakalanmıyor, `fc…`/`fd…` ile başlayan meşru alan adı reddediliyordu). */
-const isSafePublicUrl = genelAdresMi;
+/** Adres denetimi — yalnız genel http(s) adresine izin verir. Metin kapısı; kural ve testleri:
+ *  src/server/guvenliDisIstek.ts `genelAdresKati` (tabanı src/lib/guvenliTaban.ts `genelAdresMi`). Bağlanılan IP'yi `guvenliIstek` denetler. */
+const isSafePublicUrl = genelAdresKati;
 
 // users/{uid} self-write'ta sunucu-kontrollü kimlik alanlarını koru.
 // Cross-tenant escalation engeli: bir kullanıcı kendi users dokümanına
@@ -633,7 +635,7 @@ async function processOutboundWebhook(data: any) {
   // ya da 169.254.169.254 (bulut metadata) yazıp sunucuya kendi iç ağına
   // istek attırabilirdi. Kuyruğa düşmüş eski kayıtlar da buradan geçer.
   if (!isSafePublicUrl(String(url ?? ''))) {
-    console.warn(`[webhook] ${event} → ${url} ENGELLENDİ: public olmayan/geçersiz URL`);
+    console.warn('[webhook] %s → %s ENGELLENDİ: public olmayan/geçersiz URL', event, url);
     return; // throw ETME: pg-boss sonsuz retry'a girmesin, kalıcı bir hata bu
   }
   try {
@@ -641,12 +643,16 @@ async function processOutboundWebhook(data: any) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (secret) headers['x-webhook-signature'] = createHmac('sha256', secret).update(bodyStr).digest('hex');
     // Yönlendirme İZLENMEZ: kapıdan geçen genel adres 307 ile iç ağa yönlendirirse gövde + imza başlığı oraya yeniden gönderilir.
-    const r = await fetch(url, { method: 'POST', headers, body: bodyStr, redirect: 'manual' });
-    if (r.ok) console.log(`[webhook] ${event} → ${url} : ${r.status}`);
+    const r = await guvenliIstek(String(url), { yontem: 'POST', basliklar: headers, govde: bodyStr, sureSiniriMs: 10_000, enCokYanitBayt: 0 });
+    if (r.durum >= 200 && r.durum <= 299) console.log('[webhook] %s → %s : %s', event, url, r.durum);
     // 3xx = hedef yönlendiriyor (izlenmez): kalıcı yapılandırma hatası — günlükte kod ve hedef görünsün ki nihai adres yazılabilsin.
-    else console.warn(`[webhook] ${event} → ${url} FAILED: ${r.status} ${r.statusText}${r.status >= 300 && r.status < 400 ? ` (yönlendirme izlenmez → ${r.headers.get('location') ?? '?'})` : ''}`);
+    else console.warn('[webhook] %s → %s FAILED: %s%s', event, url, r.durum, r.durum >= 300 && r.durum < 400 ? ` (yönlendirme izlenmez → ${r.basliklar.location ?? '?'})` : '');
   } catch (e) {
-    console.warn(`[webhook] ${event} → ${url} FAILED:`, (e as Error).message);
+    if (e instanceof DisIstekHatasi && (e.neden === 'adres' || e.neden === 'ic-ag')) {
+      console.warn('[webhook] %s → %s ENGELLENDİ: %s', event, url, e.neden);
+      return; // kalıcı hata: kuyruk yeniden denemesin
+    }
+    console.warn('[webhook] %s → %s FAILED:', event, url, (e as Error).message);
     throw e;
   }
 }
@@ -3900,18 +3906,20 @@ async function startServer() {
     const { url } = req.body as { url: string };
     if (!url || !isSafePublicUrl(url)) return res.status(400).json({ error: 'Geçerli bir public http(s) URL gerekli (iç ağ adresleri engellidir).' });
     try {
-      const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Cetpa-Event': 'test' },
-        body: JSON.stringify({ event: 'test', data: { message: 'Cetpa webhook test ping' }, sentAt: new Date().toISOString() }),
-        signal: AbortSignal.timeout(5000),
-        redirect: 'manual',   // 3xx izlenmez — yanıt { ok: false, status: 30x } (iç ağ için kapı / durum kâhini olmasın)
+      // 3xx izlenmez — yanıt { ok: false, status: 30x } (iç ağ için kapı / durum kâhini olmasın)
+      const r = await guvenliIstek(url, {
+        yontem: 'POST',
+        basliklar: { 'Content-Type': 'application/json', 'X-Cetpa-Event': 'test' },
+        govde: JSON.stringify({ event: 'test', data: { message: 'Cetpa webhook test ping' }, sentAt: new Date().toISOString() }),
+        sureSiniriMs: 5000,
+        enCokYanitBayt: 0,
       });
       // Yönlendiren hedef: nihai adres yanıtta döner — kullanıcı "✗ 308"den nedenini anlayamıyordu.
-      const yonlendirme = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
-      return res.json({ ok: r.ok, status: r.status, ...(yonlendirme ? { yonlendirme } : {}) });
+      const yonlendirme = r.durum >= 300 && r.durum < 400 ? r.basliklar.location : undefined;
+      return res.json({ ok: r.durum >= 200 && r.durum <= 299, status: r.durum, ...(yonlendirme ? { yonlendirme } : {}) });
     } catch (e) {
-      return res.json({ ok: false, error: (e as Error).message });
+      const neden = e instanceof DisIstekHatasi ? e.neden : 'baglanti';
+      return res.json({ ok: false, error: disIstekIletisi(neden), neden });
     }
   });
 
@@ -4824,7 +4832,9 @@ async function startServer() {
     let username        = process.env.SAP_USERNAME ?? '';
     let password        = process.env.SAP_PASSWORD ?? '';
     let companyDb       = process.env.SAP_COMPANY_DB ?? '';
-    if (!(serviceLayerUrl && username && password && companyDb)) {
+    // Kimliğin kaynağı: ortamı sunucu işletmecisi yazar (iç ağdaki SAP meşru); ayardan gelen adres dış istek göndericisinden gider.
+    const ortamdan = !!(serviceLayerUrl && username && password && companyDb);
+    if (!ortamdan) {
       const fsCreds = await getSAPCredsFromFirestore();
       if (!fsCreds) return null;
       serviceLayerUrl = fsCreds.serviceLayerUrl; username = fsCreds.username; password = fsCreds.password; companyDb = fsCreds.companyDb;
@@ -4837,16 +4847,27 @@ async function startServer() {
       SAP_SESSION.lastUsed = now;
       return SAP_SESSION.sessionId;
     }
-    const r = await fetch(`${serviceLayerUrl}/Login`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ UserName: username, Password: password, CompanyDB: companyDb }),
-      // Yönlendirme İZLENMEZ: 307/308'de gövde (kullanıcı adı + parola) yeni adrese YENİDEN gönderilir — doğrulanan adres ile
-      // isteğin gittiği adres ayrışır (iç ağa / düz http'ye). 3xx yanıtı `r.ok === false` → oturum yok.
-      redirect: 'manual',
-    });
-    if (!r.ok) return null;
-    const cookie = r.headers.get('set-cookie') ?? '';
+    const govde = JSON.stringify({ UserName: username, Password: password, CompanyDB: companyDb });
+    let cookie: string;
+    // Yönlendirme İZLENMEZ: 307/308'de gövde (kullanıcı adı + parola) yeni adrese YENİDEN gönderilir — doğrulanan adres ile
+    // isteğin gittiği adres ayrışır (iç ağa / düz http'ye). 3xx yanıtı başarısız sayılır → oturum yok.
+    if (ortamdan) {
+      const r = await fetch(`${serviceLayerUrl}/Login`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    govde,
+        redirect: 'manual',
+      });
+      if (!r.ok) return null;
+      cookie = r.headers.get('set-cookie') ?? '';
+    } else {
+      // Gönderici hatası burada YAKALANMAZ: `null` dönmek engellenen adresi «parola yanlış» diye gösterirdi.
+      const r = await guvenliIstek(`${serviceLayerUrl}/Login`, {
+        yontem: 'POST', basliklar: { 'Content-Type': 'application/json' }, govde, sureSiniriMs: 15_000, enCokYanitBayt: 65_536,
+      });
+      if (r.durum < 200 || r.durum > 299) return null;
+      cookie = (r.basliklar['set-cookie'] ?? []).join('; ');
+    }
     const match  = cookie.match(/B1SESSION=([^;]+)/);
     if (!match) return null;
     SAP_SESSION.sessionId = match[1];
