@@ -247,7 +247,7 @@ describe('site paneli ve ERP mağaza uçları — bağlama (dilim 2a)', () => {
     const iptal = tek(/^\s*await erpCikisindaPanelIptalEt\(magazaPanelIptal, cikisUid\);$/);
     // Firebase yenileme iptali TEK yardımcıdan (ERP çıkışı, bayi çıkışı, erişim kapatma); `revokeRefreshTokens(` dosyada TAM bir kez.
     const refresh = tek(/if \(cikisUid\) await firebaseYenilemeIptal\(cikisUid\);/);
-    tek(/^const firebaseYenilemeIptal = \(uid: string\): Promise<void> => getAuth\(\)\.revokeRefreshTokens\(uid\);$/);
+    tek(/^const firebaseYenilemeIptal = \(uid: string\): Promise<void> => denemeMi\(\) \? Promise\.resolve\(\) : getAuth\(\)\.revokeRefreshTokens\(uid\);$/);
     expect(satirNo(/revokeRefreshTokens\(/)).toHaveLength(1);
     expect((oku(SERVER).match(/revokeRefreshTokens\(/g) ?? []).length).toBe(1);
     expect(rota).toBeLessThan(kimlik);

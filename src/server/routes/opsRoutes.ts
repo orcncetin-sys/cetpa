@@ -36,6 +36,7 @@ import { magazaAcikSayimi, type MagazaAcikSayimi } from '../kanal/magazaAcikSayi
 // Zamanlanmış işlerin son koşu özeti (YY-1.2 K6): okuyucu ve bellek durumu bekçiyle AYNI modüllerden.
 import { kosulariOku, zamanliIslerBlogu, type ZamanliIsOzeti } from '../isKosulari.js';
 import { isDurumlari } from '../isKosturucu.js';
+import { calismaKipi, denemeMi, DenemeKipiHatasi } from '../calismaKipi.js';
 import type { IsAdi } from '../isKatalogu.js';
 // Sayaç okuyucuları server.ts ve bekçiyle AYNI yoldan (`.js`) içe aktarılır: sayaçlar modül düzeyindedir, farklı yoldan
 // ikinci bir modül örneği oluşsa bu uç hep sıfır görürdü. İki modül de bu dosyayı / server.ts'i içe aktarmaz (döngü yok).
@@ -141,6 +142,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
    */
   app.post('/api/ops/disk-test', async (req: Request, res: Response) => {
     if (!opsJetonuGecerli(req, res)) return;
+    if (denemeMi()) { res.status(503).json({ success: false, error: new DenemeKipiHatasi().message }); return; }
     const sonuc = await diskNobetcisi(true);
     res.json({
       success: sonuc.postaDenendi,
@@ -483,6 +485,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
         generatedAt: new Date().toISOString(),
         uptimeSeconds: Math.round(process.uptime()),
         env: process.env.NODE_ENV || 'development',
+        kip: calismaKipi(),
         magazaBildirim,
         magaza,
         zamanliIsler,
@@ -505,6 +508,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
   });
 
   app.post('/api/ops/watchdog/run', C.requireAuth, C.requireMfaVerified, C.requireSuperAdmin, async (_req: Request, res: Response) => {
+    if (denemeMi()) { res.status(503).json({ success: false, error: new DenemeKipiHatasi().message }); return; }
     try {
       res.json({ success: true, result: await runOpsWatchdog() });
     } catch (e) {

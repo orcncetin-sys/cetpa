@@ -211,6 +211,13 @@ else
     read -r UP STATUS PG <<<"$PARSED"
     [ "${STATUS:-}" = ok ] && pass "health status=ok" || fail "health status=${STATUS:-?}"
     [ "${PG:-}" = True ] && pass "postgres canlı okuma (docs)" || fail "postgres=${PG:-?} — docs tablosu okunamıyor"
+    # Çalışma kipi (G1 deneme yalıtımı): canlı deneme kipinde açılmış olmamalı. Alanı taşımayan eski sunucuda atlanır.
+    KIP=$(printf '%s' "$H" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("var:%s" % d["kip"] if "kip" in d else "yok")' 2>/dev/null)
+    case "$KIP" in
+      yok) echo "  --  çalışma kipi: sağlık gövdesinde kip alanı yok, atlandi" ;;
+      var:canli) pass "çalışma kipi canli" ;;
+      *) fail "çalışma kipi: ${KIP#var:} (beklenen canli) — sağlık gövdesindeki kip alanı" ;;
+    esac
     K=$(uptime_kurali "${UP:-999999}" "$(date +%s)" "$CI_YAYIN_BASLANGIC")
     case "${K%%|*}" in pass) pass "${K#*|}" ;; *) fail "${K#*|}" ;; esac
   else

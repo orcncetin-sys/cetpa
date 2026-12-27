@@ -27,6 +27,8 @@ import { initializeApp, cert, applicationDefault } from 'firebase-admin/app';
 import { getStorage } from 'firebase-admin/storage';
 
 dotenv.config();
+// Deneme kipinde yedek alınmaz; kuralın sahibi `src/server/calismaKipi.ts` (yalnız tam `deneme`). İlk klasör / veritabanı / uzak işlemden ÖNCE.
+if (process.env.CETPA_KIP === 'deneme') { console.log('Deneme ortamı (CETPA_KIP=deneme): yedek alınmadı.'); process.exit(0); }
 
 const execFileAsync = promisify(execFile);
 

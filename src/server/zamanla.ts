@@ -22,10 +22,13 @@
  * Bkz. deploy/windows/RUNBOOK.md [11].
  */
 import cron, { type TaskFn } from 'node-cron';
+import { denemeMi } from './calismaKipi.js';
 
 export const IS_SAAT_DILIMI = 'Europe/Istanbul';
 
-export function zamanla(ifade: string, is: TaskFn): ReturnType<typeof cron.schedule> {
+/** Deneme kipinde hiçbir zamanlanmış iş kaydedilmez: zamanlayıcı çağrılmaz, `null` döner. */
+export function zamanla(ifade: string, is: TaskFn): ReturnType<typeof cron.schedule> | null {
+  if (denemeMi()) return null;
   return cron.schedule(ifade, is, { timezone: IS_SAAT_DILIMI });
 }
 

@@ -10,6 +10,8 @@ import http, { type ClientRequest, type IncomingHttpHeaders, type IncomingMessag
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { genelAdresMi } from '../lib/guvenliTaban.js';
+// Bu modülde ortam okunmaz; tek istisna çalışma kipidir: yalnız kapatır, açmaz.
+import { denemeMi } from './calismaKipi.js';
 
 // İKİ AYRI liste: `::ffff:0:0/96` kuralı IPv4 aralıklarıyla aynı listede olursa bütün genel IPv4 kapanır.
 const v4Liste = new BlockList();
@@ -50,7 +52,7 @@ export function genelAdresKati(ham: string): boolean {
   return h.includes('.') && !h.endsWith('.localhost') && !h.endsWith('.internal') && !h.endsWith('.local');
 }
 
-export type DisIstekNedeni = 'adres' | 'ic-ag' | 'cozum' | 'baglanti' | 'tls' | 'zaman' | 'govde';
+export type DisIstekNedeni = 'adres' | 'ic-ag' | 'cozum' | 'baglanti' | 'tls' | 'zaman' | 'govde' | 'kip';
 
 /** İletisi yalnız neden kodudur: adres, kapı ya da alttaki hata taşınmaz. */
 export class DisIstekHatasi extends Error {
@@ -114,6 +116,7 @@ export function guvenliIstek(
   ham: string, secenek: DisIstekSecenegi, bagimlilik: DisIstekBagimliligi = {},
 ): Promise<DisIstekYaniti> {
   return new Promise((coz, reddet) => {
+    if (denemeMi()) { reddet(new DisIstekHatasi('kip')); return; }
     if (!genelAdresKati(ham)) { reddet(new DisIstekHatasi('adres')); return; }
     const url = new URL(ham);
     const protokol = url.protocol === 'https:' ? 'https:' : 'http:';

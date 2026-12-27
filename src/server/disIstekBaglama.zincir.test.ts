@@ -396,3 +396,76 @@ describe('SAP — kimlik ORTAMDAN (bugünkü `fetch` yolu; iç ağdaki sunucu me
     }
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Deneme kipi (şartname G1 deneme yalıtımı A3 madde 1 ve 5). Kip çağrı anında okunur: aynı sunucu, kip sınama içinde atanır.
+describe('deneme kipi — genel `fetch` sarmalı ve dört dış istek çağrı yeri', () => {
+  const KIP_ILETISI = 'Deneme ortamında dış istek kapalı.';
+  const SARMAL_ILETISI = 'Deneme ortamında dış sisteme istek kapalı.';
+  const sapAyari = (parola: string): Promise<unknown> =>
+    belgeKoy('settings', 'sap', { serviceLayerUrl: 'https://ornek.example/b1s/v1', username: 'kullanici', password: parola, companyDb: 'DB1' });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each(['https://ornek.example/x', 'http://127.0.0.1:1/x', 'http://localhost/x'])('sarmal: %s → reddedilmiş söz; alttaki `fetch` çağrılmaz', async (url) => {
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    const soz = globalThis.fetch(url);   // eşzamanlı fırlatsaydı bu satır düşerdi
+    await expect(soz).rejects.toMatchObject({ name: 'DenemeKipiHatasi' });
+    await expect(globalThis.fetch(url, { signal: AbortSignal.timeout(1000) })).rejects.toMatchObject({ name: 'DenemeKipiHatasi' });
+    expect(fetchCagrilari).toEqual([]);
+  });
+
+  it('sarmal, kip tanımsız: verilen `signal` aynen geçer, yoksa süre sınırı eklenir', async () => {
+    const signal = AbortSignal.timeout(1000);
+    await globalThis.fetch('https://ornek.example/a', { method: 'POST', signal });
+    await globalThis.fetch('https://ornek.example/b', { method: 'POST' });
+    expect(fetchCagrilari[0]).toEqual({ url: 'https://ornek.example/a', init: { method: 'POST', signal } });
+    expect(fetchCagrilari[1].init?.method).toBe('POST');
+    expect(fetchCagrilari[1].init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('webhook sınama ucu: `kip` iletisi; çözücü ve istek çağrılmaz', async () => {
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    const r = await istek('POST', '/api/webhooks/test', { url: 'https://ornek.example/kanca' });
+    expect([r.s, r.j]).toEqual([200, { ok: false, error: KIP_ILETISI, neden: 'kip' }]);
+    expect([cozulen, giden, hedefFetch()]).toEqual([[], [], []]);
+  });
+
+  it('giden webhook işçisi: `kip` KALICI ret — uyarı yazılır, iş çözülür (yeniden denenmez)', async () => {
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    const uyari = vi.spyOn(console, 'warn');
+    const isci = isciler().get('outbound-webhook');
+    if (!isci) throw new Error('işçi yok');
+    await expect(isci([{ data: { url: 'https://ornek.example/kanca', event: 'order.created', payload: {} } }])).resolves.toBeUndefined();
+    const satirlar = uyari.mock.calls.filter(a => String(a[0]).startsWith('[webhook]'));
+    uyari.mockRestore();
+    expect(satirlar).toEqual([[expect.stringContaining('ENGELLENDİ'), 'order.created', 'https://ornek.example/kanca', 'kip']]);
+    expect([giden, hedefFetch()]).toEqual([[], []]);
+  });
+
+  it('SAP oturum açma (kimlik ayardan): `kip` iletisi', async () => {
+    await sapAyari('deneme-parola-1');
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    const r = await istek('GET', '/api/sap/status');
+    expect([r.s, r.j]).toEqual([200, { configured: true, connected: false, error: KIP_ILETISI }]);
+    expect([giden, hedefFetch()]).toEqual([[], []]);
+  });
+
+  it('SAP şirket bilgisi (saklı oturumla): `kip` iletisi', async () => {
+    await sapAyari('deneme-parola-2');
+    karar = g => (g.url.endsWith('/Login')
+      ? { durum: 200, basliklar: { 'set-cookie': ['B1SESSION=oturum-2'] } }
+      : { durum: 200, govde: '{"CompanyName":"Örnek","Version":"9"}' });
+    expect((await istek('GET', '/api/sap/status')).j).toMatchObject({ connected: true });
+    giden.length = 0;
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    expect((await istek('GET', '/api/sap/status')).j).toEqual({ configured: true, connected: false, error: KIP_ILETISI });
+    expect([giden, hedefFetch()]).toEqual([[], []]);
+  });
+
+  it('SAP (kimlik ortamdan): `fetch` yolu sarmalda durur', async () => {
+    for (const [ad, deger] of [['SAP_SERVICE_LAYER_URL', 'https://ornek.example/b1s/v1'], ['SAP_USERNAME', 'ortam-deneme'], ['SAP_PASSWORD', 'uydurma'], ['SAP_COMPANY_DB', 'DB9']]) vi.stubEnv(ad, deger);
+    vi.stubEnv('CETPA_KIP', 'deneme');
+    expect((await istek('GET', '/api/sap/status')).j).toEqual({ configured: true, connected: false, error: SARMAL_ILETISI });
+    expect([giden, fetchCagrilari]).toEqual([[], []]);
+  });
+});

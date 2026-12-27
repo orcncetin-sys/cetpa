@@ -41,6 +41,8 @@ import {
 import { pgDumpAdaylari, baglantiOrtami, dokumAlinsinMi, silinecekDokumler } from '../src/lib/tamDokum.js';
 
 dotenv.config({ quiet: true });
+// Deneme kipinde yedek alınmaz; kuralın sahibi `src/server/calismaKipi.ts` (yalnız tam `deneme`). İlk klasör / veritabanı / uzak işlemden ÖNCE.
+if (process.env.CETPA_KIP === 'deneme') { console.log('Deneme ortamı (CETPA_KIP=deneme): yedek alınmadı.'); process.exit(0); }
 const execFileAsync = promisify(execFile);
 
 const DATABASE_URL = process.env.DATABASE_URL;

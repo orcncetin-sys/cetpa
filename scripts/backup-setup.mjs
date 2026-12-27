@@ -25,6 +25,8 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 
 dotenv.config({ quiet: true });
+// Deneme kipinde yedek alınmaz; kuralın sahibi `src/server/calismaKipi.ts` (yalnız tam `deneme`). İlk klasör / veritabanı / uzak işlemden ÖNCE.
+if (process.env.CETPA_KIP === 'deneme') { console.log('Deneme ortamı (CETPA_KIP=deneme): yedek kurulumu yapılmadı.'); process.exit(0); }
 const execFileAsync = promisify(execFile);
 const RCLONE = process.env.RCLONE_PATH || 'rclone';
 

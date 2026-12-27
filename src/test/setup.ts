@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
+// Kabuktan sızan çalışma kipi testlere karışmasın; deneme testleri kipi kendisi atar ve geri alır.
+delete process.env.CETPA_KIP;
+
 // Firebase mock — tests run without real credentials
 vi.mock('../firebase', () => ({
   db: {},

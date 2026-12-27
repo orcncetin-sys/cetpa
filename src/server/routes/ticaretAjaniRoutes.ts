@@ -42,6 +42,7 @@ import { Type } from '@google/genai';
 import { geminiDene, geminiHataMesaji } from '../geminiDayanikli.js';
 import { SINIFLAR, hareketSinifi } from '../../lib/stokHareketSinifi.js';
 import { bilinenSayi } from '../../utils/para.js';
+import { denemeMi } from '../calismaKipi.js';
 import type { GoogleGenAI } from '@google/genai';
 
 /** server.ts'ten ihtiyaç duyulan HER ŞEY — açık liste (rota-grubu deseni). */
@@ -93,9 +94,9 @@ const SatinAlmaOnerisiSemasi = z.object({
 });
 
 export function ticaretAjaniRoutes(app: Express, C: TicaretAjaniCtx): void {
-  /** Anahtar yoksa null — çağıran 503 döner, harcama yapılmaz. */
+  /** Anahtar yoksa ya da deneme kipinde null — çağıran 503 döner, harcama yapılmaz. */
   const istemci = (): Anthropic | null =>
-    process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+    !denemeMi() && process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
 
   /** Sağlayıcı-bağımsız yapılandırılmış üretim: Claude varsa Claude, yoksa
    *  Gemini. İKİ yolda da nihai doğrulama AYNI zod şemasıyla yapılır — model

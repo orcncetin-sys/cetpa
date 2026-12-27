@@ -9,7 +9,10 @@
  * - `enUzunSessizlikMs` / `enUzunSureMs`: ÖLÇÜ DEĞİL, BAŞLANGIÇ VARSAYIMIDIR (şartname K1, açık soru S5). Yayından sonra ilk iki
  *   haftanın `isKosulari.sureMs` dağılımından yeniden ayarlanır.
  * - `etkin()`: bayraklı işte bugünkü koşul İFADESİ birebir; anlamı değişmez. Bayraksız işte her zaman true.
+ *   Tek ek koşul: deneme kipinde hepsi false.
  */
+
+import { denemeMi } from './calismaKipi.js';
 
 export type IsAdi =
   | 'saatlik-kart-senkronu' | 'gece-mikro' | 'aylik-tam-senkron' | 'haftalik-rapor'
@@ -32,10 +35,11 @@ export interface IsTanimi {
 const DK = 60_000;
 const SAAT = 60 * DK;
 const GUN = 24 * SAAT;
-const hep = (): boolean => true;
+// Deneme kipinde hiçbir iş etkin değildir (bayraksız olanlar dâhil).
+const hep = (): boolean => !denemeMi();
 // Bugünkü bayrak koşulları (crons.ts:115 / crons.ts:418; mikroRoutes.ts:3906) — metin aynen taşındı.
-const mikroSenkron = (): boolean => process.env.MIKRO_CRON_SYNC === 'true';
-const haftalikRapor = (): boolean => process.env.WEEKLY_REPORT_ENABLED === 'true';
+const mikroSenkron = (): boolean => process.env.MIKRO_CRON_SYNC === 'true' && !denemeMi();
+const haftalikRapor = (): boolean => process.env.WEEKLY_REPORT_ENABLED === 'true' && !denemeMi();
 
 export const IS_KATALOGU: readonly IsTanimi[] = [
   { ad: 'saatlik-kart-senkronu', takvim: '0 * * * *', mikro: true, etkin: mikroSenkron, enUzunSessizlikMs: 3 * SAAT, enUzunSureMs: 30 * DK, kayit: 'veritabani' },
@@ -58,7 +62,7 @@ export function isTanimi(ad: IsAdi): IsTanimi {
   return t;
 }
 
-/** Bayraklı işte bugünkü koşul; bayraksız işte `true`. Çağrı yerlerindeki `process.env…` koşulunun yerini alır. */
+/** Bayraklı işte bugünkü koşul; bayraksız işte `true`; deneme kipinde hep `false`. Çağrı yerlerindeki `process.env…` koşulunun yerini alır. */
 export function etkinMi(ad: IsAdi): boolean {
   return isTanimi(ad).etkin();
 }

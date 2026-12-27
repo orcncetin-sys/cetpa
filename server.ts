@@ -130,8 +130,20 @@ import { takipKoduAlVeyaUret, takipKoduylaSiparis } from './src/server/takipKodu
 import { gorulebilirSiparisOku } from './src/server/gorulebilirSiparis.js';
 import { yaziciyiIstegeBagla } from './src/server/bakimKilidi.js';
 import { mfaCerezAnahtari } from './src/server/mfaAnahtari.js';
+import { calismaKipi, denemeMi, DenemeKipiHatasi, kipAcilisSorunlari } from './src/server/calismaKipi.js';
 
 dotenv.config();
+
+// ── Çalışma kipi (G1 deneme yalıtımı A2): yanlış kip / veritabanı / dinleme adresi eşleşmesinde süreç açılmaz ──
+// `NODE_ENV`'den bağımsızdır.
+{
+  const sorunlar = kipAcilisSorunlari(process.env, dinlemeAnaMakinesi(process.env, process.env.NODE_ENV === 'production'));
+  if (sorunlar.length) {
+    console.error('KRITIK: calisma kipi yapilandirmasi hatali, cikiliyor:\n  - ' + sorunlar.join('\n  - '));
+    process.exit(1);
+  }
+  if (denemeMi()) console.log('[kip] deneme: dis sisteme istek ve zamanlanmis isler kapali');
+}
 
 // ── Global fetch varsayılan timeout (P11) ───────────────────────────────────
 // Node fetch varsayılanı SÜRESİZ bekler; asılı bir upstream (Mikro/Shopify/
@@ -140,6 +152,8 @@ dotenv.config();
 // signal'ını verenlere (ör. TCMB 8 sn) dokunmuyoruz.
 const _rawFetch = globalThis.fetch;
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  // Deneme kipi: hiçbir istek çıkmaz (istisna listesi yok, geri döngü dâhil); ret eşzamanlı fırlatma değil, reddedilmiş sözdür.
+  if (denemeMi()) return Promise.reject(new DenemeKipiHatasi());
   if (init && init.signal) return _rawFetch(input, init);
   return _rawFetch(input, { ...init, signal: AbortSignal.timeout(30000) });
 }) as typeof fetch;
@@ -544,7 +558,7 @@ const magazaPanelIptal = iptalKur({ adminDb: () => adminDb });
 const magazaBayiKodDeposu = kodDeposuKur();
 const musteriHesapOkuyucu = musteriHesapOkuyucuKur({ adminDb: () => adminDb });
 /** Firebase yenileme belirteçlerinin iptali — TEK yardımcı: ERP çıkışı, mağaza bayi çıkışı ve müşteri erişimini kapatma. */
-const firebaseYenilemeIptal = (uid: string): Promise<void> => getAuth().revokeRefreshTokens(uid);
+const firebaseYenilemeIptal = (uid: string): Promise<void> => denemeMi() ? Promise.resolve() : getAuth().revokeRefreshTokens(uid);
 
 
 // ── Webhook Processors ───────────────────────────────────────────────────
@@ -650,7 +664,7 @@ async function processOutboundWebhook(data: any) {
     // 3xx = hedef yönlendiriyor (izlenmez): kalıcı yapılandırma hatası — günlükte kod ve hedef görünsün ki nihai adres yazılabilsin.
     else console.warn('[webhook] %s → %s FAILED: %s%s', event, url, r.durum, r.durum >= 300 && r.durum < 400 ? ` (yönlendirme izlenmez → ${r.basliklar.location ?? '?'})` : '');
   } catch (e) {
-    if (e instanceof DisIstekHatasi && (e.neden === 'adres' || e.neden === 'ic-ag')) {
+    if (e instanceof DisIstekHatasi && (e.neden === 'adres' || e.neden === 'ic-ag' || e.neden === 'kip')) {
       console.warn('[webhook] %s → %s ENGELLENDİ: %s', event, url, e.neden);
       return; // kalıcı hata: kuyruk yeniden denemesin
     }
@@ -1307,7 +1321,7 @@ const kurGovdesi = () => kurIsiCalistir({
 });
 // Schedule cron job
 zamanla('*/30 * * * *', kosturucu('kur', kurGovdesi));
-void kosturucu('kur', kurGovdesi)(); // Initial fetch
+if (!denemeMi()) void kosturucu('kur', kurGovdesi)(); // Initial fetch
 
 // ── Mikro Jump API — Config & Helpers ───────────────────────────────────────
 // All Mikro calls MUST originate from this server (whitelisted IP requirement).
@@ -4362,6 +4376,8 @@ async function startServer() {
   };
 
   async function resolveGeminiClient(): Promise<GoogleGenAI | null> {
+    // Deneme kipi: ayar okunmadan, üç anahtar dalından ÖNCE. Bulut kimlikli yol `fetch` sarmalıyla kapanmaz; kapı burasıdır.
+    if (denemeMi()) return null;
     // 1. UI'dan kaydedilen anahtar ÖNCELİKLİ (settings/aiConfig; 5 dk cache,
     //    kayıt anında invalidateGeminiKeyCache ile tazelenir).
     if (adminDb) {
@@ -4470,6 +4486,7 @@ async function startServer() {
       timestamp: new Date().toISOString(),
       uptime: Math.floor(process.uptime()),
       env: process.env.NODE_ENV ?? 'development',
+      kip: calismaKipi(),
       firebase: firebaseOk,
       postgres: postgresOk,
       posta: posta.tamam,
@@ -4614,7 +4631,7 @@ async function startServer() {
   });
 
   paymentRoutes(app, {
-    getAdminDb: adminDbZorunlu, getBoss: () => boss, getStripeClient: () => stripeClient,
+    getAdminDb: adminDbZorunlu, getBoss: () => boss, getStripeClient: () => denemeMi() ? null : stripeClient,
     requireAuth, requireMfaVerified, requireStaff, paymentLimiter,
     reqActor, reqCompanyId, writeAuditLog, pgServerTimestamp,
     processStripeWebhook, getIyzicoCreds, iyzicoAuth, toPkiString, randStr,
@@ -4630,9 +4647,10 @@ async function startServer() {
     // «Yönetici rolüne yalnız Yönetici dokunur» (D11) ve iki adımlı doğrulama sıfırlama ucu (D10) — ayrıntı modülde.
     getUserRole, isSuperAdmin, mfaSifirla: mfaKaydiniSil,
     authYonetimi: {
-      createUser: (d) => getAuth().createUser(d),
-      deleteUser: (uid) => getAuth().deleteUser(uid),
-      generatePasswordResetLink: (email) => getAuth().generatePasswordResetLink(email),
+      // Deneme kipinde ikinci kat (birinci kat uçlardadır): kimlik deposuna yazan çağrı kipi ÇAĞRI anında okur.
+      createUser: (d) => denemeMi() ? Promise.reject(new DenemeKipiHatasi()) : getAuth().createUser(d),
+      deleteUser: (uid) => denemeMi() ? Promise.reject(new DenemeKipiHatasi()) : getAuth().deleteUser(uid),
+      generatePasswordResetLink: (email) => denemeMi() ? Promise.reject(new DenemeKipiHatasi()) : getAuth().generatePasswordResetLink(email),
     },
     // Müşteri hesabı (2026-10-21, H8): dış rol hesabı cari bağıyla açılır; silinirken önce erişim kapanır (ortak iptal örneği).
     iptal: magazaPanelIptal,

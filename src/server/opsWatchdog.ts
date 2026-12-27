@@ -16,6 +16,7 @@
  */
 import type { AdminDbLike } from './adminDbTypes.js';
 import { zamanla, isGunu } from './zamanla.js';
+import { denemeMi } from './calismaKipi.js';
 import { kosturucu, isDurumlari, suankiKosuId, type GovdeDonusu } from './isKosturucu.js';
 import { kosulariOku, zamanliIsleriDegerlendir } from './isKosulari.js';
 // Mağaza talep kontrolünün okudukları. Hiçbiri bu modülü (ve server.ts'i) içe
@@ -729,6 +730,8 @@ async function magazaTalepKontrolu(): Promise<{ ok: boolean; detail: string }> {
 }
 
 export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; checks: OpsCheckResult[]; stockRatio: number | null }> {
+  // Deneme kipi: hiçbir denetim koşmaz, `opsChecks` yazılmaz (G1 A3 madde 8).
+  if (denemeMi()) return { date: isGunu(new Date()), ok: false, checks: [], stockRatio: null };
   const checks: OpsCheckResult[] = [];
   // Kontrol SAYISINI yoruma / metne ELLE YAZMA (her eklemede bayatlar), ölç:
   //   grep -oE "add\('[a-z_]+'" src/server/opsWatchdog.ts | sort -u | wc -l
@@ -1295,12 +1298,14 @@ export async function donmusLoglariBuda(): Promise<{ silinen: number; kazanilanM
 
 export async function diskNobetcisi(zorla = false): Promise<{
   freeGB: number; totalGB: number; freePct: number; seviye: string; postaDenendi: boolean; hata?: string;
-  /** Posta bilerek kapalı: denenmedi, hata da değil. */
+  /** Posta (deneme kipinde nöbetçinin kendisi) bilerek kapalı: denenmedi, hata da değil. */
   atlandi?: 'kapali';
   /** Uyarının gittiği / gideceği alan adı (adres DÖNMEZ) ve alıcının kaynağı. */
   aliciAlani?: string; kaynak?: 'ortam' | 'yerel-kutu';
 }> {
   const bos = { freeGB: 0, totalGB: 0, freePct: 0, seviye: 'BILINMIYOR', postaDenendi: false };
+  // Deneme kipi: ölçüm de log budaması da yapılmaz (`zorla` dâhil).
+  if (denemeMi()) return { ...bos, atlandi: 'kapali' };
   try {
     const st = await fs.promises.statfs(process.platform === 'win32' ? 'C:\\' : '/');
     const totalGB = (st.blocks * st.bsize) / 1e9;
@@ -1397,6 +1402,7 @@ export async function diskNobetcisi(zorla = false): Promise<{
  */
 
 export async function runOpsWatchdogAndAlert(): Promise<GovdeDonusu> {
+  if (denemeMi()) return { sonuc: 'atlandi' };
   let result: Awaited<ReturnType<typeof runOpsWatchdog>>;
   try { result = await runOpsWatchdog(); } catch (e) { console.error('Ops watchdog hatası:', e); return { sonuc: 'hata', neden: 'adim-hatasi' }; }
 
@@ -1466,5 +1472,5 @@ export function initOpsWatchdog(d: OpsDeps): void {
     return { sonuc: 'hata', neden: r.seviye === 'BILINMIYOR' ? 'adim-hatasi' : 'posta-reddedildi' };
   };
   zamanla('7 * * * *', kosturucu('disk-nobetcisi', diskGovdesi));
-  setTimeout(() => { void kosturucu('disk-nobetcisi', diskGovdesi)(); }, 30_000);
+  if (!denemeMi()) setTimeout(() => { void kosturucu('disk-nobetcisi', diskGovdesi)(); }, 30_000);
 }

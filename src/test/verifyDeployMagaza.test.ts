@@ -475,6 +475,35 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — mağaza
   });
 });
 
+// ── Çalışma kipi sondası (G1 deneme yalıtımı A4): sağlık gövdesindeki `kip` ──────────────────────────────────────────────
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — sağlık gövdesinde çalışma kipi', { timeout: 60_000 }, () => {
+  const saglik = (ek: Record<string, unknown>): Senaryo => i => (i.yol === '/api/health'
+    ? json(200, { status: 'ok', postgres: true, uptime: 5, ...ek }, { 'ratelimit-remaining': String(kalanHak--) })
+    : null);
+
+  it('`kip: canli` → PASS', async () => {
+    const k = await post(saglik({ kip: 'canli' }));
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(k.kod).toBe(0);
+    expect(iceren(k.pass, 'çalışma kipi canli')).toHaveLength(1);
+  });
+
+  it.each([['deneme'], [''], [null]])('`kip: %j` → TEK FAIL', async kip => {
+    const k = await post(saglik({ kip }));
+    expect(k.kod).toBe(1);
+    expect(k.fail).toHaveLength(1);
+    expect(iceren(k.fail, 'çalışma kipi', 'beklenen canli')).toHaveLength(1);
+  });
+
+  it('alan yok (eski sunucu) → kontrol atlanır ve atlandığı yazılır; PASS / FAIL satırı yok', async () => {
+    const k = await post(saglik({}));
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(k.kod).toBe(0);
+    expect(iceren([...k.pass, ...k.fail], 'çalışma kipi')).toEqual([]);
+    expect(k.cikti).toContain('  --  çalışma kipi: sağlık gövdesinde kip alanı yok, atlandi');
+  });
+});
+
 // ── Müşteri / bayi ekranı sondaları (H19): aynı düzenek; bayi zinciri sahte sunucudan çıkarılınca betik KIRMIZI ──────────────
 describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — müşteri / bayi ekranı sondaları (H19)', { timeout: 60_000 }, () => {
   /** Bayi alt zinciri hiç bağlı değil (Tur 1 sunucusu yayında değil): istek dış zincirin köken kapısına düşer, köprü uçları 404. */

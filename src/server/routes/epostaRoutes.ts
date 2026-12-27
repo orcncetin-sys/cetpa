@@ -32,6 +32,7 @@ import type { Sema } from '../schemas.js';
 import { EmailSendSchema } from '../schemas.js';
 // Yaprak moduller — dongu yok.
 import { escapeHtml, isValidEmail } from '../eposta.js';
+import { denemeMi, DenemeKipiHatasi } from '../calismaKipi.js';
 import { postaYapilandirmasi } from '../smtpPosta.js';
 import { KAMPANYA_ALICI_TAVANI, postaNedeniMetni, type KampanyaNedeni, type PostaNedeni } from '../../lib/postaNedeni.js';
 import {
@@ -338,6 +339,8 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
       const lead = await musteriLeadiDogrula(musteriDeps, { kiraci, leadId });
       if (!lead.ok) { res.status(lead.kod).json({ success: false, error: lead.kod === 400 ? 'Geçerli bir cari seçin.' : 'Seçilen cari bulunamadı.' }); return; }
     }
+    // Deneme kipi: kimlik deposu ortaktır; kapılardan SONRA, herhangi bir yazmadan ÖNCE reddedilir (G1 A3 madde 6).
+    if (denemeMi()) { res.status(503).json({ success: false, error: new DenemeKipiHatasi().message }); return; }
     try {
       // Rastgele parola — kimseye gösterilmez; kullanıcı linkle kendininkini koyar.
       const geciciParola = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'[b % 55]).join('');
@@ -397,6 +400,8 @@ export function epostaRoutes(app: Express, C: EpostaRouteCtx): void {
     if (!(await yoneticiyeDokunabilir(req, veri.role))) { res.status(403).json(YONETICI_GEREKLI_YANITI); return; }
     // Dış rol hesabını da yalnız Yönetici (ya da süper yönetici) siler (H6).
     if (!(await disRolYonetebilir(req, veri.role))) { res.status(403).json(DIS_ROL_YONETICI_GEREKLI_YANITI); return; }
+    // Deneme kipi: bağ kapatma, iptal, Auth ve `users` yazımlarının HİÇBİRİ olmaz (G1 A3 madde 6).
+    if (denemeMi()) { res.status(503).json({ success: false, error: new DenemeKipiHatasi().message }); return; }
     try {
       // Dış rol (H8): ÖNCE erişim kapanır — bağ `kapali` → o kişinin mağaza belirteçleri ölür (ortak iptal) → Auth hesabı → `users`.
       // Yarıda kesilirse erişim zaten kapalıdır; bağ SİLİNMEZ (denetim izi). Bağ yoksa yazım da yoktur.

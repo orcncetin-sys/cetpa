@@ -80,6 +80,7 @@ import { networkInterfaces, hostname } from 'node:os';
 import type { MagazaBildirimHataSinifi } from '../lib/magazaTalep.js';
 import type { PostaNedeni } from '../lib/postaNedeni.js';
 import { isValidEmail } from './eposta.js';
+import { calismaKipi } from './calismaKipi.js';
 
 export type SmtpSonucu = { ok: true } | { ok: false; sinif: MagazaBildirimHataSinifi };
 export type SmtpKipi = 'kimlikli' | 'yerel' | 'kapali';
@@ -231,6 +232,8 @@ const oku = (ortam: NodeJS.ProcessEnv, ad: string): string => (ortam[ad] ?? '').
 
 /** Kip yalnız ortamdan belli olur (kendi adresleri gerekmez). */
 function kipOku(ortam: NodeJS.ProcessEnv): SmtpKipi {
+  // Deneme kipi bütün postayı kapatır (mağaza bildirimi süpürmeleri de yapılandırma kapısında durur).
+  if (calismaKipi(ortam) === 'deneme') return 'kapali';
   if (oku(ortam, 'MAGAZA_BILDIRIM').toLowerCase() === 'kapali') return 'kapali';
   // Kimlik bilgisinin yarısı bile yazılmışsa kimlikli kip hedeflenmiştir: eksik yarı bildirilir, yerel kipe DÜŞÜLMEZ.
   // Kip kararında yalnız boşluktan oluşan parola «yazılmamış» sayılır (USER ile simetrik); parolanın DEĞERİ yine kırpılmaz.

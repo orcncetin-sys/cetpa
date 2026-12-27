@@ -19,6 +19,7 @@ import { createHash } from 'crypto';
 import { jumpSurumOku } from './mikro/jumpSurum.js';
 // Stub tanımı TEK yerde (yaprak modül; şartname yeniden-deneme v3 K0a): yazan rotaların hata iletisi de aynı işlevi çağırır.
 import { mikroStubMu } from './mikro/yazimSecenegi.js';
+import { denemeMi, DenemeKipiHatasi } from './calismaKipi.js';
 
 export interface MikroDeps {
   /** `settings/mikro` dokumanini okumak icin. server.ts'te SONRADAN atanan bir
@@ -217,6 +218,8 @@ export const mikroTokenCacheMap = new Map<string, { access_token: string; expire
 const mikroTokenInflight = new Map<string, Promise<string>>();
 
 export async function getMikroToken(creds: MikroCreds): Promise<string> {
+  // Deneme kipi: önbellekteki belirteç de verilmez.
+  if (denemeMi()) throw new DenemeKipiHatasi();
   const cacheKey = `${creds.idmEmail}|${creds.alias}`;
   const now      = Date.now();
   const cached   = mikroTokenCacheMap.get(cacheKey);
@@ -593,6 +596,10 @@ export async function mikroPost(
   inMikro = false, // true → ekstra alanlar Mikro objesi İÇİNE konur (V17 evrak kalıbı)
   secenek?: MikroPostSecenek, // zamanAsimiMs → bu çağrıya özel signal; yoksa server.ts global 30 sn AYNEN
 ): Promise<{ ok: boolean; status: number; data: unknown; gonderilmedi?: true }> {
+  // Deneme kipi: okuyan yöntemler dâhil hiçbir çağrı çıkmaz. Kimlik çözümünden ÖNCE ve FIRLATMADAN, V17 dalının dönüş biçimiyle.
+  if (denemeMi()) {
+    return { ok: false, status: 501, data: { result: [{ IsError: true, ErrorMessage: new DenemeKipiHatasi().message }] }, gonderilmedi: true };
+  }
   // V17'de OLMAYAN metotları ağa hiç çıkarmadan, anlaşılır hatayla kes.
   // Çağıran kodun "yanıt geldi ama alan yok" durumuna düşüp `?? 0` ile sıfır
   // yazmasını engeller — cari bakiyeleri ve KDV özetini tam olarak bu kırıyordu.

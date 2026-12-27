@@ -34,7 +34,7 @@ describe('zamanla — İstanbul takvimi', () => {
     const is = () => {};
     const t = zamanla('7 * * * *', is);
     expect(schedule).toHaveBeenCalledWith('7 * * * *', is, { timezone: 'Europe/Istanbul' });
-    expect(typeof t.stop).toBe('function');
+    expect(typeof t?.stop).toBe('function');
   });
 
   it('isGunu: UTC anını İstanbul gününe yazar (YYYY-MM-DD)', () => {

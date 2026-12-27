@@ -45,6 +45,7 @@ export async function sunucuBaslat(): Promise<Sunucu> {
   process.env.SESSION_TOKEN_SECRET = randomBytes(24).toString('hex');
   process.env.UPLOAD_DIR = yuklemeDizini;
   delete process.env.SUPER_ADMIN_EMAILS;
+  delete process.env.CETPA_KIP;
   for (const ad of Object.keys(process.env)) {
     if (/^(STRIPE|RESEND|LUCA|SHOPIFY|SMTP|GEMINI|ANTHROPIC|MIKRO|IYZICO|TRENDYOL|HEPSIBURADA|DHL|UPS|FEDEX|YURTICI|MNG|ARAS|WHATSAPP|FIREBASE|GOOGLE_APPLICATION|OPS_|SERVER_TENANT_)/.test(ad)) delete process.env[ad];
   }
