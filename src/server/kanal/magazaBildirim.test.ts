@@ -292,7 +292,7 @@ describe('magazaBildirimIcerigi — serbest metin kaçışla, bağlantıya çevr
     expect(html).toContain('&quot;&gt;&lt;b&gt;sku&lt;/b&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(html).toContain('Marka &amp; Oğulları &#39;tek&#39;');
-    expect(html).not.toMatch(/<script|<img|<b>sku/);
+    expect(html).not.toMatch(/<script|<img|<b>sku/i);
   });
 
   it('HTML\'deki etiketler yalnız modülün kendi yazdıkları', () => {

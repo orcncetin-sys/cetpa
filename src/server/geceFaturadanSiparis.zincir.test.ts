@@ -235,7 +235,7 @@ describe('03:20 gece işi (gerçek kayıt, elle koşturuldu) — faturadan-sipar
     // Mikro'ya giden her istek SAHTE uca (LOKAL mod: belirteç sunucusuna istek yok). `fetch` sahte — hiçbir istek makineden çıkmaz.
     const mikroIstekleri = disari.filter(u => /mikro/i.test(u));
     expect(mikroIstekleri.length).toBeGreaterThan(0);
-    expect(mikroIstekleri.every(u => u.includes(MIKRO_TABAN)), mikroIstekleri.join('\n')).toBe(true);
+    expect(mikroIstekleri.every(u => u.slice(u.indexOf(' ') + 1).startsWith(MIKRO_TABAN + '/')), mikroIstekleri.join('\n')).toBe(true);
   });
 
   it('syncLog: TAM BİR sistem satırı (userId system, başarılı), notta G3a sayacı', async () => {

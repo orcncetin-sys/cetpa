@@ -31,7 +31,7 @@ interface Okuma { sekme: string; koleksiyon: string; kaynak: 'tablo' | 'kanca' |
 const KOLEKSIYON_ARAMA = /collection\(db, '([A-Za-z0-9_]+)'\)/g;
 const KOLEKSIYON_ONEK = /collection\(db, /g;
 const SEKME_ESIT_DEGIL = /activeTab !== '([a-z0-9-]+)'/;
-const SEKME_LISTE = /\[((?:\s*'[a-z0-9-]+'\s*,?)+)\s*\]\.includes\(activeTab\)/;
+const SEKME_LISTE = /\[((?:\s*'[a-z0-9-]+'(?:\s*,)?)+)\s*\]\.includes\(activeTab\)/;
 
 /** Çağrılanın adı (yalın tanımlayıcı ya da üye erişiminin son adı) `useEffect` / `useLayoutEffect` olan her çağrının ilk bağımsız değişkeninin metni. */
 function etkiGovdeleri(yol: string, tur: ts.ScriptKind): string[] {

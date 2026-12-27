@@ -988,17 +988,20 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
     else { const r = await probe(); add('ai_gemini', r.ok, r.detail); }
   } catch (e) { add('ai_gemini', false, e instanceof Error ? e.message : String(e)); }
 
-  // 8) SSL sertifika — kamuya SUNULAN sertifikanın kalan ömrü + host eşleşmesi.
+  // 8) SSL sertifika — kamuya SUNULAN sertifikanın kalan ömrü + host eşleşmesi + zincir doğrulaması.
   //    (Geçmiş arıza: Plesk default *.plesk.page sertifikası sunarken yeşil CI
   //    bunu haftalarca maskeledi.) rejectUnauthorized:false bilinçli — bozuk/
   //    uymayan sertifikayı hata yerine BULGU olarak raporlamak istiyoruz.
   try {
     const host = 'app.cetpa.com.tr';
-    const cert = await new Promise<{ valid_to?: string; subject?: { CN?: string }; subjectaltname?: string }>((resolve, reject) => {
+    const { cert, zincirHatasi } = await new Promise<{ cert: { valid_to?: string; subject?: { CN?: string }; subjectaltname?: string }; zincirHatasi: string | null }>((resolve, reject) => {
       const sock = tls.connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: 8000 }, () => {
         const c = sock.getPeerCertificate();
+        // `authorizationError` çalışma anında DİZE kodudur; tür tanımı `Error` der: ikisi de karşılanır.
+        const hata: unknown = sock.authorized ? null : sock.authorizationError;
+        const zincirHatasi = sock.authorized ? null : hata instanceof Error ? hata.message : String(hata);
         sock.end();
-        resolve(c as never);
+        resolve({ cert: c as never, zincirHatasi });
       });
       sock.on('error', reject);
       sock.on('timeout', () => { sock.destroy(); reject(new Error('TLS bağlantı zaman aşımı')); });
@@ -1007,9 +1010,10 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
     const cn = cert.subject?.CN ?? '';
     const san = cert.subjectaltname ?? '';
     const hostMatch = san.includes(host) || cn === host || san.includes('*.cetpa.com.tr') || cn === '*.cetpa.com.tr';
-    add('ssl_cert', days > 14 && hostMatch,
+    add('ssl_cert', days > 14 && hostMatch && zincirHatasi === null,
       `${cn || 'CN?'} — ${days.toFixed(0)} gün kaldı` +
-      (hostMatch ? '' : ` — SERTİFİKA ${host} İLE UYUŞMUYOR (Plesk default cert olabilir)`));
+      (hostMatch ? '' : ` — SERTİFİKA ${host} İLE UYUŞMUYOR (Plesk default cert olabilir)`) +
+      (zincirHatasi === null ? '' : ` — zincir doğrulanamadı: ${zincirHatasi}`));
   } catch (e) { add('ssl_cert', false, 'TLS bağlantısı kurulamadı: ' + (e instanceof Error ? e.message : String(e))); }
 
   // 9) Disk doluluğu — yedekler (C:\cetpa\backups) + WAL + loglar birikirse

@@ -34,8 +34,7 @@ function izinTablosu(): string {
 
 /** Bir sekmenin izin satırındaki roller: `{ full: ['Admin', …], readonly: […] }` (sıralı — sıra farkı kural farkı değildir). */
 function roller(sekme: string): { full: string[]; readonly: string[] } | null {
-  const anahtar = sekme.replace(/[-]/g, '\\-');
-  const m = izinTablosu().match(new RegExp(`^\\s*(?:'${anahtar}'|${anahtar}):\\s*\\{\\s*full:\\s*\\[([^\\]]*)\\],\\s*readonly:\\s*\\[([^\\]]*)\\]\\s*\\}`, 'm'));
+  const m = izinTablosu().match(new RegExp(`^\\s*(?:'${sekme}'|${sekme}):\\s*\\{\\s*full:\\s*\\[([^\\]]*)\\],\\s*readonly:\\s*\\[([^\\]]*)\\]\\s*\\}`, 'm'));
   if (!m) return null;
   const ayikla = (x: string) => [...x.matchAll(/UserRole\.(\w+)/g)].map(r => r[1]).sort();
   return { full: ayikla(m[1]), readonly: ayikla(m[2]) };

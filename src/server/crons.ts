@@ -20,6 +20,7 @@
  * pgServerTimestamp) server.ts'te kaldigi icin DI ile geciyor.
  */
 import { smtpIletiGonder, postaYapilandirmasi } from './smtpPosta.js';
+import { escapeHtml } from './eposta.js';
 import { postaKosuNedeni } from '../lib/postaNedeni.js';
 import type { AdminDbLike, AdminDocRef, DocDaralt } from './adminDbTypes.js';
 import { zamanla, IS_SAAT_DILIMI } from './zamanla.js';
@@ -534,7 +535,7 @@ if (etkinMi('haftalik-rapor')) {
           <td style="padding:14px 0;">
             <span style="font-size:12px;color:#86868b;text-transform:uppercase;letter-spacing:.5px;">Düşük Stok Uyarısı</span><br>
             <span style="font-size:28px;font-weight:800;color:${lowStock.length > 0 ? '#ef4444' : '#10b981'};">${lowStock.length} ürün</span>
-            ${lowStock.length > 0 ? `<p style="font-size:11px;color:#86868b;margin:4px 0 0;">${lowStock.slice(0, 5).map(i => i.name as string).join(', ')}${lowStock.length > 5 ? ' …' : ''}</p>` : ''}
+            ${lowStock.length > 0 ? `<p style="font-size:11px;color:#86868b;margin:4px 0 0;">${lowStock.slice(0, 5).map(i => escapeHtml(i.name)).join(', ')}${lowStock.length > 5 ? ' …' : ''}</p>` : ''}
           </td>
         </tr>
       </table>

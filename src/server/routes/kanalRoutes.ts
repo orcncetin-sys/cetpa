@@ -20,6 +20,7 @@
  */
 import type { Express, Request, RequestHandler, Response } from 'express';
 import type { AdminDbLike } from '../adminDbTypes.js';
+import { GECERSIZ_MAGAZA_ILETISI, magazaAlani } from '../kanal/magazaAlani.js';
 // Node yerlesigi — server.ts'e bagimlilik degil (dongu yok).
 
 /** Amazon SP-API kimlik bilgileri (rakip fiyat aramasi icin). */
@@ -79,26 +80,11 @@ export function kanalRoutes(app: Express, C: KanalRouteCtx): void {
       return res.status(400).json({ error: 'Shopify ürün/sipariş senkronu bu sunucuda yapılandırılmamış (erişim belirteci sunucu ortamında tanımlı değil).' });
     }
 
-    // Clean up domain if it has https://
-    storeDomain = storeDomain.replace(/^https?:\/{2}/, '').replace(/\/$/, '');
-
-    // If the user accidentally pasted an email or service account into the domain secret
-    if (storeDomain.includes('@')) {
-      storeDomain = 'cetpa.myshopify.com';
+    const magaza = magazaAlani(storeDomain);
+    if (!magaza) {
+      return res.status(400).json({ error: GECERSIZ_MAGAZA_ILETISI });
     }
-
-    // Ensure the domain is properly formatted
-    if (storeDomain.includes('cetpa.com.tr')) {
-      storeDomain = 'cetpa.myshopify.com';
-    } else if (!storeDomain.includes('myshopify.com')) {
-      storeDomain = `${storeDomain}.myshopify.com`;
-    }
-
-    // SSRF / token sızıntısı engeli: accessToken yalnız geçerli <shop>.myshopify.com
-    // host'una gönderilebilir (önce `includes('myshopify.com')` bypass'lanabiliyordu).
-    if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(storeDomain)) {
-      return res.status(400).json({ error: 'Geçersiz Shopify mağaza alan adı (yalnız *.myshopify.com).' });
-    }
+    storeDomain = magaza;
 
     try {
       console.log(`Syncing with Shopify: ${storeDomain}`);
@@ -150,15 +136,13 @@ export function kanalRoutes(app: Express, C: KanalRouteCtx): void {
   // Muhasebe ve Satın Alma (b2b / crm sekmelerinde salt okunur) — «Dönüştür» düğmesi bu rollerde çizilmez.
   app.post('/api/shopify/draft-order', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('orders', 'write'), async (req: Request, res: Response) => {
     const accessToken = process.env.SHOPIFY_ACCESS_TOKEN;
-    const storeDomain = (() => {
-      const raw = process.env.SHOPIFY_STORE_DOMAIN || 'cetpa.myshopify.com';
-      if (raw.includes('@')) return 'cetpa.myshopify.com';
-      if (raw.includes('myshopify.com')) return raw;
-      return `${raw.replace(/^www\./, '').replace(/\.com.*/, '')}.myshopify.com`;
-    })();
+    const storeDomain = magazaAlani(process.env.SHOPIFY_STORE_DOMAIN || 'cetpa.myshopify.com');
 
     if (!accessToken) {
       return res.status(400).json({ error: 'Shopify credentials missing.' });
+    }
+    if (!storeDomain) {
+      return res.status(400).json({ error: GECERSIZ_MAGAZA_ILETISI });
     }
 
     try {

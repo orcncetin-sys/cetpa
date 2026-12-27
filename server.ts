@@ -74,6 +74,7 @@ import { genelAdresKati, guvenliIstek, DisIstekHatasi } from './src/server/guven
 import { disIstekIletisi } from './src/server/disIstekIletisi.js';
 import { shopifyRoutes, shopifyIsiIsle } from './src/server/routes/shopifyRoutes.js';
 import { BAGLANTI_KOLEKSIYONU, baglantiKaydi } from './src/server/kanal/shopifyBaglanti.js';
+import { GECERSIZ_MAGAZA_ILETISI, magazaAlani } from './src/server/kanal/magazaAlani.js';
 import { MAGAZA_KAYNAGI } from './src/server/kanal/shopifyEsleme.js';
 import { takipAdresi } from './src/utils/siparisler/teslimatAdresi.js';
 import pg from "pg";
@@ -2038,7 +2039,7 @@ async function startServer() {
     // Request id ile logla (P16) + istemciye de ver ki destek talebinde eşlensin.
     const dbErr = (e: unknown, res: Response, op: string, coll: string, req?: Request) => {
       const rid = req ? (req as Request & { rid?: string }).rid : undefined;
-      console.error(`[/api/db ${op} ${coll}]${rid ? ` rid=${rid}` : ''}`, (e as Error).message);
+      console.error('[/api/db %s %s]%s', op, coll, rid ? ' rid=' + rid : '', (e as Error).message);
       res.status(500).json({ error: 'Veritabanı işlemi başarısız.', ...(rid ? { requestId: rid } : {}) });
     };
     // Yetki kapısı — yetkisizse 403 döner ve true verir (çağıran return etmeli).
@@ -3488,7 +3489,14 @@ async function startServer() {
       const shopifyDomain = process.env.SHOPIFY_STORE_DOMAIN || 'cetpa.myshopify.com';
       const shopifyBySku = new Map<string, { sku: string; productId: number; variantId: number; title: string }>();
       if (shopifyToken) {
-        let pageUrl: string | null = `https://${shopifyDomain}/admin/api/2024-01/products.json?limit=250&fields=id,title,variants`;
+        // Geçersiz alanda dış istek de eşleme yazımı da yok. Ham ortam değeri günlüğe BASILMAZ.
+        const alan = magazaAlani(shopifyDomain);
+        if (!alan) {
+          console.warn('[sku-mapping] Mağaza alan adı geçersiz; eşleme yazılmadı.');
+          return res.status(400).json({ success: false, error: GECERSIZ_MAGAZA_ILETISI });
+        }
+        const koken = new URL(`https://${alan}`).origin;
+        let pageUrl: string | null = `https://${alan}/admin/api/2024-01/products.json?limit=250&fields=id,title,variants`;
         let pages = 0;
         while (pageUrl && pages < 20) {
           const r: globalThis.Response = await fetch(pageUrl, { headers: { 'X-Shopify-Access-Token': shopifyToken } });
@@ -3503,6 +3511,11 @@ async function startServer() {
           const linkHeader = r.headers.get('link') || '';
           const nextMatch = linkHeader.match(/<([^>]+)>;\s*rel="next"/);
           pageUrl = nextMatch ? nextMatch[1] : null;
+          // Belirteç yalnız mağazanın kendi kökenine gider. Eşleme yazımından ÖNCE hata: yarım ürün listesiyle yazılırsa
+          // kalan kalemler «eşleşmedi» diye ezilirdi.
+          if (pageUrl && (!URL.canParse(pageUrl) || new URL(pageUrl).origin !== koken)) {
+            throw new Error('Shopify sonraki sayfa adresi mağaza alan adıyla eşleşmiyor.');
+          }
           pages++;
         }
       }

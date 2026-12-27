@@ -182,7 +182,7 @@ describe('magazaRevizeIcerigi — ne var', () => {
     expect(html).toContain('Revize zamanı: 10.10.2026 11:41 (İstanbul saati) · Revize eden: Ayşe Yılmaz');
     expect(html).toContain('<li>Müşteri bilgileri</li><li>Not</li><li>Teyit edilen kalemler</li>');
     expect(html.match(/<a /g)).toHaveLength(1);
-    expect(html).toContain(`<a href="${ERP_ADRESI.replace('&', '&amp;')}">`);
+    expect(html).toContain(`<a href="${ERP_ADRESI}">`);
   });
 
   it.each([

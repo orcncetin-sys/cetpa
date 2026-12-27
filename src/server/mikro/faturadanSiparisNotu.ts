@@ -21,7 +21,7 @@ export function kaynaksizNotu(adet: number, adlar: readonly string[]): string {
   return `⚠ ${adet} ${KAYNAKSIZ_GOVDE}: ${ilkBes(adlar)} — durum değiştirilmedi`;
 }
 
-const KAYNAKSIZ_DESENI = new RegExp(`⚠ (\\d+) ${KAYNAKSIZ_GOVDE.replace(/[()]/g, '\\$&')}:`);
+const KAYNAKSIZ_DESENI = new RegExp(`⚠ (\\d+) ${KAYNAKSIZ_GOVDE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:`);
 
 /** Özetteki kaynaksız MF siparişi SAYISI; parça yoksa `null` (0 DEĞİL: «yok» ile «okunamadı» karışmasın). */
 export function kaynaksizAdetiOku(ozet: unknown): number | null {
