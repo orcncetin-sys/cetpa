@@ -35,6 +35,7 @@ export interface KullaniciBelgesi {
  * ÜÇ tarama da bunu çağırır — ayrı kopyalar ayrışırdı (üçüncüsü ilk düzeltmede unutulmuş, eski kuralla kalmıştı):
  * `serverTenantId` (server.ts), `cronCompanyId` (crons.ts — saatlik + gece stok / cari işleri) ve `sqlSenkronHedefTenant`
  * (routes/mikroRoutes.ts — gece ve aylık SQL senkronu). Çit: kiraciOrtami.test.ts «bağlantı çiti» (elle kurulan kiracı kümesi yok).
+ * Dördüncü çağıran (27.12.2026): bekçinin firma yedeği kontrolü (opsWatchdog.ts `backup_tenants`), firma kümesini bununla çıkarır.
  */
 export function rolluKiracilar(belgeler: Iterable<KullaniciBelgesi>): string[] {
   const kume = new Set<string>();

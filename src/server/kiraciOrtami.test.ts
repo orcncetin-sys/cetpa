@@ -91,7 +91,7 @@ describe('taramadanKiraci — `users` taramasında yalnız ROLÜ olan belgeler s
   });
 });
 
-describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `serverTenantId`, crons.ts `cronCompanyId`, mikro/gece.ts `sqlSenkronHedefTenant`)', () => {
+describe('bağlantı çiti: ÜÇ tarama ve bekçinin firma kümesi AYNI yardımcıdan (server.ts `serverTenantId`, crons.ts `cronCompanyId`, mikro/gece.ts `sqlSenkronHedefTenant`, opsWatchdog.ts `backup_tenants`)', () => {
   const kok = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const sunucu = readFileSync(join(kok, 'server.ts'), 'utf8');
   const cronlar = readFileSync(join(kok, 'src', 'server', 'crons.ts'), 'utf8');
@@ -136,9 +136,9 @@ describe('bağlantı çiti: ÜÇ tarama da AYNI yardımcıdan (server.ts `server
     // Desen eski kopyayı GERÇEKTEN tanıyor (çit boş yere geçmesin): tabandaki üç gövdenin biçimi.
     expect(ELLE_KUME.test("const cids = new Set(snap.docs.map(d => (d.data().companyId as string) || d.id));")).toBe(true);
     expect(ELLE_KUME.test("const cids = new Set<string>(snap.docs.map((d: { data: () => Record<string, unknown>; id: string }) =>\n        (d.data().companyId as string) || d.id));")).toBe(true);
-    // Taramayı yapan yerler tam olarak bu üçü (yardımcıyı çağıran dosyalar).
+    // Yardımcıyı çağıran dosyalar tam olarak bunlar: üç tarama ve bekçinin firma yedeği kontrolü.
     const cagiran = dosyalar.filter(yol => /\b(rolluKiracilar|taramadanKiraci)\(/.test(readFileSync(yol, 'utf8'))).map(yol => yol.slice(kok.length + 1)).sort();
-    expect(cagiran).toEqual(['server.ts', 'src/server/crons.ts', 'src/server/kiraciOrtami.ts', 'src/server/routes/mikro/gece.ts']);
+    expect(cagiran).toEqual(['server.ts', 'src/server/crons.ts', 'src/server/kiraciOrtami.ts', 'src/server/opsWatchdog.ts', 'src/server/routes/mikro/gece.ts']);
   });
 
   it('`serverTenantId`: ortam → `users` taraması → `taramadanKiraci(...)`; elle kurulmuş kiracı kümesi yok', () => {

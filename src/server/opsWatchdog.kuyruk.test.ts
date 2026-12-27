@@ -35,7 +35,7 @@ vi.mock('./smtpPosta.js', () => ({
 }));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
-vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
+vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn(), rolluKiracilar: vi.fn(() => []) }));
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {
   const { EventEmitter } = await import('events');
@@ -151,11 +151,17 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+/**
+ * Kuyruk kontrolünün SAHİP okumaları (`users/<uid>`). `users/*` koleksiyon okuması bu kontrole ait değildir: aynı koşuda firma
+ * yedeği kontrolü (`backup_tenants`) firma kümesini çıkarmak için kullanıcı koleksiyonunu bir kez okur.
+ */
+const sahipOkumalari = (okumalar: string[]): string[] => okumalar.filter(o => o.startsWith('users/') && o !== 'users/*');
+
 describe('retry_queue — boş ve temiz kuyruk', () => {
   it('boş kuyruk → YEŞİL; iki yeni sayaç sıfır, yönlendirme cümlesi yok; kullanıcı kaydı okunmaz', async () => {
     const m = await kos();
     expect(m).toEqual({ key: 'retry_queue', ok: true, detail: 'bekleyen 0 (24s+ takılı 0; damgasız eski 0, sahibi gönderemeyen 0), ölü 0' });
-    expect(durum.okumalar.filter(o => o.startsWith('users/'))).toEqual([]);
+    expect(sahipOkumalari(durum.okumalar)).toEqual([]);
   });
 
   it('sahibi gönderebilen taze işler → YEŞİL; iki sayaç sıfır', async () => {
@@ -203,7 +209,9 @@ describe('retry_queue — kendiliğinden çözülmeyen iki sınıf AYRI sayılı
     ]);
     const m = await kos();
     expect(m.detail).toContain('sahibi gönderemeyen 3');
-    expect(durum.okumalar.filter(o => o.startsWith('users/'))).toEqual(['users/ik']);
+    expect(sahipOkumalari(durum.okumalar)).toEqual(['users/ik']);
+    // Aynı koşudaki TEK koleksiyon okuması firma yedeği kontrolünündür; kuyruk kontrolü koleksiyonu okursa bu sayı artar.
+    expect(durum.okumalar.filter(o => o === 'users/*')).toEqual(['users/*']);
   });
 
   it('iş kimliği BELGEDEN okunur: gövdesinde başka kimlik taşıyan iş kendi belge kimliğiyle sınıflanır', async () => {
@@ -254,7 +262,7 @@ describe('retry_queue — geçti / kaldı koşulu DEĞİŞMEDİ', () => {
       durum.okumalar = [];
       const m = await kos();
       expect(m, isi[0]).toEqual({ key: 'retry_queue', ok: false, detail: BEKLENEN });
-      expect(durum.okumalar.filter(o => o.startsWith('users/')), isi[0]).toEqual([]);   // sınıflanmayan işin sahibi okunmaz
+      expect(sahipOkumalari(durum.okumalar), isi[0]).toEqual([]);   // sınıflanmayan işin sahibi okunmaz
     }
   });
 

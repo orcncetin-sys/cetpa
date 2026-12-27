@@ -17,7 +17,7 @@ interface RuntimeInfo {
 }
 
 const KEY_LABEL: Record<string, { tr: string; en: string }> = {
-  backup_db: { tr: 'DB yedeği (offsite)', en: 'DB backup (offsite)' },
+  backup_db: { tr: 'Yerel tam döküm', en: 'Local full dump' },
   backup_uploads: { tr: 'Uploads yedeği', en: 'Uploads backup' },
   mikro_sync: { tr: 'Mikro senkron', en: 'Mikro sync' },
   stock_ratio: { tr: 'Stok oranı', en: 'Stock ratio' },
@@ -26,7 +26,7 @@ const KEY_LABEL: Record<string, { tr: string; en: string }> = {
   magaza_talep: { tr: 'Mağaza talep bildirimi', en: 'Store request notification' },
   zamanli_isler: { tr: 'Zamanlanmış işler', en: 'Scheduled jobs' },
   uyari_hatti: { tr: 'Uyarı postası hattı', en: 'Alert mail path' },
-  backup_tenants: { tr: 'Kiracı yedekleri', en: 'Tenant backups' },
+  backup_tenants: { tr: 'Firma yedeği (sunucu dışı)', en: 'Company backup (off-server)' },
   ai_gemini: { tr: 'Gemini AI sağlığı', en: 'Gemini AI health' },
 };
 

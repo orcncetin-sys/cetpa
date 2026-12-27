@@ -25,7 +25,7 @@ vi.mock('./smtpPosta.js', () => ({
 }));
 vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTakipSayaclari: vi.fn() }));
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
-vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
+vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn(), rolluKiracilar: vi.fn(() => []) }));
 const isGunuHatasi = vi.hoisted(() => ({ firlat: false }));
 vi.mock('./zamanla.js', async (asil) => {
   const g = await asil<typeof import('./zamanla')>();

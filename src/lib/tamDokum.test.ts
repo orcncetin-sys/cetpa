@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { parse } from 'pg-connection-string';
-import { pgDumpAdaylari, baglantiOrtami, dokumAlinsinMi, silinecekDokumler } from './tamDokum';
+import { pgDumpAdaylari, baglantiOrtami, dokumAlinsinMi, silinecekDokumler, tamDokumHukmu } from './tamDokum';
 
 const GIB = 1024 ** 3;
 const DAKIKA = 60_000;
@@ -161,5 +161,112 @@ describe('silinecekDokumler', () => {
     const yabanci = ['durum.json', 'durum.json.tmp', 'cetpa_db_ornek.dump', 'cetpa_tam_ornek.txt', 'x_cetpa_tam_1.dump']
       .map(a => dosya(a, SIMDI - 30 * GUN, 10 * GIB));
     expect(sil([...yabanci, dokum('a', SIMDI - GUN), dokum('b', SIMDI - 2 * GUN)])).toEqual([]);
+  });
+});
+
+describe('tamDokumHukmu', () => {
+  const SAAT = 60 * DAKIKA;
+  const MB = 1024 ** 2;
+  /** `ad` işlevin girdisi değildir; ayrıntıya dosya adı sızarsa aşağıdaki denetim görsün diye verilir. */
+  const dokum = (yasMs: number, bayt = 3 * MB) => ({ ad: 'cetpa_tam_ornek.dump', bayt, zamanMs: SIMDI - yasMs });
+  const durum = (sonuc: string, yasMs: number) => ({ zaman: new Date(SIMDI - yasMs).toISOString(), sonuc });
+  const hukum = (d: ReturnType<typeof durum> | null, dokumler: ReturnType<typeof dokum>[]) => {
+    const sonuc = tamDokumHukmu({ durum: d, dokumler, simdiMs: SIMDI });
+    for (const parca of ['/', '\\', '.dump']) expect(sonuc.ayrinti).not.toContain(parca);
+    return sonuc;
+  };
+  const METINLER = [
+    ['pg_dump-yok', 'pg_dump bulunamadı'],
+    ['pg_dump-cikis', 'pg_dump hata ile çıktı'],
+    ['pg_dump-sure', 'pg_dump süre sınırını aştı'],
+    ['adres-okunamadi', 'veritabanı adresi okunamadı'],
+    ['disk-yetersiz', 'boş disk alanı yetersiz, döküm alınmadı'],
+    ['disk-olculemedi', 'boş disk alanı ölçülemedi, döküm alınmadı'],
+    ['kucuk-dokum', 'döküm beklenenden küçük çıktı'],
+    ['yazilamadi', 'yedek klasörüne yazılamadı'],
+  ];
+  const KOSMADI = 'döküm yok; gece görevi henüz koşmadı ya da döküm üretmedi';
+
+  it('döküm yok, durum yok: kırmızı', () => {
+    expect(hukum(null, [])).toEqual({ ok: false, ayrinti: KOSMADI });
+  });
+
+  it.each(METINLER)('döküm yok, sonuç %s: kırmızı, sınıfın metniyle', (sonuc, metin) => {
+    expect(hukum(durum(sonuc, SAAT), [])).toEqual({ ok: false, ayrinti: `döküm yok; ${metin}` });
+  });
+
+  it('döküm yok ve sonuç hata sınıfı değil: neden yazılmaz, koşmadı denir', () => {
+    for (const sonuc of ['tamam', 'uydurma', 'constructor']) {
+      expect(hukum(durum(sonuc, SAAT), [])).toEqual({ ok: false, ayrinti: KOSMADI });
+    }
+  });
+
+  it('5 saatlik döküm ve tamam: yeşil; yaş, boyut, adet ve toplam yazılır', () => {
+    // En yeni döküm listenin ortasında: sıra girdiye değil zamana göre.
+    const dokumler = [dokum(29 * SAAT, 2 * MB), dokum(5 * SAAT, 3 * MB), dokum(53 * SAAT, MB)];
+    expect(hukum(durum('tamam', 5 * SAAT), dokumler))
+      .toEqual({ ok: true, ayrinti: 'son döküm 5 saat önce, 3.0 MB; tutulan 3 döküm, toplam 6.0 MB' });
+  });
+
+  it('25 saat 59 dakika yeşil, tam 26 saat kırmızı', () => {
+    const once = 26 * SAAT - DAKIKA;
+    expect(hukum(durum('tamam', once), [dokum(once)]).ok).toBe(true);
+    expect(hukum(durum('tamam', 26 * SAAT), [dokum(26 * SAAT)]))
+      .toEqual({ ok: false, ayrinti: 'son döküm 26 saat önce; gece görevi son 26 saatte döküm üretmedi' });
+  });
+
+  it('29 saatlik döküm ve tamam: kırmızı, tamam neden olarak yazılmaz', () => {
+    const sonuc = hukum(durum('tamam', 29 * SAAT), [dokum(29 * SAAT)]);
+    expect(sonuc).toEqual({ ok: false, ayrinti: 'son döküm 29 saat önce; gece görevi son 26 saatte döküm üretmedi' });
+    expect(sonuc.ayrinti).not.toContain('tamam');
+  });
+
+  it('bayat döküm, durum yok: görev döküm üretmedi denir', () => {
+    expect(hukum(null, [dokum(29 * SAAT)]).ayrinti)
+      .toBe('son döküm 29 saat önce; gece görevi son 26 saatte döküm üretmedi');
+  });
+
+  it('bayat döküm ve ondan yeni hata kaydı: hatanın metni; eski hata kaydı neden sayılmaz', () => {
+    expect(hukum(durum('pg_dump-sure', 5 * SAAT), [dokum(29 * SAAT)]))
+      .toEqual({ ok: false, ayrinti: 'son döküm 29 saat önce; pg_dump süre sınırını aştı' });
+    expect(hukum(durum('pg_dump-sure', 53 * SAAT), [dokum(29 * SAAT)]).ayrinti)
+      .toBe('son döküm 29 saat önce; gece görevi son 26 saatte döküm üretmedi');
+  });
+
+  it('9 KB döküm taze olsa da kırmızı; 10.240 bayt yeşil, bir eksiği kırmızı', () => {
+    const boyut = (bayt: number) => hukum(durum('tamam', SAAT), [dokum(SAAT, bayt)]).ok;
+    expect(boyut(9 * 1024)).toBe(false);
+    expect(boyut(10_239)).toBe(false);
+    expect(boyut(10_240)).toBe(true);
+  });
+
+  it.each(METINLER)('taze döküm ve ondan yeni %s: kırmızı, sınıfın metniyle', (sonuc, metin) => {
+    expect(hukum(durum(sonuc, SAAT), [dokum(5 * SAAT)]))
+      .toEqual({ ok: false, ayrinti: `son koşu başarısız: ${metin}; eldeki döküm 5 saat önceki` });
+  });
+
+  it('taze döküm ve ondan eski hata kaydı: yeşil, durum güncel değil', () => {
+    expect(hukum(durum('disk-yetersiz', 29 * SAAT), [dokum(5 * SAAT)])).toEqual({
+      ok: true, ayrinti: 'son döküm 5 saat önce, 3.0 MB; tutulan 1 döküm, toplam 3.0 MB; durum kaydı güncel değil',
+    });
+  });
+
+  it('durum dökümden 5 dakikadan az önceyse aynı koşunun sayılır', () => {
+    const ok = (fark: number) => hukum(durum('yazilamadi', 5 * SAAT + fark), [dokum(5 * SAAT)]).ok;
+    expect(ok(5 * DAKIKA - 1000)).toBe(false);
+    expect(ok(5 * DAKIKA)).toBe(true);
+  });
+
+  it('taze döküm, durum yok: yeşil, durum kaydı yok', () => {
+    expect(hukum(null, [dokum(5 * SAAT)])).toEqual({
+      ok: true, ayrinti: 'son döküm 5 saat önce, 3.0 MB; tutulan 1 döküm, toplam 3.0 MB; durum kaydı yok',
+    });
+  });
+
+  it.each(['constructor', 'uydurma'])('sözlükte olmayan sonuç (%s) aynen yazılmaz', sonuc => {
+    expect(hukum(durum(sonuc, SAAT), [dokum(5 * SAAT)]))
+      .toEqual({ ok: false, ayrinti: 'son koşu başarısız: bilinmeyen neden; eldeki döküm 5 saat önceki' });
+    expect(hukum(durum(sonuc, SAAT), [dokum(29 * SAAT)]))
+      .toEqual({ ok: false, ayrinti: 'son döküm 29 saat önce; bilinmeyen neden' });
   });
 });

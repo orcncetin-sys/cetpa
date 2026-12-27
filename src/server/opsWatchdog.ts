@@ -25,7 +25,8 @@ import { kosulariOku, zamanliIsleriDegerlendir } from './isKosulari.js';
 import {
   smtpYapilandirmasi, smtpDogrula, smtpIletiGonder, postaSondasi, postaYapilandirmasi, uyariAlicisi, magazaKutusu,
 } from './smtpPosta.js';
-import { ortamdanKiraci } from './kiraciOrtami.js';
+import { ortamdanKiraci, rolluKiracilar } from './kiraciOrtami.js';
+import { tamDokumHukmu } from '../lib/tamDokum.js';
 import { bakimKilidiDenetimi, bakimKilidiVar } from './bakimKilidi.js';
 import { BEKCI_CEKIRDEK_SQL, CEKIRDEK_HATA_SQL, DIS_ROL_KAYDI_SQL } from './istemciHatasiBelgesi.js';
 import { magazaSayaclari, magazaTakipSayaclari } from './routes/magazaRoutes.js';
@@ -337,6 +338,46 @@ function hataKodu(e: unknown): string {
   if (typeof e !== 'object' || e === null) return 'bilinmeyen hata';
   const h = e as { code?: unknown; name?: unknown };
   return guvenli(h.code) ?? guvenli(h.name) ?? 'bilinmeyen hata';
+}
+
+/** Gece görevinin durum kaydı. Yoksa, okunamıyorsa ya da biçimi tutmuyorsa `null`; hata iletisi hiçbir yere yazılmaz. */
+function dokumDurumu(dosya: string): { zaman: string; sonuc: string } | null {
+  try {
+    const veri: unknown = JSON.parse(fs.readFileSync(dosya, 'utf8'));
+    if (typeof veri !== 'object' || veri === null) return null;
+    const { zaman, sonuc } = veri as { zaman?: unknown; sonuc?: unknown };
+    return typeof zaman === 'string' && typeof sonuc === 'string' ? { zaman, sonuc } : null;
+  } catch { return null; }
+}
+
+/**
+ * `backup_db`: gece yedeğinin yerel tam dökümünün yaşı ve sonucu (hüküm: lib/tamDokum `tamDokumHukmu`). Yalnız OKUR.
+ * Klasör KOŞU ANINDA okunur. `existsSync` KULLANILMAZ: izin hatasını da «yok» gösterirdi. Ayrıntıya yol, dosya adı,
+ * ham hata iletisi yazılmaz.
+ */
+function yerelDokumKontrolu(): { ok: boolean; detail: string } {
+  const tam = path.join(process.env.BACKUP_DIR || 'C:\\cetpa\\backups', 'tam');
+  const okunamadi = { ok: false, detail: 'yedek klasörü okunamadı (hizmet hesabının izni)' };
+  const yokMu = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === 'ENOENT';
+  let girdiler: fs.Dirent[] = [];
+  try {
+    girdiler = fs.readdirSync(tam, { withFileTypes: true });
+  } catch (e) {
+    if (!yokMu(e)) return okunamadi;
+  }
+  const dokumler: { bayt: number; zamanMs: number }[] = [];
+  for (const g of girdiler) {
+    if (!g.isFile() || !g.name.startsWith('cetpa_tam_') || !g.name.endsWith('.dump')) continue;
+    try {
+      const s = fs.statSync(path.join(tam, g.name));
+      dokumler.push({ bayt: s.size, zamanMs: s.mtimeMs });
+    } catch (e) {
+      // Listeleme ile okuma arasında silinen dosya (saklama kuralı) atlanır.
+      if (!yokMu(e)) return okunamadi;
+    }
+  }
+  const hukum = tamDokumHukmu({ durum: dokumDurumu(path.join(tam, 'durum.json')), dokumler, simdiMs: Date.now() });
+  return { ok: hukum.ok, detail: hukum.ayrinti };
 }
 
 /** Ortam değişkeni ADI biçiminde olmayan değer ayrıntıya girmez (`ANAHTAR=değer` gibi bir metin sızmasın). */
@@ -694,12 +735,23 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
   const add = (key: string, ok: boolean, detail: string) => { checks.push({ key, ok, detail }); };
   const hoursAgo = (t: number) => (Date.now() - t) / 3_600_000;
 
+  // 1) Yerel tam döküm (`backup_db`): gece görevinin sunucudaki dökümü. Sunucu dışı kopya AYRI satırdır (aşağıda).
+  try {
+    const sonuc = deps().getPgPool() ? yerelDokumKontrolu() : { ok: true, detail: 'deps().getPgPool() yok, atlandı' };
+    add('backup_db', sonuc.ok, sonuc.detail);
+  } catch (e) {
+    add('backup_db', false, `kontrol edilemedi: ${hataKodu(e)}`);
+  }
+
   // 1) Offsite yedek tazeliği — KİRACI BAZINDA (2026-08-21).
   //
   // Eskiden tek bir Firebase Storage bucket'ı listeleniyordu, çünkü yedek de
   // tekti (tüm kiracılar birlikte). Artık her kiracı KENDİ rclone remote'una
   // yedekleniyor, dolayısıyla tek bir yer listelemek anlamsız — kontrol
   // backupConfigs'teki her kiracının SON KOŞU damgasına bakıyor.
+  //
+  // FİRMA KÜMESİ (27.12.2026): rolü olan `users` belgelerinin firmaları + ortamdaki sunucu kiracısı. Belgelerdeki
+  // `companyId` damgaları firma SAYILMAZ (yalnız «eski damga» adedi). Ayrıntıda kimlik YOK, yalnız adet.
   //
   // KURULUM YAPMAMIŞ KİRACI DA ARIZADIR: "yedeklendiğini sanan ama
   // yedeklenmeyen müşteri" bu projedeki en pahalı hata sınıfının (sessiz
@@ -708,42 +760,50 @@ export async function runOpsWatchdog(): Promise<{ date: string; ok: boolean; che
     const havuz = deps().getPgPool();
     if (!havuz) add('backup_tenants', true, 'deps().getPgPool() yok, atlandı');
     else {
-      const { rows: kiracilar } = await havuz.query(
-        "SELECT DISTINCT data->>'companyId' AS cid FROM docs WHERE data ? 'companyId' AND data->>'companyId' <> ''",
-      );
-      const { rows: ayarlar } = await havuz.query(
-        "SELECT data FROM docs WHERE coll = 'backupConfigs'",
-      );
-      const ayarMap = new Map(
-        ayarlar.map((r: { data: Record<string, unknown> }) => [String(r.data.companyId ?? ''), r.data]),
-      );
+      // `users` AdminDb'den okunur (crons.ts deseni), SQL ile değil.
+      let kullanicilar: { id: string; veri: Record<string, unknown> }[] | null = null;
+      try {
+        const db = deps().getAdminDb();
+        if (db) {
+          const snap = await db.collection('users').get();
+          kullanicilar = snap.docs.map((d: { data: () => Record<string, unknown>; id: string }) => ({ id: d.id, veri: d.data() }));
+        }
+      } catch { kullanicilar = null; }   // ham ileti yazılmaz
+      if (!kullanicilar) add('backup_tenants', false, 'kullanıcı kaydı okunamadı');
+      else {
+        const firmalar = new Set([...rolluKiracilar(kullanicilar), ortamdanKiraci()].filter(Boolean));
+        if (firmalar.size === 0) add('backup_tenants', false, 'firma kümesi boş');
+        else {
+          const { rows: damgalar } = await havuz.query(
+            "SELECT DISTINCT data->>'companyId' AS cid FROM docs WHERE data ? 'companyId' AND data->>'companyId' <> ''",
+          );
+          const { rows: ayarlar } = await havuz.query(
+            "SELECT data FROM docs WHERE coll = 'backupConfigs'",
+          );
+          const ayarMap = new Map(
+            ayarlar.map((r: { data: Record<string, unknown> }) => [String(r.data.companyId ?? ''), r.data]),
+          );
+          const eskiDamga = (damgalar as Array<{ cid: string }>).filter(d => !firmalar.has(d.cid)).length;
 
-      const kurulumYok: string[] = [];
-      const bayat: string[] = [];
-      const hatali: string[] = [];
-      let taze = 0;
+          let taze = 0, kurulumYok = 0, bayat = 0, hatali = 0, kapali = 0;
+          for (const cid of firmalar) {
+            const a = ayarMap.get(cid);
+            if (a?.enabled === false) { kapali++; continue; }  // bilerek kapatılmış
+            const remote = a?.rcloneRemote as string | undefined;
+            if (!remote || !String(remote).includes(':')) { kurulumYok++; continue; }
+            if (a?.lastStatus === 'error') { hatali++; continue; }
+            const son = opsToMs(a?.lastRunAt);
+            if (!son || hoursAgo(son) >= 26) bayat++; else taze++;
+          }
 
-      for (const { cid } of kiracilar as Array<{ cid: string }>) {
-        const a = ayarMap.get(cid);
-        const remote = a?.rcloneRemote as string | undefined;
-        if (!remote || !String(remote).includes(':')) { kurulumYok.push(cid); continue; }
-        if (a?.enabled === false) continue;              // bilerek kapatılmış
-        if (a?.lastStatus === 'error') { hatali.push(cid); continue; }
-        const son = opsToMs(a?.lastRunAt);
-        if (!son || hoursAgo(son) >= 26) bayat.push(cid); else taze++;
+          add('backup_tenants', kurulumYok + bayat + hatali === 0,
+            `${firmalar.size} firma: ${taze} taze, ${kurulumYok} kurulum yok, ${bayat} bayat, ${hatali} hatalı, ${kapali} kapalı; `
+            + `+${eskiDamga} eski damga; sunucu dışı kopya, yerel döküm için "Yerel tam döküm" satırı`);
+        }
       }
-
-      const sorunlu = kurulumYok.length + bayat.length + hatali.length;
-      const detay = [
-        `${taze} kiracı taze`,
-        kurulumYok.length ? `${kurulumYok.length} KURULUM YOK (${kurulumYok.slice(0, 3).join(', ')}${kurulumYok.length > 3 ? '…' : ''})` : '',
-        bayat.length ? `${bayat.length} BAYAT/hiç koşmamış (${bayat.slice(0, 3).join(', ')}${bayat.length > 3 ? '…' : ''})` : '',
-        hatali.length ? `${hatali.length} HATA (${hatali.slice(0, 3).join(', ')}${hatali.length > 3 ? '…' : ''})` : '',
-      ].filter(Boolean).join(' · ');
-      add('backup_tenants', sorunlu === 0, detay || 'kiracı yok');
     }
   } catch (e) {
-    add('backup_tenants', false, e instanceof Error ? e.message : String(e));
+    add('backup_tenants', false, `kontrol edilemedi: ${hataKodu(e)}`);
   }
 
   // 1b) KVKK saklama sureleri gercekten uygulaniyor mu?

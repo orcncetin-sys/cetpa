@@ -45,7 +45,7 @@ vi.mock('./routes/magazaRoutes.js', () => ({ magazaSayaclari: vi.fn(), magazaTak
 vi.mock('./routes/magazaPanelZinciri.js', () => ({ magazaPanelSayaclari: vi.fn() }));
 vi.mock('./routes/magazaBayiZinciri.js', () => ({ magazaBayiSayaclari: vi.fn() }));
 // Kiracının KAYNAĞI (ortam değişkeni mi, tarama mı): gerçek ortam OKUNMAZ; her test kendi değerini verir.
-vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn() }));
+vi.mock('./kiraciOrtami.js', () => ({ ortamdanKiraci: vi.fn(), rolluKiracilar: vi.fn(() => []) }));
 // Zamanlayıcı kaydı taklit (cron kurulmasın); `isGunu` gerçek.
 vi.mock('./zamanla.js', async (asil) => ({ ...(await asil<typeof import('./zamanla')>()), zamanla: vi.fn() }));
 vi.mock('tls', async () => {

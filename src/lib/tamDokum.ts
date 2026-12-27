@@ -99,3 +99,56 @@ export function silinecekDokumler(
   }
   return silinecek;
 }
+
+/** Yerel tam döküm bu yaşa gelince bayat sayılır. */
+const BAYAT_SAAT = 26;
+/** Bundan küçük döküm geçerli sayılmaz; gece betiğinin alt sınırıyla aynıdır. */
+const EN_KUCUK_DOKUM_BAYT = 10 * 1024;
+/** Aynı koşunun dökümü ile durum kaydı yakın zamanlıdır. */
+const AYNI_KOSU_PAYI_MS = 5 * 60_000;
+/** Gece betiğinin durum kaydına yazdığı hata sınıfları. */
+const HATA_METINLERI: Record<string, string> = {
+  'pg_dump-yok': 'pg_dump bulunamadı',
+  'pg_dump-cikis': 'pg_dump hata ile çıktı',
+  'pg_dump-sure': 'pg_dump süre sınırını aştı',
+  'adres-okunamadi': 'veritabanı adresi okunamadı',
+  'disk-yetersiz': 'boş disk alanı yetersiz, döküm alınmadı',
+  'disk-olculemedi': 'boş disk alanı ölçülemedi, döküm alınmadı',
+  'kucuk-dokum': 'döküm beklenenden küçük çıktı',
+  'yazilamadi': 'yedek klasörüne yazılamadı',
+};
+
+/**
+ * Bekçinin yerel tam döküm hükmü. `dokumler` yalnız `cetpa_tam_*.dump` dosyalarıdır.
+ * Durum kaydındaki değer ayrıntıya AYNEN yazılmaz; yalnız sözlükteki metin yazılır.
+ */
+export function tamDokumHukmu({ durum, dokumler, simdiMs }: {
+  durum: { zaman: string; sonuc: string } | null;
+  dokumler: { bayt: number; zamanMs: number }[];
+  simdiMs: number;
+}): { ok: boolean; ayrinti: string } {
+  const bilinen = durum && Object.hasOwn(HATA_METINLERI, durum.sonuc) ? HATA_METINLERI[durum.sonuc] : null;
+  const enYeni = [...dokumler].sort((a, b) => b.zamanMs - a.zamanMs)[0];
+  if (!enYeni) {
+    return { ok: false, ayrinti: `döküm yok; ${bilinen ?? 'gece görevi henüz koşmadı ya da döküm üretmedi'}` };
+  }
+
+  const yasSaat = (simdiMs - enYeni.zamanMs) / 3_600_000;
+  const saat = Math.floor(yasSaat);
+  const durumYeni = durum !== null && Date.parse(durum.zaman) > enYeni.zamanMs - AYNI_KOSU_PAYI_MS;
+  // Durum dökümden yeni ve sonuç `tamam` değilse son koşu başarısızdır.
+  const hata = durumYeni && durum.sonuc !== 'tamam' ? bilinen ?? 'bilinmeyen neden' : null;
+
+  if (yasSaat >= BAYAT_SAAT || enYeni.bayt < EN_KUCUK_DOKUM_BAYT) {
+    return { ok: false, ayrinti: `son döküm ${saat} saat önce; ${hata ?? `gece görevi son ${BAYAT_SAAT} saatte döküm üretmedi`}` };
+  }
+  if (hata) return { ok: false, ayrinti: `son koşu başarısız: ${hata}; eldeki döküm ${saat} saat önceki` };
+
+  const mb = (bayt: number) => (bayt / 1024 ** 2).toFixed(1);
+  const toplam = dokumler.reduce((t, d) => t + d.bayt, 0);
+  const not = durum === null ? '; durum kaydı yok' : durumYeni ? '' : '; durum kaydı güncel değil';
+  return {
+    ok: true,
+    ayrinti: `son döküm ${saat} saat önce, ${mb(enYeni.bayt)} MB; tutulan ${dokumler.length} döküm, toplam ${mb(toplam)} MB${not}`,
+  };
+}
