@@ -183,7 +183,7 @@ Görev Zamanlayıcı, Windows Update ve PG gösterimi OS dilimine bağlı kalır
 ## [12] Mağaza talebi bildirimi — hazırlık ve geliştirme ortamı (2026-10-09)
 
 - Bildirim varsayılan olarak YEREL kipte gider: kimlik bilgisi olmadan, bu makinedeki posta sunucusuna (127.0.0.1:25), alıcı ve gönderen `iletisim@cetpa.com.tr`. Ortam anahtarı gerekmez.
-- Hazırlık (staging) hizmeti üretimin `.env`'ini kopyalar ve AYNI makinede koşar; deneme talepleri gerçek kutuya gitmesin diye hazırlığın `.env` dosyasına ELLE `MAGAZA_BILDIRIM=kapali` satırı eklenir (`setup-staging.ps1` yalnız dosya yokken yazar; var olan dosyaya işlemez). Geliştirme makinesinde de aynı satır.
+- Deneme (staging) hizmeti AYNI makinede koşar. `.env` dosyası üretimin kopyası DEĞİLDİR: `setup-staging.ps1` onu her koşuda beyaz listeden yeniden üretir ve `MAGAZA_BILDIRIM=kapali` ile `CETPA_KIP=deneme` satırlarını kendisi yazar ([16]); dosyaya elle satır eklenmez (sonraki kurulum koşusu siler). Geliştirme makinesinde `MAGAZA_BILDIRIM=kapali` satırı elle yazılır.
 - Posta sunucusu kimliksiz yerel teslimi reddederse bekçi `magaza_talep` ayrıntısı nedeni ve yolu yazar: «gönderen reddi» = MailEnable SMTP → Security → Address spoofing («Authorized connections» + Privileged IPs'te 127.0.0.1); «alıcı reddi» = cetpa.com.tr posta hizmeti / `iletisim@` kutusu. Geri dönüş: `.env`'e `SMTP_HOST=mail.cetpa.com.tr`, `SMTP_USER`, `SMTP_PASS` (kimlikli kip; `SMTP_FROM` boş).
 - Yeniden başlatmada gitmemiş bildirimler (yapılandırılmamış / 3 saatten eski bekliyor) teslim sondası geçerse kendiliğinden kuyruğa alınır; kanıt `scripts/ops-istek.sh /api/ops/summary` → `magazaBildirim.sayim`.
 
@@ -277,3 +277,48 @@ Görev Zamanlayıcı, Windows Update ve PG gösterimi OS dilimine bağlı kalır
 - Bayi ekranı müşteriyi bu adrese yollar. Dış rol (B2B / Bayi) hesabı burada kilit ekranını DEĞİL onay sayfasını görür: firma adı (`GET /api/magaza-bayi/hesap`) ve «Onayla ve giriş yap». Onay sayfası ERP verisi istemez.
 - Sayfadaki uyarılar sunucunun hükmündendir: «Hesabınız bir firmaya bağlı değil ya da erişiminiz kapalı» = bağ yok ya da Yönetici erişimi kapattı (Yönetim → Kullanıcılar, müşteri satırı); «Güvenlik için çıkış yapıp e-posta ve şifrenizle yeniden girin» = Google ile girilmiş ya da ERP girişi 12 saatten eski / son çıkıştan önce (kişi «Çıkış yap»a basar, e-posta + şifreyle yeniden girer; şifresi yoksa «Şifremi Unuttum»); «Bu bağlantı yalnız müşteri hesapları içindir» = personel hesabıyla açılmış.
 - Müşteri hesabı yalnız Yönetici ekranındaki «Kullanıcı Ekle (manuel)» ile, cari seçilerek açılır (davetle açılmaz). «Erişimi kapat / aç» ve «Cari kodunu tazele» aynı ekrandaki müşteri satırındadır ve onay ister. Erişimi kapatmak kişinin açık bayi ekranı oturumunu hemen kapatır; tazeleme yalnız cari kodu değiştiyse kapatır; erişimi açınca kişi e-posta ve şifresiyle yeniden girer.
+
+## [16] Deneme (staging) ortamı
+
+Deneme kopyası, `staging/**` dalındaki kodu canlıyla aynı sunucuda, ayrı klasör, ayrı hizmet (`cetpa-staging`), ayrı port ve ayrı veritabanıyla çalıştırır. Genel adresi yoktur.
+
+**İstemci kapısı canlıya girmeden deneme kopyası kullanıma açılmaz.** O zamana kadar kurulum ya da deneme dağıtımı koşturulduysa hizmet hemen durdurulur: `Stop-Service cetpa-staging`.
+
+### Sıra (tamamlanmadan `staging/**` gönderimi ve kurulum YAPILMAZ)
+1. Kip anahtarını tanıyan sunucu kodu (`src/server/calismaKipi.ts`) canlıda.
+2. Bu bölümdeki dağıtım betiği ve iş akışı canlıda (betik değişikliği bir SONRAKİ yayında etkir).
+3. `setup-staging.ps1` sunucuda yönetici olarak yeniden koşturulur.
+4. İlk `staging/**` gönderimi.
+
+### Kip anahtarı
+- Ortam değişkeni `CETPA_KIP`. Tanımsız ya da boş = canlı; tam `deneme` = deneme; BAŞKA her değer yapılandırma hatasıdır ve süreç açılmaz.
+- Deneme kipinde veritabanı adı `_staging` ya da `_deneme` ile biter ve sunucu yalnız geri döngü adresinde dinler; canlı kipte veritabanı adı bu eklerle bitemez. Uymayan süreç açılmaz.
+- Canlı `.env` dosyasına `CETPA_KIP` yazılmaz.
+
+### Dışarıya hiçbir şey göndermez
+Deneme kipinde sunucu dış dünyaya yazmaz ve dış dünyadan okumaz (Mikro okuması, posta, ödeme, yapay zekâ, giden webhook dâhil); zamanlanmış işler ve bekçi koşmaz. Tek istisna oturum belirtecinin doğrulanması ve kendi veritabanıdır.
+
+### Kurulum ve dağıtım davranışı
+- `setup-staging.ps1` çalışan deneme hizmetini durdurur, eski deneme `.env` dosyasını siler ve yenisini üretir: canlı dosyadan yalnız `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `GOOGLE_APPLICATION_CREDENTIALS` ve `SUPER_ADMIN_EMAILS` kopyalanır; oturum sırları ve ops jetonu denemeye özel üretilir. Deneme `DATABASE_URL` canlınınkinden yalnız veritabanı adı değiştirilerek kurulur; canlı veritabanı parolası değişirse kurulum yeniden koşturulur.
+- `deploy.ps1` deneme parametreleriyle koşunca `.env` içinde tek satır `CETPA_KIP=deneme` ve dalda `src\server\calismaKipi.ts` arar. Biri yoksa, sağlık yanıtı 200 vermiyorsa ya da `kip: deneme` demiyorsa DENEME hizmeti durdurulur ve yayın kırmızı biter. Canlı hizmete dokunulmaz.
+- Yedek zamanlanmış görevi yalnız canlı hizmet adıyla kaydedilir.
+
+### Dağıtım sırası (eşzamanlılık)
+Canlı ve deneme dağıtım işleri aynı gruptadır; grupta tek bekleyen iş kuralı şöyle uygulanır: `queue: max` geçerliyse işler sırayla koşar; değilse canlı yayın koşarken ya da beklerken deneme dalı gönderilmez ve iptal görünen canlı dağıtım işi yeniden koşturulur.
+
+### Deneme dalı kuralları
+- Deneme dalları yalnız bu bölümdeki dağıtım düzenini içeren ana daldan açılır.
+- Daha önce açılmış `staging/*` dalları ilk gönderimden önce güncel ana dala alınır ya da silinir (silme kullanıcı onayıyla): o dallardaki iş akışı dosyası eski eşzamanlılık kuralıyla koşar.
+- Dal adında `staging/` sonrasında yalnız İngiliz alfabesi harfleri, rakam ve `. _ / -` kullanılır; aksi hâlde dağıtım adımı sunucuya bağlanmadan biter.
+
+### Bilinen sınırlar
+- Kimlik deposu ve dosya deposu canlıyla ORTAKTIR. Tarayıcının bunlara doğrudan yaptığı işlemler (hesap açma ve silme, parola sıfırlama ve doğrulama postası, dosya yükleme) sunucuca durdurulamaz; istemci kapısı bunun içindir.
+- Deneme veritabanına canlı yedeği geri yüklenmez: ayar belgelerindeki kimlikler ve canlı kişi verisi de gelir. Uydurma tohum kullanılır.
+- Kurulumdan sonra deneme veritabanı boştur; tünel, tohum, arayüzde deneme şeridi ve deneme kopyasının kendi bekçisi henüz yoktur.
+- `scripts/ops-istek.sh` varsayılan olarak canlıya bağlanır; denemeyi ölçmek için taban açıkça verilir (`CETPA_TABAN=<deneme adresi>`).
+
+### Deneme klasöründe KOŞULMAYACAK elle araçlar
+Kip denetimi taşımazlar:
+- Geri yükleme tatbikatı: `scripts/restore-drill.mjs`.
+- Veri göçü ve veri düzeltme betikleri: `scripts/migrate-customers-to-leads.mjs`, `scripts/backup-firestore.mjs`, `scripts/import-firestore-to-pg.mjs` (bu üçü ortak depoya yazar ya da oradan okur), `scripts/backfill-tenant-companyid.ts`, `scripts/lead-birlestir.ts`, `scripts/luca-dekont-aktar.ts`.
+- Yedek görevini başka klasöre çevirebilen iki betik deneme klasörü parametresiyle koşulmaz: `deploy/windows/register-backup-task.ps1`, `deploy/windows/tasima-oncesi-yedek.ps1`.

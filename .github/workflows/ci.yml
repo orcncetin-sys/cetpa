@@ -56,6 +56,12 @@ jobs:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # İki dağıtım işi aynı sunucuyu kullanır: dal ne olursa olsun TEK sırada koşar (kök grup dala bağlıdır, bunu sağlamaz).
+    # `queue: max`: bekleyen iş, sonradan gelenle iptal edilmez. Derleme ve çekme isteği koşuları bu sıraya girmez.
+    concurrency:
+      group: sunucu-dagitimi
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: Check deploy secrets
         id: check
@@ -184,6 +190,13 @@ jobs:
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/staging/')
     runs-on: ubuntu-latest
+    # Askıda kalan deneme işi canlı dağıtımın da sırasını tutar.
+    timeout-minutes: 45
+    # `deploy` işiyle AYNI grup.
+    concurrency:
+      group: sunucu-dagitimi
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: SSH anahtari var mi
         id: check
@@ -214,20 +227,37 @@ jobs:
             echo "::warning::Staging kurulu degil. Sunucuda bir kez calistir: powershell -ExecutionPolicy Bypass -File C:\\cetpa\\deploy\\windows\\setup-staging.ps1"
           }
 
+      # Dal adı uzak komutun parçası olur: metne gömülmez, `env:` ile gelir ve bağlantıdan ÖNCE biçimi doğrulanır.
       - name: Deploy (SSH -> PowerShell)
         if: steps.kurulu.outputs.hazir == 'true'
+        timeout-minutes: 30
+        env:
+          DAL: ${{ github.ref_name }}
+          SUNUCU: ${{ secrets.VDS_HOST }}
+          KULLANICI: ${{ secrets.VDS_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${{ secrets.VDS_USER }}@${{ secrets.VDS_HOST }}" \
-            "powershell -ExecutionPolicy Bypass -File C:\\cetpa\\deploy\\windows\\deploy.ps1 -AppDir C:\\cetpa-staging -AppPort 5174 -ServiceName cetpa-staging -Branch ${{ github.ref_name }} -SkipIis"
+          set -u
+          # Harf aralıkları koşucunun yerel ayarına bağlı kalmasın.
+          LC_ALL=C
+          if ! [[ "$DAL" =~ ^staging/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error title=Deneme dağıtımı::Dal adında izin verilmeyen karakter var (staging/ sonrasında yalnız harf, rakam, . _ / -)."
+            exit 1
+          fi
+          ssh -i ~/.ssh/deploy_key "${KULLANICI}@${SUNUCU}" \
+            "powershell -ExecutionPolicy Bypass -File C:\\cetpa\\deploy\\windows\\deploy.ps1 -AppDir C:\\cetpa-staging -AppPort 5174 -ServiceName cetpa-staging -Branch ${DAL} -SkipIis"
 
       - name: Health check (sunucu icinden localhost)
         if: steps.kurulu.outputs.hazir == 'true'
         run: |
           sleep 10
-          kod=$(ssh -i ~/.ssh/deploy_key "${{ secrets.VDS_USER }}@${{ secrets.VDS_HOST }}" \
-            "powershell -Command \"try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 http://localhost:5174/api/health).StatusCode } catch { 0 }\"" | tr -d '\r')
-          echo "Staging health: HTTP $kod"
-          [ "$kod" = "200" ] || exit 1
+          # Uzak komut gövdeyi döndürür (hata: boş); ayrıştırma koşucuda. Gövde günlüğe yazılmaz.
+          govde=$(ssh -i ~/.ssh/deploy_key "${{ secrets.VDS_USER }}@${{ secrets.VDS_HOST }}" \
+            "powershell -Command \"try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 http://localhost:5174/api/health).Content } catch { '' }\"" | tr -d '\r')
+          if ! printf '%s' "$govde" | grep -qF '"kip":"deneme"'; then
+            echo "::error title=Deneme sağlığı::Sağlık yanıtı yok ya da kip=deneme bildirmiyor."
+            exit 1
+          fi
+          echo "Deneme sağlığı: kip=deneme"
 
       # HTTP 200 SADECE "boot etti" der. 2026-08-24'te canliyi kiran hata da
       # 200 dondururken olusmustu: rota grubu express.json'dan ONCE kaydedilince

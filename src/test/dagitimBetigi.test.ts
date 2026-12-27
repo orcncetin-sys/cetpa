@@ -26,6 +26,11 @@
  *   SAHTE_SILME           silinemeyecek klasör / dosya adları (yolun son parçası); `;` ile ayrılır
  *   SAHTE_BASLAT_HATA     `1`: `Restart-Service` ize yazdıktan sonra hata fırlatır
  *   SAHTE_YOL_HATA        `Test-Path` bu adı (yolun son parçası) sorarken hata fırlatır
+ *   SAHTE_GOVDE           sağlık yanıtının gövdesi (`Content`); verilmezse gövde yok
+ *   SAHTE_GOREV_HATA      `1`: `Register-ScheduledTask` ize yazdıktan sonra hata fırlatır
+ *
+ * PATH'e ayrıca sahte `node.exe` (yalnız bulunması için) ve her çağrısını ize yazan sahte `nssm` konur; zamanlanmış görev
+ * sahteleri de ize yazar. Uydurma ortam dosyası, kip modülü ve yedek betiği yalnız isteyen senaryoda uygulama klasörüne konur.
  *
  * `npm ci` sahtesi gerçeği gibi önce bulunduğu klasördeki `node_modules`ı siler; başarıda `isaret-yeni`, başarısızlıkta
  * yarım ağaç (`isaret-yarim`) bırakır. Başarıda gerçeği gibi `node_modules/.package-lock.json` da yazar: betik bu dosyayı
@@ -34,33 +39,14 @@
 import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { PWSH, WIN, geciciKlasor, temizle } from './pwshDuzenegi';
 
 const KOK = join(__dirname, '..', '..');
 const PS_KLASORU = join(KOK, 'deploy', 'windows');
 const BETIK_YOLU = join(PS_KLASORU, 'deploy.ps1');
 const BETIK = readFileSync(BETIK_YOLU, 'utf8');
-
-const WIN = process.platform === 'win32';
-/**
- * `PATH`teki `pwsh`in tam yolu (benzetim dar bir `PATH` ile koşar); yoksa `null`. Sürecin kendi yolu değil `PATH`teki giriş
- * alınır: bazı kurulumlarda o giriş çalışma ortamını ayarlayan bir sarmalayıcıdır.
- */
-const PWSH: string | null = (() => {
-  if (WIN) return null;
-  const aday = (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(k => join(k, 'pwsh')).find(y => existsSync(y));
-  return aday && spawnSync(aday, ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { encoding: 'utf8' }).status === 0 ? aday : null;
-})();
-
-const gecici: string[] = [];
-function geciciKlasor(onEk: string): string {
-  const k = realpathSync(mkdtempSync(join(tmpdir(), onEk)));
-  gecici.push(k);
-  return k;
-}
-const temizle = () => { for (const k of gecici.splice(0)) rmSync(k, { recursive: true, force: true }); };
 
 function pwshKos(betikMetni: string, args: string[]): string {
   const klasor = geciciKlasor('cetpa-dagitim-tarama-');
@@ -173,6 +159,10 @@ describe('deploy.ps1 kaynak çitleri (metin)', () => {
     const baslatma = satirlar.filter(s => /^\s*Restart-Service\b/.test(s));
     expect(baslatma.length).toBeGreaterThan(0);
     expect(baslatma.filter(s => !/\s-Force\b/.test(s))).toEqual([]);
+  });
+
+  it('kip satırı araması harf duyarlı ve deseni açık: harf duyarsız eşleşme makinenin kültürüne bağlıdır', () => {
+    expect(BETIK).toContain("Select-String -LiteralPath $envFile -CaseSensitive -Pattern '^\\s*(export\\s+)?[Cc][Ee][Tt][Pp][Aa]_[Kk][Ii][Pp]\\s*='");
   });
 
   it('istem kapatma değişkeni yerinde; satır başında `git reset` tam 1', () => {
@@ -323,7 +313,16 @@ echo "npm|bilinmeyen|$*" >> "$SAHTE_IZ"
 exit 98
 `;
 
-const SARMALAYICI = `param([string]$Betik, [string]$Uygulama)
+const SAHTE_NODE = `#!/bin/bash
+exit 0
+`;
+
+const SAHTE_NSSM = `#!/bin/bash
+echo "nssm|$*" >> "$SAHTE_IZ"
+exit 0
+`;
+
+const SARMALAYICI = `param([string]$Betik, [string]$Uygulama, [string]$Hizmet)
 $global:SahteSorgu = 0
 $global:SahteAdSayac = @{}
 function Sahte-Iz([string]$s) { Add-Content -LiteralPath $env:SAHTE_IZ -Value $s }
@@ -350,7 +349,7 @@ function Invoke-WebRequest {
     Sahte-Iz 'saglik'
     $kod = 200
     if ($env:SAHTE_SAGLIK) { $kod = [int]$env:SAHTE_SAGLIK }
-    [pscustomobject]@{ StatusCode = $kod }
+    [pscustomobject]@{ StatusCode = $kod; Content = $env:SAHTE_GOVDE }
 }
 function Start-Sleep { }
 function Get-PSDrive {
@@ -361,13 +360,16 @@ function Get-PSDrive {
     if ($env:SAHTE_BOS_ALAN -eq 'bos') { $bos = $null } elseif ($env:SAHTE_BOS_ALAN) { $bos = [long]$env:SAHTE_BOS_ALAN }
     [pscustomobject]@{ Name = $Name; Free = $bos }
 }
-function Get-ScheduledTask { }
-function Unregister-ScheduledTask { }
-function New-ScheduledTaskAction { }
-function New-ScheduledTaskTrigger { }
-function New-ScheduledTaskSettingsSet { }
-function New-ScheduledTaskPrincipal { }
-function Register-ScheduledTask { }
+function Get-ScheduledTask { Sahte-Iz "gorev|Get-ScheduledTask|$args" }
+function Unregister-ScheduledTask { Sahte-Iz "gorev|Unregister-ScheduledTask|$args" }
+function New-ScheduledTaskAction { Sahte-Iz 'gorev|New-ScheduledTaskAction' }
+function New-ScheduledTaskTrigger { Sahte-Iz 'gorev|New-ScheduledTaskTrigger' }
+function New-ScheduledTaskSettingsSet { Sahte-Iz 'gorev|New-ScheduledTaskSettingsSet' }
+function New-ScheduledTaskPrincipal { Sahte-Iz 'gorev|New-ScheduledTaskPrincipal' }
+function Register-ScheduledTask {
+    Sahte-Iz "gorev|Register-ScheduledTask|$args"
+    if ($env:SAHTE_GOREV_HATA) { throw 'sahte gorev hatasi' }
+}
 function Rename-Item {
     [CmdletBinding(DefaultParameterSetName = 'Yol')] param(
         [Parameter(ParameterSetName = 'Yol', Position = 0, Mandatory = $true)][string]$Path,
@@ -418,7 +420,11 @@ function Test-Path {
     }
     Microsoft.PowerShell.Management\\Test-Path @PSBoundParameters
 }
-& $Betik -AppDir $Uygulama -SkipIis
+if ($Hizmet) {
+    & $Betik -AppDir $Uygulama -SkipIis -ServiceName $Hizmet
+} else {
+    & $Betik -AppDir $Uygulama -SkipIis
+}
 exit $LASTEXITCODE
 `;
 
@@ -440,6 +446,12 @@ interface Secenek {
   kenardakiYarim?: boolean;
   /** `package.json` olmadan: hazırlık klasörüne kopyalama hata verir. */
   paketJsonYok?: boolean;
+  /** Betiğe geçirilen hizmet adı; verilmezse parametre hiç geçirilmez (betiğin varsayılanı: canlı). */
+  hizmet?: string;
+  /** Uygulama klasörüne yazılacak uydurma ortam dosyasının metni; verilmezse dosya yok. */
+  ortamDosyasi?: string;
+  kipModulu?: boolean;
+  yedekBetigi?: boolean;
   ortam?: Record<string, string>;
 }
 
@@ -478,14 +490,17 @@ function kos(o: Secenek = {}): Sonuc {
   yaz('.deploy-state/lock.hash', ozet(ESKI_KILIT));
   if (o.bayatYedek) yaz('node_modules.old/isaret-bayat', 'bayat');
   if (o.kenardakiYarim) yaz('node_modules.failed/isaret-cop', 'cop');
-  for (const [ad, metin] of [['git', SAHTE_GIT], ['npm', SAHTE_NPM]] as const) {
+  if (o.ortamDosyasi !== undefined) yaz('.env', o.ortamDosyasi);
+  if (o.kipModulu) yaz('src/server/calismaKipi.ts', '');
+  if (o.yedekBetigi) yaz('scripts/backup-tenants.mjs', '');
+  for (const [ad, metin] of [['git', SAHTE_GIT], ['npm', SAHTE_NPM], ['node.exe', SAHTE_NODE], ['nssm', SAHTE_NSSM]] as const) {
     writeFileSync(join(sahte, ad), metin);
     chmodSync(join(sahte, ad), 0o755);
   }
   const sarmalayici = join(kok, 'sarmalayici.ps1');
   writeFileSync(sarmalayici, SARMALAYICI);
 
-  const r = spawnSync(PWSH as string, ['-NoProfile', '-NonInteractive', '-File', sarmalayici, '-Betik', BETIK_YOLU, '-Uygulama', app], {
+  const r = spawnSync(PWSH as string, ['-NoProfile', '-NonInteractive', '-File', sarmalayici, '-Betik', BETIK_YOLU, '-Uygulama', app, ...(o.hizmet ? ['-Hizmet', o.hizmet] : [])], {
     cwd: kok,
     encoding: 'utf8',
     timeout: 60_000,
@@ -839,5 +854,137 @@ describe.skipIf(!PWSH)('deploy.ps1 benzetimi', () => {
     expect(r.olaylar, r.cikti).toEqual([]);
     expect(r.var('node_modules/isaret-eski')).toBe(true);
     expect(r.damga()).toBe(ozet(ESKI_KILIT));
+  });
+});
+
+// ── 3 (devam). Deneme koşusu: yedek görevi, kip koşulları, sağlık gövdesi ────────────────────────────────────────────────────
+const DENEME_HIZMETI = 'cetpa-staging';
+/** Uydurma ortam dosyası; `GIZLI` satırı çıktıda hiç görünmemeli. */
+const GIZLI = 'uydurma-gizli-deger-123';
+const ortamMetni = (...kipSatirlari: string[]) => [`GIZLI=${GIZLI}`, ...kipSatirlari, 'PORT=1', ''].join('\n');
+const DENEME: Secenek = {
+  hizmet: DENEME_HIZMETI,
+  ortamDosyasi: ortamMetni('CETPA_KIP=deneme'),
+  kipModulu: true,
+  yedekBetigi: true,
+  ortam: { SAHTE_GOVDE: '{"status":"ok","kip":"deneme"}' },
+};
+const gorevIzi = (r: Sonuc) => r.iz.filter(s => s.startsWith('gorev|'));
+const donduruldu = (hizmet: string) => [
+  `nssm|set ${hizmet} AppRotateFiles 1`,
+  `nssm|set ${hizmet} AppRotateOnline 1`,
+  `nssm|set ${hizmet} AppRotateBytes 52428800`,
+];
+const nssmIzi = (r: Sonuc) => r.iz.filter(s => s.startsWith('nssm|'));
+const servisIzi = (r: Sonuc) => r.iz.filter(s => s.startsWith('servis|durdur|') || s.startsWith('servis|baslat|')).map(s => s.split('|').slice(1, 3).join(' '));
+
+describe.skipIf(!PWSH)('deploy.ps1 benzetimi: yedek görevi ve günlük döndürme', () => {
+  afterEach(temizle);
+
+  it('18: canlı adla yedek görevi kaydedilir, günlük döndürme uygulanır', () => {
+    const r = kos({ yol: 'hizli', yedekBetigi: true });
+    expect(r.cikis, r.cikti).toBe(0);
+    expect(gorevIzi(r).filter(s => s.startsWith('gorev|Register-ScheduledTask|')), r.cikti).toEqual([expect.stringContaining('CetpaDbBackupOffsite')]);
+    expect(nssmIzi(r), r.cikti).toEqual(donduruldu('cetpa'));
+  });
+
+  it.each<[string, Secenek]>([
+    ['18b: yedek betiği yok', { yol: 'hizli' }],
+    ['18c: görev kaydı hata fırlatır', { yol: 'hizli', yedekBetigi: true, ortam: { SAHTE_GOREV_HATA: '1' } }],
+  ])('%s (canlı): günlük döndürme yine uygulanır, yayın sürer', (_ad, secenek) => {
+    const r = kos(secenek);
+    expect(r.cikis, r.cikti).toBe(0);
+    expect(nssmIzi(r), r.cikti).toEqual(donduruldu('cetpa'));
+  });
+
+  it.each([DENEME_HIZMETI, 'cetpa-prova'])('19: canlı olmayan adla (%s) görev komutlarının hiçbiri çağrılmaz; günlük döndürme yine uygulanır', hizmet => {
+    const r = kos({ ...DENEME, hizmet, yol: 'hizli' });
+    expect(r.cikis, r.cikti).toBe(0);
+    expect(gorevIzi(r), r.cikti).toEqual([]);
+    expect(nssmIzi(r), r.cikti).toEqual(donduruldu(hizmet));
+  });
+});
+
+describe.skipIf(!PWSH)('deploy.ps1 benzetimi: deneme koşusunda kip koşulları', () => {
+  afterEach(temizle);
+
+  /** Kip koşulu düştü: yalnız deneme hizmeti durdurulur; derleme, kurulum ve başlatma yok; ortam dosyası basılmaz. */
+  function durdurupDustu(r: Sonuc, ileti: string): void {
+    basarisiz(r, ileti);
+    expect(r.olaylar, r.cikti).toEqual(['durdur']);
+    expect(servisIzi(r), r.cikti).toEqual([`durdur ${DENEME_HIZMETI}`]);
+    expect(r.iz, r.cikti).toContain('servis|sorgu|Stopped');
+    expect(r.cikti.split('--- iz')[0]).not.toContain(GIZLI);
+    expect(r.cikti.split('--- iz')[0]).not.toContain('deneme-degil');
+    expect(r.dist()).toBe('eski');
+    expect(r.damga()).toBe(ozet(ESKI_KILIT));
+  }
+
+  it('20: ortam dosyası yok', () => {
+    durdurupDustu(kos({ ...DENEME, ortamDosyasi: undefined }), 'CETPA_KIP');
+  });
+
+  it.each([
+    ['20a: kip satırı yok', ortamMetni()],
+    ['20b: yalnız yorum satırı', ortamMetni('# CETPA_KIP=deneme')],
+    ['20c: değer büyük harfli', ortamMetni('CETPA_KIP=DENEME')],
+    ['20d: anahtar küçük harfli', ortamMetni('cetpa_kip=deneme')],
+    ['20e: iki satır', ortamMetni('CETPA_KIP=deneme', 'CETPA_KIP=deneme')],
+    ['20f: ikinci satır başka harflerle', ortamMetni('CETPA_KIP=deneme', 'cetpa_kip=canli')],
+    ['20g: ikinci satır girintili ve `export` önekli', ortamMetni('CETPA_KIP=deneme', '  export CETPA_KIP=canli')],
+    ['20h: değerin devamı var', ortamMetni('CETPA_KIP=deneme-degil')],
+  ])('%s: çıkış 1, deneme hizmeti durdurulur', (_ad, metin) => {
+    durdurupDustu(kos({ ...DENEME, ortamDosyasi: metin }), 'CETPA_KIP');
+  });
+
+  it('21: kip satırı var, kip modülü yok (dal kipi tanımıyor)', () => {
+    durdurupDustu(kos({ ...DENEME, kipModulu: false }), 'calismaKipi.ts');
+  });
+
+  it('22: kip koşulu düşer ve hizmet durmaz: ileti bunu söyler, derleme yine koşmaz', () => {
+    const r = kos({ ...DENEME, kipModulu: false, ortam: { SAHTE_DURMA: 'asla' } });
+    basarisiz(r, 'DURDURULAMADI');
+    expect(r.olaylar, r.cikti).toEqual(['durdur']);
+  });
+
+  it.each([['23: hızlı yol', 'hizli', ['derleme', 'durdur', 'baslat']], ['23b: yavaş yol', 'yavas', YAVAS_SIRA]] as const)('%s: iki koşul da sağlanır ve gövde `deneme` der: başarı', (_ad, yol, sira) => {
+    const r = kos({ ...DENEME, yol });
+    expect(r.cikis, r.cikti).toBe(0);
+    expect(r.olaylar, r.cikti).toEqual(sira);
+    expect(servisIzi(r).at(-1), r.cikti).toBe(`baslat ${DENEME_HIZMETI}`);
+    expect(r.dist()).toBe('yeni');
+    expect(r.damga()).toBe(ozet(yol === 'hizli' ? ESKI_KILIT : YENI_KILIT));
+  });
+
+  it.each([
+    ['24a: gövdede `kip` yok', '{"status":"ok"}'],
+    ['24b: gövde `canli` diyor', '{"status":"ok","kip":"canli"}'],
+    ['24c: değer büyük harfli', '{"kip":"DENEME"}'],
+    ['24d: gövde JSON değil', '<html>deneme</html>'],
+    ['24e: gövde boş', ''],
+  ])('%s: hizmet durdurulur, çıkış 1, damga yazılmaz', (_ad, govde) => {
+    const r = kos({ ...DENEME, ortam: { SAHTE_GOVDE: govde } });
+    basarisiz(r, 'kip');
+    expect(r.olaylar, r.cikti).toEqual([...YAVAS_SIRA, 'durdur']);
+    expect(servisIzi(r).at(-1), r.cikti).toBe(`durdur ${DENEME_HIZMETI}`);
+    expect(r.damga(), r.cikti).toBeNull();
+  });
+
+  it('25: deneme sağlığı hiç 200 vermez: hizmet durdurulur, çıkış 1', () => {
+    const r = kos({ ...DENEME, ortam: { SAHTE_SAGLIK: '503' } });
+    basarisiz(r, 'health');
+    expect(r.iz.filter(s => s === 'saglik')).toHaveLength(40);
+    expect(r.olaylar, r.cikti).toEqual([...YAVAS_SIRA, 'durdur']);
+    expect(servisIzi(r).at(-1), r.cikti).toBe(`durdur ${DENEME_HIZMETI}`);
+    expect(r.damga(), r.cikti).toBeNull();
+  });
+
+  it('26: canlı koşu kip aramaz ve sağlık düşünce hizmeti durdurmaz', () => {
+    const saglam = kos({ ortam: { SAHTE_GOVDE: '{"status":"ok"}' } });
+    expect(saglam.cikis, saglam.cikti).toBe(0);
+    expect(saglam.olaylar, saglam.cikti).toEqual(YAVAS_SIRA);
+    const dusuk = kos({ ortam: { SAHTE_SAGLIK: '503' } });
+    expect(dusuk.cikis, dusuk.cikti).toBe(1);
+    expect(dusuk.olaylar, dusuk.cikti).toEqual(YAVAS_SIRA);
   });
 });

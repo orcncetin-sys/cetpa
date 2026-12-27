@@ -46,6 +46,49 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# ---- Staging only: the checked out code must run in the closed mode ---------
+# A staging copy must not send anything to the outside world. The disk now holds the branch that was pushed, so both
+# the .env switch and the code that reads it are checked here, before anything is built or restarted. When either one
+# is missing the staging service is STOPPED: a crash or a manual start would otherwise run code that ignores the switch.
+$isStaging = ($ServiceName -ne 'cetpa')
+
+# Returns ONLY $true / $false.
+function Stop-StagingService {
+    Stop-Service $ServiceName -Force -ErrorAction SilentlyContinue
+    foreach ($n in 1..30) {
+        Start-Sleep 1
+        if ((Get-Service $ServiceName -ErrorAction SilentlyContinue).Status -eq 'Stopped') { return $true }
+    }
+    return $false
+}
+
+# Writes the single ASCII failure line, stops the staging service and ends the script.
+function Stop-StagingDeploy($reason) {
+    $state = 'staging servisi durduruldu'
+    if (-not (Stop-StagingService)) { $state = 'staging servisi DURDURULAMADI' }
+    $text = "Deploy failed: $reason; $state"
+    Write-Host $text
+    Write-Error $text
+    exit 1
+}
+
+if ($isStaging) {
+    # Exactly one line may set the switch, spelled exactly. The pattern and the comparison are case sensitive on
+    # purpose: a case insensitive match depends on the culture of the machine. The file content is never printed.
+    $envFile = Join-Path $AppDir '.env'
+    $switchOk = $false
+    try {
+        if (Test-Path $envFile) {
+            $found = @(Select-String -LiteralPath $envFile -CaseSensitive -Pattern '^\s*(export\s+)?[Cc][Ee][Tt][Pp][Aa]_[Kk][Ii][Pp]\s*=')
+            $switchOk = ($found.Count -eq 1) -and ($found[0].Line -ceq 'CETPA_KIP=deneme')
+        }
+    } catch {
+        $switchOk = $false
+    }
+    if (-not $switchOk) { Stop-StagingDeploy '.env icinde tek satir CETPA_KIP=deneme yok' }
+    if (-not (Test-Path (Join-Path $AppDir 'src\server\calismaKipi.ts'))) { Stop-StagingDeploy 'dalda src\server\calismaKipi.ts yok' }
+}
+
 # Rename with retries: a just-stopped process or a virus scanner can hold a handle for a few seconds.
 # Returns ONLY $true / $false - nothing else may reach the pipeline, or the caller reads a failure as true.
 function Rename-WithRetry($path, $newName) {
@@ -372,39 +415,43 @@ if ($depsChanged) {
 # aciklamasina bakan kisi yanlis script'i ve yanlis yedek hedefini arardi.
 # Wrapped in try/catch: this is NOT on the critical deploy path, so a failure
 # here (e.g. non-elevated SSH token) must not fail the deploy.
-try {
-    $bkTask = 'CetpaDbBackupOffsite'
-    $bkScript = Join-Path $AppDir 'scripts\backup-tenants.mjs'
-    $nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
-    if ($nodeExe -and (Test-Path $bkScript)) {
-        if (Get-ScheduledTask -TaskName $bkTask -ErrorAction SilentlyContinue) {
-            Unregister-ScheduledTask -TaskName $bkTask -Confirm:$false
-        }
-        $bkAction    = New-ScheduledTaskAction -Execute $nodeExe -Argument "--import tsx `"$bkScript`"" -WorkingDirectory $AppDir
-        $bkTrigger   = New-ScheduledTaskTrigger -Daily -At '03:30'
-        $bkSettings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopOnIdleEnd -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 5)
-        $bkPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-        Register-ScheduledTask -TaskName $bkTask -Action $bkAction -Trigger $bkTrigger -Settings $bkSettings -Principal $bkPrincipal -Description 'Cetpa: gunluk kiraci-basina pg_dump -> rclone off-server yedek (backup-tenants.mjs).' | Out-Null
-        Info "Backup scheduled task '$bkTask' ensured (daily 03:30, SYSTEM)."
-
-    # ---- NSSM log rotation (idempotent) ---------------------------------
-    # Without rotation the service log grows without bound. On 2026-07-31
-    # service-err.log hit 1.6 GB from a pg-boss error loop and helped fill
-    # the disk, taking the app down. 50 MB per file, rotate while running.
+# PRODUCTION ONLY: the task name is fixed, so a staging run would point it at the staging folder.
+if ($ServiceName -eq 'cetpa') {
     try {
-        nssm set $ServiceName AppRotateFiles 1  | Out-Null
-        nssm set $ServiceName AppRotateOnline 1 | Out-Null
-        nssm set $ServiceName AppRotateBytes 52428800 | Out-Null
-        Info 'Service log rotation ensured (50 MB per file).'
+        $bkTask = 'CetpaDbBackupOffsite'
+        $bkScript = Join-Path $AppDir 'scripts\backup-tenants.mjs'
+        $nodeExe = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+        if ($nodeExe -and (Test-Path $bkScript)) {
+            if (Get-ScheduledTask -TaskName $bkTask -ErrorAction SilentlyContinue) {
+                Unregister-ScheduledTask -TaskName $bkTask -Confirm:$false
+            }
+            $bkAction    = New-ScheduledTaskAction -Execute $nodeExe -Argument "--import tsx `"$bkScript`"" -WorkingDirectory $AppDir
+            $bkTrigger   = New-ScheduledTaskTrigger -Daily -At '03:30'
+            $bkSettings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopOnIdleEnd -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 5)
+            $bkPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            Register-ScheduledTask -TaskName $bkTask -Action $bkAction -Trigger $bkTrigger -Settings $bkSettings -Principal $bkPrincipal -Description 'Cetpa: gunluk kiraci-basina pg_dump -> rclone off-server yedek (backup-tenants.mjs).' | Out-Null
+            Info "Backup scheduled task '$bkTask' ensured (daily 03:30, SYSTEM)."
+        } else {
+            Write-Host "    Backup task skipped: node veya script bulunamadi." -ForegroundColor Yellow
+        }
     } catch {
-        Info 'WARN: could not set NSSM log rotation - continuing.'
+        Write-Host "    Backup task kaydedilemedi (deploy etkilenmez): $($_.Exception.Message)" -ForegroundColor Yellow
     }
+} else {
+    Info 'Staging run: backup scheduled task left untouched.'
+}
 
-    } else {
-        Write-Host "    Backup task skipped: node veya script bulunamadi." -ForegroundColor Yellow
-    }
+# ---- NSSM log rotation (idempotent) ---------------------------------
+# Without rotation the service log grows without bound. On 2026-07-31
+# service-err.log hit 1.6 GB from a pg-boss error loop and helped fill
+# the disk, taking the app down. 50 MB per file, rotate while running.
+try {
+    nssm set $ServiceName AppRotateFiles 1  | Out-Null
+    nssm set $ServiceName AppRotateOnline 1 | Out-Null
+    nssm set $ServiceName AppRotateBytes 52428800 | Out-Null
+    Info 'Service log rotation ensured (50 MB per file).'
 } catch {
-    Write-Host "    Backup task kaydedilemedi (deploy etkilenmez): $($_.Exception.Message)" -ForegroundColor Yellow
+    Info 'WARN: could not set NSSM log rotation - continuing.'
 }
 
 # Reverse-proxy web.config self-heal: copy the repo web.config (which removes the
@@ -490,6 +537,12 @@ foreach ($i in 1..$healthAttempts) {
     Write-Host "    health attempt $i/$healthAttempts..."
 }
 if ($ok) {
+    # Staging only: the running process must report the closed mode. A body that is empty or not JSON counts as "no".
+    if ($isStaging) {
+        $kip = $null
+        try { $kip = ($r.Content | ConvertFrom-Json).kip } catch { $kip = $null }
+        if ($kip -cne 'deneme') { Stop-StagingDeploy 'saglik yaniti kip=deneme demiyor' }
+    }
     # Record the lock hash ONLY after a healthy deploy. If this deploy failed we
     # must NOT remember it: the next run has to take the slow path and re-run
     # npm ci, otherwise a half-installed node_modules would be skipped forever.
@@ -501,6 +554,7 @@ if ($ok) {
     Info "Health OK (HTTP 200) on attempt $i/$healthAttempts. Deploy succeeded."
     exit 0
 } else {
+    if ($isStaging) { Stop-StagingDeploy "health 200 vermedi; bkz. $LogDir\service-err.log" }
     Write-Error "Health check failed - inspect $LogDir\service-err.log"
     exit 1
 }
