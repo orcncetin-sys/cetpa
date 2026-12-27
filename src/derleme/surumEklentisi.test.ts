@@ -4,7 +4,7 @@
  * (şartname `.wf/SARTNAME-yeni-surum-bildirimi.md` S1). GERÇEK `vite build`, geçici dizindeki küçük bir uygulamayla (tembel
  * yüklenen parça + stil dâhil); proje yapılandırması ve ortam dosyaları YÜKLENMEZ (`configFile: false`, `envDir` geçici dizin).
  *
- * İki derleme yolu da sınanır (`deploy/windows/deploy.ps1`): yavaş yol `npm run build` → `dist/`, hızlı yol
+ * İki çıktı dizini de sınanır: `npm run build` → `dist/` ve `deploy/windows/deploy.ps1`'in iki yolda da koşturduğu
  * `npm run build -- --outDir dist.new --emptyOutDir` → `dist.new/` (sonra `dist`'e çevrilir). Kimlik çıktı dizinine bağlı
  * DEĞİLDİR: aynı içerik iki yolda aynı kimliği verir; içerik değişince kimlik değişir.
  */

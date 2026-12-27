@@ -40,6 +40,46 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "    git fetch FAILED (exit $LASTEXITCODE). Continuing with the origin/$Branch that is already on disk; it is OLD unless the CI workflow fetched it just now." -ForegroundColor Yellow
 }
 git reset --hard "origin/$Branch"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Deploy failed: git reset basarisiz; disk kodu yarim olabilir'
+    Write-Error 'git reset failed - the service was not touched.'
+    exit 1
+}
+
+# Rename with retries: a just-stopped process or a virus scanner can hold a handle for a few seconds.
+# Returns ONLY $true / $false - nothing else may reach the pipeline, or the caller reads a failure as true.
+function Rename-WithRetry($path, $newName) {
+    foreach ($n in 1..10) {
+        try {
+            Rename-Item -LiteralPath $path -NewName $newName -Force | Out-Null
+            return $true
+        } catch {
+            Write-Host "    rename to $newName failed (attempt $n/10): $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+        if ($n -lt 10) { Start-Sleep 3 }
+    }
+    return $false
+}
+
+# dist -> dist.old, then dist.new -> dist. Does not touch the service and does not end the script.
+# If the old dist cannot be moved (open handle), dist.new cannot take its place either and the service would
+# silently come back on the PREVIOUS build while the health check still passes - a green deploy serving old
+# code. So the caller must fail loudly on $false, after putting the service back up.
+# Returns ONLY $true / $false.
+function Switch-Dist($current, $fresh, $previous) {
+    $moved = $false
+    if (Test-Path $current) {
+        if (-not (Rename-WithRetry $current (Split-Path -Leaf $previous))) { return $false }
+        $moved = $true
+    }
+    if (Rename-WithRetry $fresh (Split-Path -Leaf $current)) { return $true }
+    if ($moved) {
+        if (-not (Rename-WithRetry $previous (Split-Path -Leaf $current))) {
+            Write-Host '    Could not put the previous build back as dist.' -ForegroundColor Yellow
+        }
+    }
+    return $false
+}
 
 Info 'Cleaning up ROTATED logs (active files are left alone on purpose)...'
 # NEVER DELETE THE ACTIVE LOG WHILE THE SERVICE RUNS.
@@ -89,6 +129,13 @@ try {
 #
 # Bonus: on the fast path a FAILED build never stops the service, so a broken
 # commit no longer takes the site down - it only fails the deploy.
+#
+# SLOW PATH: npm ci deletes node_modules before it downloads anything, so with no
+# network the site stayed down. Now the packages are first installed into a staging
+# folder while the service is still running (this also fills the npm cache), the old
+# node_modules is kept aside until the new one is in place, and every npm exit code
+# is checked. There is no automatic code rollback: a failed deploy ends red, and the
+# fix is to run it again or to push a commit that reverts the change.
 $stateDir  = Join-Path $AppDir '.deploy-state'
 $stampFile = Join-Path $stateDir 'lock.hash'
 if (-not (Test-Path $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
@@ -103,41 +150,215 @@ $distOld  = Join-Path $AppDir 'dist.old'
 # Leftovers from an interrupted run would break the rename below.
 if (Test-Path $distNew) { Remove-Item $distNew -Recurse -Force -ErrorAction SilentlyContinue }
 if (Test-Path $distOld) { Remove-Item $distOld -Recurse -Force -ErrorAction SilentlyContinue }
+# A half-installed tree that a failed slow-path run moved aside (see the restore step below).
+$nodeFailed = Join-Path $AppDir 'node_modules.failed'
+if (Test-Path $nodeFailed) { Remove-Item $nodeFailed -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($depsChanged) {
-    # SLOW PATH - unavoidable downtime. Also taken on the very first run under
-    # this script (no stamp yet), which guarantees node_modules matches the lock.
-    Info 'package-lock.json changed -> full path (service stops for npm ci)'
+    # SLOW PATH - downtime for the install and the build. Also taken on the very first
+    # run under this script (no stamp yet), which guarantees node_modules matches the lock.
+    Info 'package-lock.json changed -> full path (packages are fetched first, service stays up)'
+
+    # ---- Service still RUNNING: any failure here leaves the site as it is ----
+    $freeBytes = $null
+    try {
+        $driveName = (Get-Item -LiteralPath $AppDir).PSDrive.Name
+        $freeBytes = (Get-PSDrive -Name $driveName).Free
+    } catch {
+        $freeBytes = $null
+    }
+    # $null -lt 5GB is TRUE in PowerShell: an unknown value must not read as "disk full".
+    if ($null -eq $freeBytes) {
+        Write-Host '    Free disk space could not be measured - continuing.' -ForegroundColor Yellow
+    } elseif ($freeBytes -lt 5GB) {
+        Write-Host 'Deploy failed: less than 5 GB free disk space; servise dokunulmadi'
+        Write-Error 'Not enough free disk space for npm ci.'
+        exit 1
+    }
+
+    $stageDir = Join-Path $stateDir 'deps-stage'
+    $staged = $false
+    try {
+        if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+        New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+        Copy-Item (Join-Path $AppDir 'package.json') $stageDir
+        Copy-Item $lockFile $stageDir
+        Push-Location $stageDir
+        try {
+            Info 'npm ci in the staging folder (no scripts)'
+            npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+            if ($LASTEXITCODE -eq 0) { $staged = $true }
+        } finally {
+            Pop-Location
+        }
+    } catch {
+        $staged = $false
+        Write-Host "    Staging install error: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+    if (-not $staged) {
+        try {
+            if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
+        } catch {
+            Write-Host "    Could not delete the staging folder: $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+        Write-Host 'Deploy failed: paketler indirilemedi, servise dokunulmadi'
+        Write-Error 'Staging npm ci failed.'
+        exit 1
+    }
+
+    # The stamp goes BEFORE node_modules is touched: a run that dies halfway must not
+    # let the next one take the fast path over a half-installed tree.
+    try {
+        if (Test-Path $stampFile) { Remove-Item $stampFile -Force }
+    } catch {
+        Write-Host "Deploy failed: lock stamp could not be deleted, servise dokunulmadi: $($_.Exception.Message)"
+        Write-Error 'Could not delete the lock stamp.'
+        exit 1
+    }
+
+    Info "Stopping $ServiceName service"
     Stop-Service $ServiceName -Force -ErrorAction SilentlyContinue
-    Start-Sleep 2
-    Info 'npm ci --legacy-peer-deps'
-    npm ci --legacy-peer-deps
-    Info 'npm run build'
-    npm run build
+    $stopped = $false
+    foreach ($n in 1..30) {
+        Start-Sleep 1
+        if ((Get-Service $ServiceName -ErrorAction SilentlyContinue).Status -eq 'Stopped') { $stopped = $true; break }
+    }
+    if (-not $stopped) {
+        Write-Host 'Deploy failed: servis durmadi, paketlere dokunulmadi'
+        Write-Error "Service $ServiceName did not reach Stopped."
+        exit 1
+    }
+
+    # ---- Service STOPPED: every failure below starts it again before ending ----
+    $nodeModules = Join-Path $AppDir 'node_modules'
+    $nodeOld = Join-Path $AppDir 'node_modules.old'
+    $installed = $false
+    $backedUp = $false
+    $locked = $false
+    $failure = ''
+    try {
+        # npm writes node_modules\.package-lock.json at the end of a finished install. A leftover node_modules.old
+        # next to a tree WITHOUT that file means the previous run stopped half way: the leftover is then the only
+        # healthy copy, so it stays as the backup instead of being deleted as stale.
+        if ((Test-Path $nodeOld) -and -not (Test-Path (Join-Path $nodeModules '.package-lock.json'))) {
+            $backedUp = $true
+            Write-Host '    node_modules is incomplete - keeping the existing node_modules.old as the backup.' -ForegroundColor Yellow
+        } else {
+            try {
+                if (Test-Path $nodeOld) { Remove-Item $nodeOld -Recurse -Force }
+            } catch {
+                Write-Host "    Could not delete the stale node_modules.old: $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+            if (Test-Path $nodeModules) {
+                if (Test-Path $nodeOld) {
+                    # The stale copy is in the way, so no rename can succeed. Later deploys must not all fail on it.
+                    Write-Host '    Stale node_modules.old is still there - installing WITHOUT a backup.' -ForegroundColor Yellow
+                } else {
+                    $backedUp = Rename-WithRetry $nodeModules 'node_modules.old'
+                    # Ten failed renames: something still holds a handle inside node_modules. npm ci would hit the
+                    # same handle after deleting part of the tree, so the packages are left alone and the deploy fails.
+                    if (-not $backedUp) { $locked = $true }
+                }
+            }
+        }
+
+        if (-not $locked) {
+            Info 'npm ci --legacy-peer-deps'
+            npm ci --legacy-peer-deps --prefer-offline --no-audit --no-fund
+            if ($LASTEXITCODE -eq 0) {
+                $installed = $true
+            } else {
+                Write-Host "    npm ci failed (exit $LASTEXITCODE), trying once more..." -ForegroundColor Yellow
+                npm ci --legacy-peer-deps --no-audit --no-fund
+                if ($LASTEXITCODE -eq 0) { $installed = $true }
+            }
+        }
+
+        if ($installed) {
+            Info 'npm run build -> dist.new'
+            npm run build -- --outDir dist.new --emptyOutDir
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $distNew 'index.html'))) {
+                $failure = 'Deploy failed: build failed; service restarted with the old dist'
+            } elseif (-not (Switch-Dist $distPath $distNew $distOld)) {
+                $failure = 'Deploy failed: dist swap failed; service restarted, check dist'
+            }
+        }
+    } catch {
+        Write-Host "    $($_.Exception.Message)" -ForegroundColor Yellow
+        $failure = 'Deploy failed: unexpected error while the service was stopped'
+    }
+
+    if ($locked) {
+        $failure = 'Deploy failed: node_modules kilitli, paketlere dokunulmadi; yayini yeniden kosturun'
+    } elseif (-not $installed) {
+        $restored = $false
+        if ($backedUp) {
+            try {
+                if (Test-Path $nodeModules) {
+                    # Move the half-installed tree aside instead of deleting it: a rename is instant and still works
+                    # where a recursive delete fails on one held file. The next deploy deletes node_modules.failed.
+                    if (-not (Rename-WithRetry $nodeModules 'node_modules.failed')) { Remove-Item $nodeModules -Recurse -Force }
+                }
+                $restored = Rename-WithRetry $nodeOld 'node_modules'
+            } catch {
+                Write-Host "    Restore error: $($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
+        $restoreText = 'KONAMADI'
+        if ($restored) { $restoreText = 'geri kondu' }
+        $failure = "Deploy failed: paket kurulumu basarisiz; eski paketler $restoreText; yayini yeniden kosturun"
+    }
+
+    if ($failure) {
+        try {
+            Restart-Service $ServiceName -Force
+        } catch {
+            Write-Host "    Service start failed: $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+        Write-Host $failure
+        Write-Error $failure
+        exit 1
+    }
+
     Info "Starting $ServiceName service"
     Restart-Service $ServiceName -Force
+    foreach ($leftover in @($distOld, $nodeOld, $stageDir)) {
+        try {
+            if (Test-Path $leftover) { Remove-Item $leftover -Recurse -Force }
+        } catch {
+            Write-Host "    Could not delete $(Split-Path -Leaf $leftover): $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+    }
 } else {
     Info 'Dependencies unchanged -> fast path (build first, service stays up)'
     Info 'npm run build -> dist.new (current build keeps serving meanwhile)'
     npm run build -- --outDir dist.new --emptyOutDir
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Deploy failed: build exited with an error; servise dokunulmadi'
+        Write-Error 'npm run build failed - aborting WITHOUT touching the running service.'
+        exit 1
+    }
     if (-not (Test-Path (Join-Path $distNew 'index.html'))) {
+        Write-Host 'Deploy failed: no dist.new\index.html; servise dokunulmadi'
         Write-Error 'Build produced no dist.new\index.html - aborting WITHOUT touching the running service.'
         exit 1
     }
     Info 'Swapping dist (service is down only for the swap + restart)'
     Stop-Service $ServiceName -Force -ErrorAction SilentlyContinue
     Start-Sleep 2
-    if (Test-Path $distPath) { Rename-Item $distPath 'dist.old' -Force }
-    # If the old dist could not be moved (open handle), renaming dist.new over it
-    # fails too and the service would silently come back on the PREVIOUS build
-    # while the health check still passes - a green deploy serving old code.
-    # Fail loudly instead, after putting the service back up.
-    if (Test-Path $distPath) {
-        Restart-Service $ServiceName -Force
-        Write-Error 'Could not move the old dist aside - service restarted on the PREVIOUS build. Deploy failed.'
+    if (-not (Switch-Dist $distPath $distNew $distOld)) {
+        try {
+            Restart-Service $ServiceName -Force
+        } catch {
+            Write-Host "    Service start failed: $($_.Exception.Message)" -ForegroundColor Yellow
+        }
+        $swapText = 'Deploy failed: dist swap failed; service restarted on the PREVIOUS build'
+        # Both renames failed: there is no dist folder now and the previous build sits in dist.old.
+        if (-not (Test-Path $distPath)) { $swapText = 'Deploy failed: dist swap failed and dist is MISSING; previous build is in dist.old; yayini yeniden kosturun' }
+        Write-Host $swapText
+        Write-Error $swapText
         exit 1
     }
-    Rename-Item $distNew 'dist' -Force
     Info "Starting $ServiceName service"
     Restart-Service $ServiceName -Force
     Remove-Item $distOld -Recurse -Force -ErrorAction SilentlyContinue

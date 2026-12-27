@@ -190,9 +190,17 @@ Görev Zamanlayıcı, Windows Update ve PG gösterimi OS dilimine bağlı kalır
 ## [13] Mağaza dilim 2a — site paneli («ERP ile bağlan»), takip ucu, talep aşamaları (2026-10-10)
 
 ### Yayın KESİNTİLİDİR — mesai dışında yap
-- Bu yayın `package-lock.json`'ı değiştirir (yalnız test bağımlılığı: `@electric-sql/pglite`). `deploy.ps1` kilit dosyası değişince yavaş yola girer: `Stop-Service` → `npm ci --legacy-peer-deps` → `npm run build` → `Restart-Service`. Hizmet `npm ci` + derleme süresince DURUR (1-2 dk 502).
+- Bu yayın `package-lock.json`'ı değiştirir (yalnız test bağımlılığı: `@electric-sql/pglite`). `deploy.ps1` kilit dosyası değişince yavaş yola girer: paketler hizmet ÇALIŞIRKEN hazırlık klasörüne iner (inemezse yayın hizmete dokunmadan biter) → `Stop-Service` → `npm ci --legacy-peer-deps` → `npm run build -- --outDir dist.new` → `dist` takası → `Restart-Service`. Hizmet `npm ci` + derleme süresince DURUR (1-2 dk 502).
 - O aralıkta mağaza (www.cetpa.com.tr) sipariş talebi göndermeye devam eder ve yanıtı OKUMAZ: müşteri «talebiniz alındı» görür, talep ERP'ye yazılmaz. Yayından sonra WhatsApp'tan gelip ERP → Siparişler → Mağaza Talepleri listesinde OLMAYAN talep var mı diye bak.
 - Sonraki yayınlar (kilit dosyası değişmeden) yine hızlı yoldan gider.
+- Yavaş yolun bilinen sınırları:
+  - Otomatik geri alma YOK: derleme, takas ya da sağlık başarısızsa site yeni kodla (derleme / takas hatasında eski arayüzle) açık kalabilir ya da kapalı kalır; yayın KIRMIZI biter. Çare: koşuyu yeniden koşturmak ya da geri alan bir commit göndermek.
+  - Paket kurulumu iki kez düşerse geri konan yalnız paketlerdir, kod değil: yeni kod yeni paket istiyorsa servis açılmayabilir. Yarım kurulan ağaç `node_modules.failed` adıyla kenara alınır; sonraki yayın başında silinir.
+  - Önceki koşu kurulumun ortasında kaldıysa (paket klasörü yarım, `node_modules.old` duruyor) sonraki koşu `node_modules.old`'u silmez, yedek olarak kullanır. «Yarım» ölçütü: `node_modules` içinde npm'in kurulum sonunda yazdığı `.package-lock.json` dosyasının olmaması.
+  - Paket klasörü kilitliyse (içinde açık dosya var; ad değiştirme 10 denemede olmadı) kuruluma girilmez: paketlere dokunulmaz, hizmet yeniden başlatılır, yayın KIRMIZI biter. Önceki koşudan kalan `node_modules.old` silinemiyorsa kurulum yedeksiz sürer.
+  - Betik koşu sırasında ölürse (bağlantı kesildi) sonraki koşu yavaş yoldan baştan kurar (kilit damgası silinmiştir).
+  - Eşzamanlı iki koşu engellenmez (CI sırası tek koşu verir).
+  - Hizmet 30 sn içinde durmazsa yayın paketlere dokunmadan biter ve hizmeti yeniden BAŞLATMAZ; hizmet sonradan durduysa elle başlatılır ya da koşu yeniden koşturulur.
 
 ### Ortam ayarı
 - `MAGAZA_PANEL_DONUS`: site panelinin dönüş adresi. Varsayılan `https://www.cetpa.com.tr/panel.html` doğrudur; canlı `.env`'e yazmak GEREKMEZ. Yazılacaksa: https zorunlu, kullanıcı adı / sorgu (`?`) / parça (`#`) taşıyamaz, kökeni `MAGAZA_IZINLI_KOKENLER` listesinde bulunmalı (liste boşsa varsayılan köken `https://www.cetpa.com.tr`).

@@ -16,6 +16,8 @@ firebase-service-account*.json
 uploads/
 dist.new/
 dist.old/
+node_modules.old/
+node_modules.failed/
 .deploy-state/
 
 # Kod incelemesi baglam paketi (scripts/inceleme-paketi.sh uretir, gecicidir)

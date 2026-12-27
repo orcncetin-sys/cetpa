@@ -2,8 +2,8 @@
  * surumEklentisi.ts — derleme anında SÜRÜM KİMLİĞİ üreten Vite eklentisi (şartname `.wf/SARTNAME-yeni-surum-bildirimi.md` S1).
  *
  * KİMLİK = PAKET KARMASI. Derleme zamanı + kısa commit de seçenekti; ölçüm (2026-10-17):
- *  • `deploy/windows/deploy.ps1` istemciyi `npm run build` (yavaş yol) ya da `npm run build -- --outDir dist.new --emptyOutDir`
- *    (hızlı yol) ile derler; ikisi de `vite build`'dir, araya başka adım girmez. Commit için `git`'e dışarıdan sormak gerekirdi,
+ *  • `deploy/windows/deploy.ps1` istemciyi iki yolda da (yavaş ve hızlı) `npm run build -- --outDir dist.new --emptyOutDir`
+ *    ile derler; bu `vite build`'dir, araya başka adım girmez. Commit için `git`'e dışarıdan sormak gerekirdi,
  *    derleme zamanı ise aynı içeriği her derlemede «yeni sürüm» yapardı.
  *  • `vite.config.ts` `define` yalnız derleme ÖNCESİ bilinen değeri gömer; paket karması o anda henüz yoktur (karmayı JS'e
  *    gömmek JS'in kendi karmasını değiştirirdi — döngü).
@@ -12,7 +12,7 @@
  * `<meta name="cetpa-surum">` ile gömülür (HTML'in kendisi karma taşımaz, döngü yok); sunucuya çıktı dizinindeki `surum.json` ile.
  *
  * İKİ YOL AYNI DOSYAYI ÜRETİR: `surum.json` `writeBundle`'da Rollup'ın GERÇEK çıktı dizinine (`options.dir`) yazılır —
- * `--outDir dist.new` verilince `dist.new/`, verilmezse `dist/`. Hızlı yolda `deploy.ps1` `dist.new`'i `dist`'e çevirir;
+ * `--outDir dist.new` verilince `dist.new/`, verilmezse `dist/`. `deploy.ps1` her iki yolda `dist.new`'i `dist`'e çevirir;
  * sunucu `dist/surum.json`'u okur.
  *
  * KİMLİK ELDE EDİLEMEZSE (geliştirme sunucusu, `index.html`'siz derleme): meta yazılmaz, `surum.json` yazılmaz → istemci gömülü
