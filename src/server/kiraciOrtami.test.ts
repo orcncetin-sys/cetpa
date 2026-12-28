@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ortamdanKiraci, rolluKiracilar, taramadanKiraci, type KullaniciBelgesi } from './kiraciOrtami.js';
+import { canliKiraciKumesi, ortamdanKiraci, rolluKiracilar, taramadanKiraci, type KullaniciBelgesi } from './kiraciOrtami.js';
 import { APP_ROLES } from '../lib/rbac.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -155,5 +155,24 @@ describe('bağlantı çiti: ÜÇ tarama ve bekçinin firma kümesi AYNI yardımc
     expect(g).toMatch(/const kiracilar = rolluKiracilar\(snap\.docs\.map\(/);
     expect(g).toMatch(/if \(kiracilar\.length === 1\) return kiracilar\[0\];/);
     expect(g).not.toMatch(/new Set/);
+  });
+});
+
+describe('canliKiraciKumesi — rollü kullanıcıların kiracıları ile ortam kiracısının birleşimi', () => {
+  it('iki kaynak birleşir; aynı değer tek sayılır', () => {
+    expect([...canliKiraciKumesi([SAHIP, PERSONEL], { SERVER_TENANT_COMPANY_ID: 'ortam-kiracisi' })].sort())
+      .toEqual(['ortam-kiracisi', 'sahip-uid']);
+    expect([...canliKiraciKumesi([SAHIP], { MIKRO_CRON_COMPANY_ID: 'sahip-uid' })]).toEqual(['sahip-uid']);
+    expect([...canliKiraciKumesi([], { MIKRO_CRON_COMPANY_ID: 'ortam-kiracisi' })]).toEqual(['ortam-kiracisi']);
+  });
+
+  it('rolsüz kullanıcı kümeye girmez', () => {
+    const rolsuz = b('rolsuz-uid', { companyId: 'rolsuz-kiraci' });
+    expect([...canliKiraciKumesi([SAHIP, rolsuz], {})]).toEqual(['sahip-uid']);
+  });
+
+  it('boş ortam değeri kümeye girmez', () => {
+    expect(canliKiraciKumesi([], {}).size).toBe(0);
+    expect([...canliKiraciKumesi([SAHIP], { SERVER_TENANT_COMPANY_ID: '', MIKRO_CRON_COMPANY_ID: '' })]).toEqual(['sahip-uid']);
   });
 });

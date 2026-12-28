@@ -48,6 +48,11 @@ export function rolluKiracilar(belgeler: Iterable<KullaniciBelgesi>): string[] {
   return [...kume];
 }
 
+/** Canlı kiracı kümesi: rollü kullanıcıların kiracıları ile ortamdan gelen kiracının birleşimi; boş değer girmez. */
+export function canliKiraciKumesi(belgeler: Iterable<KullaniciBelgesi>, ortam: NodeJS.ProcessEnv): Set<string> {
+  return new Set([...rolluKiracilar(belgeler), ortamdanKiraci(ortam)].filter(Boolean));
+}
+
 /** Taramada TEK kiracı varsa o; hiç yoksa ya da birden fazlaysa `''` (belirsiz — çağıran yazmaz / atlar). */
 export function taramadanKiraci(belgeler: Iterable<KullaniciBelgesi>): string {
   const kiracilar = rolluKiracilar(belgeler);

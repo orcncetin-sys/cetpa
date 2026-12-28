@@ -27,6 +27,7 @@ import { kullaniciSayimi } from '../kullaniciSayimi.js';
 import { kartFiyatDurumu, stokFiyatOzeti } from '../stokFiyatTani.js';
 import { geceOzeti, hataSinifi, koleksiyonOlculeri, senkronSatiri, SAATLIK_ISLEM_ADI } from '../acilisTani.js';
 import { alanSayimOzeti, alanSayimSatiriniCevir, alanSayimSorgusu, type KoleksiyonSonucu } from '../alanSayimi.js';
+import { envanterOlc } from '../envanterOlcumu.js';
 import { EKRAN_ALAN_VARSAYIMI } from '../../lib/ekranAlanVarsayimi.js';
 import { broadcastDocChange } from '../pgShim.js';
 import { smtpYapilandirmasi } from '../smtpPosta.js';
@@ -408,6 +409,20 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
     const ozet = alanSayimOzeti(koleksiyonlar);
     if (ozet.olculen === 0) return res.status(500).json({ success: false, error: 'Ölçüm yapılamadı. Ayrıntı sunucu günlüğünde.' });
     res.json({ success: true, uretim: new Date().toISOString(), koleksiyonlar, ozet });
+  });
+
+  /**
+   * GET /api/ops/envanter — SALT OKUNUR envanter ölçümü: koleksiyon × kiracı damgası kırılımı, stok tutarlılığı sayaçları,
+   * yapılandırma adlarının varlığı. Damga değeri, kullanıcı / belge kimliği, SKU, miktar, veritabanı adı ve ortam değeri DÖNMEZ.
+   * İstekten bağımsız değişken okunmaz (okuma sırası ve hata kuralı: envanterOlcumu.ts). Token: X-Ops-Token (scripts/ops-istek.sh).
+   */
+  app.get('/api/ops/envanter', async (req: Request, res: Response) => {
+    if (!opsJetonuGecerli(req, res)) return;
+    const pool = C.getPgPool?.();
+    if (!pool) return res.status(503).json({ error: 'pg havuzu yok (lokal Firestore fallback)' });
+    const olcum = await envanterOlc(pool);
+    if (olcum.ozet.olculen === 0) return res.status(500).json({ success: false, error: 'Ölçüm yapılamadı. Ayrıntı sunucu günlüğünde.' });
+    res.json({ success: true, uretim: new Date().toISOString(), ...olcum });
   });
 
   /** GET /api/ops/summary — SALT-OKUNUR ops özeti, token korumalı (2026-07-28).
