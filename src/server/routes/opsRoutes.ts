@@ -19,6 +19,7 @@ import { MIKRO_API_BASE, MIKRO_JUMP_SURUM, MIKRO_LOCAL_MODE, getMikroCreds, mikr
 // server.ts ile AYNI yoldan (`.js`) içe aktarılır.
 import { gonderimKipiYaz, mikroGonderimOzetiOku } from '../mikro/gonderimDefteri.js';
 import { saatTanisi } from '../saatTanisi.js';
+import { hizOzetiOku } from '../hizDeposu.js';
 import path from 'path';
 import fs from 'fs';
 import { opsJetonuGecerli } from '../opsJeton.js';
@@ -481,6 +482,14 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
       } catch (e) {
         console.error('[/api/ops/summary] zamanliIsler okunamadı:', e instanceof Error ? (e as { code?: string }).code ?? e.name : 'bilinmeyen');
       }
+      // Sunucu hız tabanı (`hizDeposu.ts`): yalnız türetilmiş sayılar. KENDİ try'ında: okunamazsa / havuz yoksa `null`; tablo yoksa
+      // `{ hata: 'tablo-yok' }`.
+      let hiz: Awaited<ReturnType<typeof hizOzetiOku>> | null = null;
+      try {
+        if (pool) hiz = await hizOzetiOku(pool, new Date());
+      } catch (e) {
+        console.error('[/api/ops/summary] hiz okunamadı:', e instanceof Error ? (e as { code?: string }).code ?? e.name : 'bilinmeyen');
+      }
       res.json({
         generatedAt: new Date().toISOString(),
         uptimeSeconds: Math.round(process.uptime()),
@@ -489,6 +498,7 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
         magazaBildirim,
         magaza,
         zamanliIsler,
+        hiz,
         watchdog: {
           date: latest?.date ?? null,
           ok: latest?.ok ?? null,

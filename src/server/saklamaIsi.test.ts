@@ -44,7 +44,7 @@ describe('saklama işi', () => {
     await ekle('auditLog', 'a1', {}, 400);                // 2 yıldan genç: kalır
     await ekle('orders', 'o1', {}, 5000);                 // kural yok: kalır
     const s = await saklamaIsiCalistir({ havuz: havuz(), kurallar: KURALLAR });
-    expect(s).toEqual({ sonuc: 'tamam', ozet: { silinen: 2, kosuKaydiSilinen: 0 } });
+    expect(s).toEqual({ sonuc: 'tamam', ozet: { silinen: 2, kosuKaydiSilinen: 0, hizSilinen: 0 } });
     expect(await kalanlar('clientErrors')).toEqual(['e3']);
     expect(await kalanlar('auditLog')).toEqual(['a1']);
     expect(await kalanlar('orders')).toEqual(['o1']);
@@ -72,7 +72,7 @@ describe('saklama işi', () => {
     // hiç tamam kaydı olmayan işin eski kaydı silinir (korunacak tamam yok)
     await ekle('isKosulari', 'saklama_1', { is: 'saklama', sonuc: 'hata', baslangic: '2026-10-01T00:00:00.000Z' }, 70);
     const s = await saklamaIsiCalistir({ havuz: havuz(), kurallar: [] });
-    expect(s).toEqual({ sonuc: 'tamam', ozet: { silinen: 0, kosuKaydiSilinen: 4 } });
+    expect(s).toEqual({ sonuc: 'tamam', ozet: { silinen: 0, kosuKaydiSilinen: 4, hizSilinen: 0 } });
     expect(await kalanlar('isKosulari')).toEqual(['aylik_1', 'aylik_2', 'kur_1', 'kur_5']);
   });
 

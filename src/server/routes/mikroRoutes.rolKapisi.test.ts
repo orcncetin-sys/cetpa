@@ -659,6 +659,9 @@ describe('kaynak çiti — mikroRoutes.ts\'teki her kayıt rol kapısı taşır 
     const sunucuDosyalari = [...kaynakDosyalari(join(SRC_KOK, 'server')), SERVER].filter(y => !MIKRO_KUMESI.includes(y));
     const sabitler = sunucuDosyalari.flatMap(y => kodSatirlari(y).filter(s => /['"`]\/api\/mikro/.test(s.kod)).map(s => `${gorece(y)} | ${s.kod.trim()}`));
     expect(sabitler).toEqual([
+      // Hız ölçümünün sınıf tablosu: yalnız VERİ (önek listesi), rota kaydı değildir.
+      "src/server/hizSayaci.ts | '/api/mikro/import/', '/api/mikro/pull/', '/api/mikro/tamir/',",
+      "src/server/hizSayaci.ts | '/api/mikro/', '/api/parasut/', '/api/logo/', '/api/sap/', '/api/dynamics/', '/api/luca/', '/api/shopify/',",
       "src/server/mikro/arkaPlanIsi.ts | const ESKI_BICIM_ISLER: ReadonlySet<string> = new Set([mikroIsAdi('/api/mikro/import/stok-miktar')]);",
       "server.ts | app.use(['/api/mikro/import', '/api/mikro/stok', '/api/mikro/cari', '/api/mikro/fatura',",
       "server.ts | '/api/mikro/irsaliye', '/api/mikro/siparis', '/api/mikro/yevmiye', '/api/mikro/tahsilat',",

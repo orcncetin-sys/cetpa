@@ -5,12 +5,17 @@
  * Saklama kuralları ve süreleri DEĞİŞMEDİ (`SAKLAMA_KURALLARI`, opsWatchdog.ts). Eklenen tek şey: `isKosulari` koşu kayıtlarının
  * 35 günden eskileri AYRI bir blokta silinir (KVKK saklama kuralları listesine GİRMEZ); her işin SON `tamam` kaydı silinmez
  * (bekçinin «son başarılı koşu» ölçüsü kaybolmasın); `kuruldu_<is>` kayıtları da silinmez (bekçinin «hiç tamam yok» çıpası). Silinen sayılar `ozet`e girer; herhangi bir kural hata verdiyse `hata`.
+ *
+ * Hız sayacı tablosu (`hiz_sayaclari`, `hizDeposu.ts`) da AYRI bir blokta budanır: 90 günden eski günler silinir. Tablo henüz
+ * yoksa (`42P01`) blok sessizce atlanır.
  */
 import type { SqlCalistirici } from './bakimKilidi.js';
 import type { GovdeDonusu } from './isKosturucu.js';
 import { ISKOSULARI_KOLEKSIYONU } from './isKosturucu.js';
+import { isGunu } from './zamanla.js';
 
 export const KOSU_KAYDI_SAKLAMA_GUN = 35;
+export const HIZ_SAKLAMA_GUN = 90;
 
 export async function saklamaIsiCalistir(d: { havuz: SqlCalistirici | null; kurallar: ReadonlyArray<{ coll: string; gun: number }> }): Promise<GovdeDonusu> {
   if (!d.havuz) return { sonuc: 'atlandi' };
@@ -51,5 +56,22 @@ export async function saklamaIsiCalistir(d: { havuz: SqlCalistirici | null; kura
     console.error(`[saklama] ${ISKOSULARI_KOLEKSIYONU} temizlenemedi:`, (e as Error).message);
     hatali = true;
   }
-  return { sonuc: hatali ? 'hata' : 'tamam', ...(hatali ? { neden: 'adim-hatasi' as const } : {}), ozet: { silinen, kosuKaydiSilinen } };
+
+  // Hız sayacı günlük histogramı: ayrı blok. Sınır İstanbul günüyle (satırlar o günle yazılır).
+  let hizSilinen = 0;
+  try {
+    const sinir = isGunu(new Date(Date.now() - HIZ_SAKLAMA_GUN * 86_400_000));
+    const { rowCount } = await havuz.query('DELETE FROM hiz_sayaclari WHERE gun < $1::date', [sinir]);
+    if (rowCount) {
+      hizSilinen = rowCount;
+      console.log(`[saklama] hiz_sayaclari: ${rowCount} kayit silindi (>${HIZ_SAKLAMA_GUN} gun)`);
+    }
+  } catch (e) {
+    // Tablo yoksa budanacak bir şey de yoktur.
+    if ((e as { code?: unknown }).code !== '42P01') {
+      console.error('[saklama] hiz_sayaclari temizlenemedi:', (e as Error).message);
+      hatali = true;
+    }
+  }
+  return { sonuc: hatali ? 'hata' : 'tamam', ...(hatali ? { neden: 'adim-hatasi' as const } : {}), ozet: { silinen, kosuKaydiSilinen, hizSilinen } };
 }

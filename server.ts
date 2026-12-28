@@ -125,6 +125,8 @@ import {
 import { smtpYapilandirmasi, smtpIletiGonder, postaYapilandirmasi } from "./src/server/smtpPosta.js";
 import { ortamdanKiraci, taramadanKiraci } from "./src/server/kiraciOrtami.js";
 import { DOCS_INDEKS_DDL, DOCS_TABLOSU_DDL } from "./src/server/docsSema.js";
+import { hizOlcer } from "./src/server/hizSayaci.js";
+import { HIZ_TABLOSU_DDL, hizBosaltVeYaz } from "./src/server/hizDeposu.js";
 import { takipKoduMu, eskiTakipYoluAcik, gorunenTakipNo } from './src/lib/takipKodu.js';
 import { takipKoduAlVeyaUret, takipKoduylaSiparis } from './src/server/takipKodu.js';
 import { gorulebilirSiparisOku } from './src/server/gorulebilirSiparis.js';
@@ -683,6 +685,9 @@ async function initDocsTable(): Promise<void> {
     try { await pgPool.query(ddl); }
     catch (e) { console.warn('docs indeks oluşturulamadı (devam ediliyor):', (e as Error).message); }
   }
+  // Sunucu hız tabanının tablosu (`hizDeposu.ts`): kendi `try`'ında — açılamazsa yalnız ölçüm yazılamaz, açılış sürer.
+  try { await pgPool.query(HIZ_TABLOSU_DDL); }
+  catch (e) { console.warn('hız sayacı tablosu oluşturulamadı (devam ediliyor):', (e as Error).message); }
   console.log('PostgreSQL docs table ready ✓');
   await initMikroTables();
   await initMfaTable();
@@ -1577,6 +1582,11 @@ async function startServer() {
     res.setHeader('X-Request-Id', rid);
     next();
   });
+
+  // ── Sunucu hız tabanı (`src/server/hizSayaci.ts`): `/api` isteklerinin süresi bellekte sayılır; sınırlayıcı DEĞİLDİR ──────────
+  // YERİ: yöntem tünelinden SONRA (gerçek yöntem sayılır), sel korumasından ve `/api/db` rotalarından ÖNCE (daha aşağıya inerse
+  // onları ve reddedilen istekleri görmez).
+  app.use('/api', hizOlcer);
 
   // ── Hız sınırı ANAHTARLARI (2026-10-08) — çekirdek, gerekçe ve testler: src/server/istemciIp.ts ──────────────
   // İKİ üretici var ve hangi sınırlayıcının hangisini kullandığı BİLİNÇLİ:
@@ -5007,6 +5017,18 @@ async function startServer() {
   if (pgPool) void yetimKosulariKapat({ havuz: pgPool, surecBaslangici: SUREC_BASLANGICI_MS });
   // Etkin her işin `kuruldu_<is>` kaydı (yoksa yazılır; bekçinin «hiç tamam yok» çıpası). Açılışı BEKLETMEZ, reddetmez.
   if (pgPool) void kuruluKayitlariYaz({ havuz: pgPool });
+  // Hız sayaçları 60 sn'de bir tabloya eklenir (istek yolunda yazım yoktur; kapanışta boşaltılmaz). Önceki yazım sürüyorsa tur
+  // atlanır. İş kataloğunda (`zamanla`) DEĞİLDİR: koşu kaydı tutulacak bir iş değil.
+  if (pgPool) {
+    const havuz = pgPool;
+    let yaziliyor = false;
+    const hizTuru = (): void => {
+      if (yaziliyor) return;
+      yaziliyor = true;
+      void hizBosaltVeYaz(havuz).finally(() => { yaziliyor = false; });
+    };
+    setInterval(hizTuru, 60_000).unref();
+  }
 
   // Dinlenen ana makine: üretimde varsayılan yalnız yerel adres, `LISTEN_HOST` baskın (dinlemeAdresi.ts). Tek dinleyici.
   const server = app.listen(PORT, HOST, () => {
