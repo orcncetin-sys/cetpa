@@ -121,3 +121,9 @@ describe('dört bağlanan yer', () => {
     expect(gonderir(k.elseStatement as ts.Statement)).toEqual({ guvenli: true, fetch: false });
   });
 });
+
+describe('gönderici modülü ortam okumaz', () => {
+  it('metninde `process.env` geçmez', () => {
+    expect(oku(MODUL)).not.toContain('process.env');
+  });
+});

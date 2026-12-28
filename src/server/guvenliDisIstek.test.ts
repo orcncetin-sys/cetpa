@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import dns from 'node:dns';
+import os from 'node:os';
 import http from 'node:http';
 import https from 'node:https';
 import type { ClientRequest, IncomingMessage } from 'node:http';
@@ -330,5 +331,161 @@ describe('varsayılan bağımlılıklar', () => {
     expect(await neden(guvenliIstek(`${protokol}//ornek.example/`, SECENEK))).toBe('ic-ag');
     expect(istekCasusu).toHaveBeenCalledTimes(1);
     expect(cozum).toHaveBeenCalledWith('ornek.example', { all: true }, expect.any(Function));
+  });
+});
+
+// ── Sunucunun kendi adresleri ──────────────────────────────────────────────────────────────────────────────────
+const KENDI_V4 = '93.184.216.34';
+const KENDI_V6 = '2606:2800:220:1:248:1893:25c8:1946';
+/** Aynı IPv6 adresinin kurallı olmayan yazımı: sıfırlar açık, büyük harf. */
+const KENDI_V6_ACIK = '2606:2800:0220:0001:0248:1893:25C8:1946';
+const BASKA = '8.8.8.8';
+
+/** `family` bilerek yok: aile adresin kendisinden bulunur. */
+const arayuz = (...adresler: string[]) =>
+  ({ en0: adresler.map((address) => ({ address })) }) as unknown as ReturnType<typeof os.networkInterfaces>;
+const kayit = (...adresler: string[]) => vi.spyOn(os, 'networkInterfaces').mockReturnValue(arayuz(...adresler));
+const okunamayanKayit = () =>
+  vi.spyOn(os, 'networkInterfaces').mockImplementation(() => { throw new Error(`uv_interface_addresses ${KENDI_V4}`); });
+
+const hedef = (ip: string) => (ip.includes(':') ? `https://[${ip}]/kanca` : `https://${ip}/kanca`);
+
+/** IP değişmezine istek: sonuç neden kodu; istek işlevi çağrılmaz. */
+async function degismezReddi(ip: string): Promise<string> {
+  const { cagri } = tamam();
+  const sonuc = await neden(guvenliIstek(hedef(ip), SECENEK, { istek: cagri }));
+  expect(cagri).not.toHaveBeenCalled();
+  return sonuc;
+}
+
+async function degismezGider(ip: string): Promise<void> {
+  const { cagri } = tamam();
+  await expect(guvenliIstek(hedef(ip), SECENEK, { istek: cagri })).resolves.toMatchObject({ durum: 200 });
+  expect(cagri).toHaveBeenCalledTimes(1);
+}
+
+/** Ad çözümü reddi: geri çağrı hata alır ve adres vermez. */
+async function cozumReddi(cozumle: Cozumle, beklenen: string): Promise<void> {
+  for (const all of [true, false]) {
+    const s = await cozdur(cozumle, all);
+    expect(s.hata).toBeInstanceOf(DisIstekHatasi);
+    const hata = s.hata as DisIstekHatasi;
+    expect(hata.neden).toBe(beklenen);
+    expect(hata.message).toBe(beklenen);
+    expect(hata.cause).toBeUndefined();
+    expect(s.adres).toEqual([]);
+  }
+}
+
+describe('sunucunun kendi adresleri', () => {
+  it('kendi arayüz adresi `ic-ag` (IPv4 değişmezi); kayıt `os` üzerinden okunur', async () => {
+    const casus = kayit(KENDI_V4);
+    expect(await degismezReddi(KENDI_V4)).toBe('ic-ag');
+    expect(casus).toHaveBeenCalled();
+  });
+
+  it('kayıttaki IPv6 başka yazımla olsa da `ic-ag` (değişmez)', async () => {
+    kayit(KENDI_V6_ACIK);
+    expect(await degismezReddi(KENDI_V6)).toBe('ic-ag');
+  });
+
+  it('çözülen IPv6 başka yazımla gelse de `ic-ag`', async () => {
+    kayit(KENDI_V6);
+    await cozumReddi(sabit(KENDI_V6_ACIK), 'ic-ag');
+  });
+
+  it('kendi adrese çözülen alan adı `ic-ag`', async () => {
+    kayit(KENDI_V4);
+    await cozumReddi(sabit(KENDI_V4), 'ic-ag');
+  });
+
+  it('adreslerden yalnız ikincisi kendi adres: `ic-ag`, hiçbiri verilmez', async () => {
+    kayit(KENDI_V4);
+    await cozumReddi(sabit(BASKA, KENDI_V4), 'ic-ag');
+  });
+
+  it('arayüzde olmayan genel adres: istek gider, çözümde adres verilir', async () => {
+    kayit(KENDI_V4, KENDI_V6);
+    await degismezGider(BASKA);
+    expect(await cozdur(sabit(BASKA), false)).toEqual({ hata: null, adres: BASKA, aile: 4 });
+  });
+
+  it('kapsam ekli ve bozuk kayıtlar fırlatmaz; aynı kayıttaki genel adres `ic-ag`', async () => {
+    kayit('fe80::1%en0', '', 'arayuz', undefined as unknown as string, KENDI_V4);
+    expect(await degismezReddi(KENDI_V4)).toBe('ic-ag');
+    await cozumReddi(sabit(KENDI_V4), 'ic-ag');
+    await degismezGider(BASKA);
+  });
+
+  it('kayıt boş nesne: istek gider, çözümde adres verilir', async () => {
+    vi.spyOn(os, 'networkInterfaces').mockReturnValue({});
+    await degismezGider(KENDI_V4);
+    expect(await cozdur(sabit(KENDI_V4), false)).toEqual({ hata: null, adres: KENDI_V4, aile: 4 });
+  });
+
+  it('IP değişmezinde kayıt her istekte yeniden okunur', async () => {
+    const casus = kayit(KENDI_V4);
+    casus.mockReturnValueOnce(arayuz());
+    await degismezGider(KENDI_V4);
+    expect(await degismezReddi(KENDI_V4)).toBe('ic-ag');
+  });
+
+  it('ad hedefinde kayıt istek başında değil, her `lookup` çağrısında okunur', async () => {
+    const casus = kayit(KENDI_V4);
+    casus.mockReturnValueOnce(arayuz());
+    const lookup = await lookupAl(sabit(KENDI_V4));
+    expect(casus).not.toHaveBeenCalled();
+    const sor = () => new Promise<unknown>((coz) => { lookup('ornek.example', { all: true }, (hata) => coz(hata)); });
+    expect(await sor()).toBeNull();
+    expect(await sor()).toMatchObject({ neden: 'ic-ag' });
+    expect(casus).toHaveBeenCalledTimes(2);
+  });
+
+  it('kayıt okunamazsa IP değişmezine istek gönderilmez: `baglanti`', async () => {
+    okunamayanKayit();
+    expect(await degismezReddi(BASKA)).toBe('baglanti');
+  });
+
+  it('kayıt okunamazsa ad çözümü adres vermez: `baglanti`', async () => {
+    okunamayanKayit();
+    await cozumReddi(sabit(BASKA), 'baglanti');
+  });
+
+  it('metin kapısının reddettiği adreste kayıt okunmaz: `adres`', async () => {
+    const casus = okunamayanKayit();
+    const { cagri } = tamam();
+    expect(await neden(guvenliIstek(`https://${KENDI_V4}:22/kanca`, SECENEK, { istek: cagri }))).toBe('adres');
+    expect(casus).not.toHaveBeenCalled();
+  });
+
+  it('sabit listedeki adrese çözülen ad: kayıt okunmadan `ic-ag`', async () => {
+    const casus = okunamayanKayit();
+    await cozumReddi(sabit('10.0.0.5'), 'ic-ag');
+    expect(casus).not.toHaveBeenCalled();
+  });
+});
+
+describe('birden çok arayüz', () => {
+  it('ikinci arayüzdeki ve arayüzün ikinci kaydındaki kendi adres de `ic-ag`', async () => {
+    vi.spyOn(os, 'networkInterfaces').mockReturnValue({
+      lo0: [{ address: '127.0.0.1' }],
+      en0: [{ address: '198.51.100.7' }, { address: KENDI_V4 }],
+      en1: [{ address: KENDI_V6 }],
+    } as unknown as ReturnType<typeof os.networkInterfaces>);
+    expect(await degismezReddi(KENDI_V4)).toBe('ic-ag');
+    expect(await degismezReddi(KENDI_V6)).toBe('ic-ag');
+    await cozumReddi(sabit(KENDI_V4), 'ic-ag');
+    await cozumReddi(sabit(KENDI_V6), 'ic-ag');
+  });
+});
+
+describe('protokol ve kapı', () => {
+  it('düz `http` ve başka kapıdaki IP değişmezinde de kendi adres `ic-ag`; istek işlevi çağrılmaz', async () => {
+    kayit(KENDI_V4, KENDI_V6);
+    for (const adres of [`http://${KENDI_V4}/kanca`, `http://${KENDI_V4}:8080/kanca`, `http://[${KENDI_V6}]:8080/kanca`, `https://${KENDI_V4}:8443/kanca`]) {
+      const { cagri } = tamam();
+      expect(await neden(guvenliIstek(adres, SECENEK, { istek: cagri }))).toBe('ic-ag');
+      expect(cagri).not.toHaveBeenCalled();
+    }
   });
 });

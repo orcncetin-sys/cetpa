@@ -4,10 +4,12 @@
  * Adres metni (`genelAdresKati`) ve bağlanılacak IP ayrı ayrı denetlenir: ad çözümü isteğin `lookup` işlevinin
  * İÇİNDE yapılır, böylece denetlenen adres ile bağlanılan adres aynıdır.
  * Yönlendirme izlenmez. İzin listesi ya da denetimi kapatan bir anahtar yoktur.
+ * Sunucunun kendi arayüz adresleri de genel ağın dışı sayılır.
  */
 import dns from 'node:dns';
 import http, { type ClientRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import https from 'node:https';
+import os from 'node:os';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { genelAdresMi } from '../lib/guvenliTaban.js';
 // Bu modülde ortam okunmaz; tek istisna çalışma kipidir: yalnız kapatır, açmaz.
@@ -37,6 +39,9 @@ export function ozelAdresMi(ip: string): boolean {
   return true;
 }
 
+/** `hostname` IPv6'yı köşeli ayraçla verir ve sondaki noktaları korur: ikisi de denetimden önce atılır. */
+const anaMakine = (u: URL) => u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+
 /** Metin kapısı: `genelAdresMi` + IP değişmezi denetimi, tek etiketli ad, kullanıcı bilgisi ve kapı kuralları. */
 export function genelAdresKati(ham: string): boolean {
   if (!genelAdresMi(ham)) return false;
@@ -46,8 +51,7 @@ export function genelAdresKati(ham: string): boolean {
     const kapi = Number(u.port);
     if (kapi !== 80 && kapi !== 443 && kapi < 1024) return false;
   }
-  // `hostname` IPv6'yı köşeli ayraçla verir ve sondaki noktaları korur: ikisi de denetimden önce atılır.
-  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const h = anaMakine(u);
   if (isIP(h)) return !ozelAdresMi(h);
   return h.includes('.') && !h.endsWith('.localhost') && !h.endsWith('.internal') && !h.endsWith('.local');
 }
@@ -91,13 +95,35 @@ const gercekCozumle: NonNullable<DisIstekBagimliligi['cozumle']> = (ad) => new P
 const gercekIstek: NonNullable<DisIstekBagimliligi['istek']> = (protokol, url, secenekler, yanitIsleyici) =>
   (protokol === 'https:' ? https : http).request(url, secenekler, yanitIsleyici);
 
-/** Adı çözer; adreslerden biri bile özelse hiçbirini vermez. */
+/**
+ * IP'lerden biri sunucunun kendi arayüz adresi mi. Arayüz kaydı her çağrıda yeniden okunur; karşılaştırmayı
+ * `BlockList` yapar (IPv6'nın farklı yazımları eşittir). Kayıt okunamazsa boş liste sayılmaz: `baglanti`.
+ */
+function kendiAdresVarMi(ipler: string[]): boolean {
+  try {
+    const v4 = new BlockList();
+    const v6 = new BlockList();
+    for (const kayitlar of Object.values(os.networkInterfaces())) {
+      for (const { address } of kayitlar ?? []) {
+        const aile = isIP(address);
+        if (aile === 4) v4.addAddress(address, 'ipv4');
+        else if (aile === 6) v6.addAddress(address, 'ipv6');
+      }
+    }
+    return ipler.some((ip) => (isIP(ip) === 6 ? v6.check(ip, 'ipv6') : v4.check(ip, 'ipv4')));
+  } catch {
+    throw new DisIstekHatasi('baglanti');
+  }
+}
+
+/** Adı çözer; adreslerden biri bile özelse ya da sunucunun kendi adresiyse hiçbirini vermez. */
 async function denetliCozum(ad: string, cozumle: NonNullable<DisIstekBagimliligi['cozumle']>) {
   try {
     const adresler = await cozumle(ad);
     // Boş dizi `lookup` geri çağrısına verilirse süreç yakalanmamış istisnayla düşer.
     if (adresler.length === 0) throw new DisIstekHatasi('cozum');
     if (adresler.some((a) => ozelAdresMi(a.address))) throw new DisIstekHatasi('ic-ag');
+    if (kendiAdresVarMi(adresler.map((a) => a.address))) throw new DisIstekHatasi('ic-ag');
     return adresler;
   } catch (e) {
     throw e instanceof DisIstekHatasi ? e : new DisIstekHatasi('cozum');
@@ -119,6 +145,9 @@ export function guvenliIstek(
     if (denemeMi()) { reddet(new DisIstekHatasi('kip')); return; }
     if (!genelAdresKati(ham)) { reddet(new DisIstekHatasi('adres')); return; }
     const url = new URL(ham);
+    // IP değişmezi ad çözümünden geçmez: burada denetlenir. Fırlatılan `DisIstekHatasi` sözü aynen reddeder.
+    const ana = anaMakine(url);
+    if (isIP(ana) && kendiAdresVarMi([ana])) { reddet(new DisIstekHatasi('ic-ag')); return; }
     const protokol = url.protocol === 'https:' ? 'https:' : 'http:';
     const cozumle = bagimlilik.cozumle ?? gercekCozumle;
     const istek = bagimlilik.istek ?? gercekIstek;
@@ -128,7 +157,7 @@ export function guvenliIstek(
     if (!verilen.includes('user-agent')) basliklar['User-Agent'] = 'cetpa';
     if (!verilen.includes('accept')) basliklar.Accept = '*/*';
 
-    // IP değişmezinde çağrılmaz; o durum metin kapısında denetlendi.
+    // IP değişmezinde çağrılmaz; o durum yukarıda denetlendi.
     const lookup: LookupFunction = (ad, secenekler, cb) => {
       denetliCozum(ad, cozumle).then(
         (adresler) => (secenekler.all ? cb(null, adresler) : cb(null, adresler[0].address, adresler[0].family)),
