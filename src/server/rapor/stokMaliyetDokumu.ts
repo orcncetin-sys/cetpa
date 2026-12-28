@@ -43,6 +43,10 @@
  * FATURADAN FIFO (SK10–SK13): Mikro'nun rakamı ve toplamı DEĞİŞMEZ; yanına alış faturalarından hesaplanan FIFO değeri AYRI alanlarda
  * eklenir, iki değer tek toplamda karıştırılmaz. LIFO yok: eldeki stok en eski katman olurdu, o da çoğunlukla maliyetsiz devirdir.
  * Ayna açılış / devir stoğunu taşımaz: karşılanmayan kısım değerlenmez. Katmanı eksik ya da belirsiz kartta FIFO hiç hesaplanmaz.
+ * Alış iadesi (SK20–SK23): iade tarihinden önceki (aynı gün dâhil) en yakın tarihli alıştan geriye doğru düşülür; katmanın birim neti
+ * korunur, iadenin tutarı kullanılmaz. İadenin hangi faturaya ait olduğu aynada yok: bu bir VARSAYIMDIR, kart notu, uyarı ve yöntem
+ * maddesi böyle söyler. Önceki alışlarla karşılanmayan ya da okunamayan iade kartı kapatır. Varsayımla küçültülmüş katman yöntem
+ * sınamasına (SK13) girmez.
  *
  * SAYIM (SK14, SK15): negatif stoklu ve maliyeti dövizli kart `sayim` ile işaretlenir; dövizli değer kendi para biriminde kalır.
  */
@@ -105,8 +109,11 @@ export interface StokFifoOzeti {
   tamKart: number; tamDeger: number;
   kismiKart: number; kismiDeger: number;
   karsilanmayanKart: number;
+  /** Alış iadesi YÜZÜNDEN (karşılanmayan ya da okunamayan iade) FIFO hesaplanmayan stoklu kart (SK22). */
   iadeliKart: number;
   eksikSatirliKart: number;
+  /** İadesi alış katmanlarından düşülen stoklu kart: beş sayacın toplamının DIŞINDA (kart tam / kısmi / karşılanmayanda da sayılır). */
+  iadeDusulenKart: number;
   kdvDogrulanamayanKart: number;
   enEskiAlisTarihi: string | null;
 }
@@ -208,7 +215,38 @@ function yeniOnce(a: FifoKatmani, b: FifoKatmani): number {
     if (y === null) return -1;
     return y - x;
   }
-  return b.seri.localeCompare(a.seri, 'tr') || b.net / b.miktar - a.net / a.miktar || b.miktar - a.miktar;
+  // Birim net 6 haneye yuvarlanarak karşılaştırılır: iadeyle küçülen katmanda `net ÷ miktar` son basamakta oynar (3 yerine
+  // 2,9999999999999996) ve eşit fiyatlı katmanlar arasında miktar anahtarına hiç gelinmezdi.
+  return b.seri.localeCompare(a.seri, 'tr') || yuvarla(b.net / b.miktar, 6) - yuvarla(a.net / a.miktar, 6) || b.miktar - a.miktar;
+}
+
+/** Geçerli alış iadesi (SK20): yalnız tarih ve miktar; iadenin tutarı / neti kullanılmaz. */
+interface AlisIadesi { tarih: string; miktar: number }
+
+/**
+ * İadeleri alış katmanlarından düşer (SK20): her iade, kendi tarihinden sonraki OLMAYAN katmanlardan en yeni önce; katmanın birim neti
+ * korunur, miktarı 0'a inen katman listeden çıkar. İadelerden biri karşılanmıyorsa `null` (kalan devirden düşülmüş SAYILMAZ).
+ * `katmanlar` YERİNDE küçültülür: yalnız `katmanlariBirlestir`'in döndürdüğü kopyalarla çağrılır.
+ */
+function iadeleriDus(katmanlar: FifoKatmani[], iadeler: readonly AlisIadesi[]): { katmanlar: FifoKatmani[]; dusulen: number } | null {
+  // Sıra iadelerden önce BİR KEZ kurulur: `yeniOnce`'nin son anahtarı miktardır; küçülen katmanı yeniden sıralamak sonucu iade sırasına bağlardı.
+  const sira = [...katmanlar].sort(yeniOnce);
+  let dusulen = 0;
+  for (const iade of iadeler) {
+    let kalan = iade.miktar;
+    for (const k of sira) {
+      if (kalan <= 0) break;
+      if (k.tarih > iade.tarih || k.miktar <= 0) continue;
+      const al = Math.min(kalan, k.miktar);
+      const yeni = yuvarla(k.miktar - al, 4);
+      k.net *= yeni / k.miktar;
+      k.miktar = yeni;
+      kalan = yuvarla(kalan - al, 4);
+    }
+    if (kalan > 0) return null;
+    dusulen += iade.miktar;
+  }
+  return { katmanlar: katmanlar.filter(k => k.miktar > 0), dusulen: yuvarla(dusulen, 4) };
 }
 
 const KATMAN_TAVANI = 5;
@@ -255,13 +293,14 @@ interface KartToplami {
   sonrasiSiniflandirilmayan: number;
   yilIci: number;
   sonAlis: { tarih: string; fiyat: number } | null;
-  /** FIFO (SK11): bütün yılların geçerli alış katmanları ve kartın FIFO'sunu kapatan iki durum. */
+  /** FIFO (SK11, SK20): bütün yılların geçerli alış katmanları ve alış iadeleri; okunamayan satır kartın FIFO'sunu kapatır. */
   katmanlar: FifoKatmani[];
-  alisIadesiVar: boolean;
+  alisIadeleri: AlisIadesi[];
+  okunamayanIadeVar: boolean;
   okunamayanAlisVar: boolean;
 }
 const bosToplam = (): KartToplami => ({ alisMiktari: 0, alisTutari: 0, satisMiktari: 0, satisTutari: 0, netGiris: 0, siniflandirilmayan: 0,
-  sonrasiNet: 0, sonrasiSiniflandirilmayan: 0, yilIci: 0, sonAlis: null, katmanlar: [], alisIadesiVar: false, okunamayanAlisVar: false });
+  sonrasiNet: 0, sonrasiSiniflandirilmayan: 0, yilIci: 0, sonAlis: null, katmanlar: [], alisIadeleri: [], okunamayanIadeVar: false, okunamayanAlisVar: false });
 
 export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   const toplamlar = new Map<string, KartToplami>();
@@ -296,7 +335,11 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
     }
     // FIFO (SK11): bütün yıllar, yıl süzgecinden ÖNCE. İptal satırını lib çözümü atlar (`c` yok): ne katman ne kapatma nedeni.
     if (c) {
-      if (sinif === 'alisIadesi') t.alisIadesiVar = true;
+      if (sinif === 'alisIadesi') {
+        // İadede `c.ok`, tutar ve net ARANMAZ: miktarıyla düşülür. Miktarı 0 olan satır yalnız atlanır.
+        if (miktar !== null && miktar > 0 && /^\d{4}-\d{2}-\d{2}$/.test(tarih)) t.alisIadeleri.push({ tarih, miktar });
+        else if (miktar !== 0) t.okunamayanIadeVar = true;
+      }
       else if (sinif === 'alis') {
         if (miktar !== null && miktar > 0 && /^\d{4}-\d{2}-\d{2}$/.test(tarih) && Number(h.sth_tutar) >= 0 && c.ok && net !== null && net >= 0) {
           t.katmanlar.push({ tarih, seri: metin(h.sth_evrakno_seri), sira: metin(h.sth_evrakno_sira), miktar, net, kdvDogrulanmadi: !kdvIleSaglandi });
@@ -351,7 +394,7 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   let stokDegeriToplami = 0, donemBasiDegeriToplami = 0;
   const alis = { miktar: 0, tutar: 0 }, satis = { miktar: 0, tutar: 0 };
   const fifoOzeti: StokFifoOzeti = { tamKart: 0, tamDeger: 0, kismiKart: 0, kismiDeger: 0, karsilanmayanKart: 0, iadeliKart: 0,
-    eksikSatirliKart: 0, kdvDogrulanamayanKart: 0, enEskiAlisTarihi };
+    eksikSatirliKart: 0, iadeDusulenKart: 0, kdvDogrulanamayanKart: 0, enEskiAlisTarihi };
   const sinama: StokYontemSinamasi = { sinanan: 0, fifoyaYakin: 0, ortalamayaYakin: 0, ikisineDe: 0, hicbirine: 0 };
   const dovizToplamlari = new Map<string, { kart: number; deger: number }>();
   let sayilacakKart = 0;
@@ -394,27 +437,35 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
       if (miktar !== null && miktar > 0) { dovizMaliyetliKart++; dovizler.add(paraBirimi); }
     } else if (miktar !== null && miktar > 0 && birimMaliyet === null) { maliyetiOlmayanStokluKart++; notlar.push('birim maliyet yok'); }
 
-    // FIFO (SK11, SK12): notu mevcut notların SONUNA eklenir. İade ve okunamayan satır birlikteyse kart yalnız iadeli sayılır.
+    // FIFO (SK11, SK12, SK21): notu mevcut notların SONUNA eklenir; kart başına en çok bir FIFO notu, ilk tutan durum uygulanır.
+    // Okunamayan alış iadeden ÖNCE gelir: katman listesi eksikken iade düşmenin anlamı yok.
     let fifo: ReturnType<typeof fifoDoldur> | null = null;
     if (miktar !== null && miktar > 0) {
-      if (t.alisIadesiVar) { fifoOzeti.iadeliKart++; notlar.push('alış iadesi var: FIFO katmanı belirsiz'); }
-      else if (t.okunamayanAlisVar) { fifoOzeti.eksikSatirliKart++; notlar.push('okunamayan alış satırı var: FIFO katmanı eksik'); }
+      if (t.okunamayanAlisVar) { fifoOzeti.eksikSatirliKart++; notlar.push('okunamayan alış satırı var: FIFO katmanı eksik'); }
+      else if (t.okunamayanIadeVar) { fifoOzeti.iadeliKart++; notlar.push('okunamayan alış iadesi satırı var: FIFO katmanı belirsiz'); }
       else {
-        const katmanlar = katmanlariBirlestir(t.katmanlar);
-        fifo = fifoDoldur(miktar, katmanlar);
-        if (fifo.durum === 'karsilanmayan') fifoOzeti.karsilanmayanKart++;
-        else if (fifo.deger !== null) {
-          if (fifo.durum === 'tam') { fifoOzeti.tamKart++; fifoOzeti.tamDeger += fifo.deger; }
-          else { fifoOzeti.kismiKart++; fifoOzeti.kismiDeger += fifo.deger; }
-        }
-        if (fifo.kdvDogrulanmadi) fifoOzeti.kdvDogrulanamayanKart++;
-        // SK13: kullanılmayanlar dâhil BÜTÜN katmanlar (ortalama adayı hepsinden hesaplanır).
-        if (fifo.durum === 'tam' && fifo.birim !== null && birimMaliyet !== null && maliyetKaynagi === 'mikro-maliyet-listesi'
-          && !katmanlar.some(x => x.kdvDogrulanmadi) && new Set(katmanlar.map(x => yuvarla(x.net / x.miktar, 4))).size >= 2) {
-          const ortalama = katmanlar.reduce((n, x) => n + x.net, 0) / katmanlar.reduce((n, x) => n + x.miktar, 0);
-          const f = yakinMi(birimMaliyet, fifo.birim), o = yakinMi(birimMaliyet, ortalama);
-          sinama.sinanan++;
-          if (f && o) sinama.ikisineDe++; else if (f) sinama.fifoyaYakin++; else if (o) sinama.ortalamayaYakin++; else sinama.hicbirine++;
+        // Birleştirme her çağrıda kopya döndürür: aynı kodlu ikinci kart satırı küçültülmüş katmanı görmez.
+        const dusum = iadeleriDus(katmanlariBirlestir(t.katmanlar), t.alisIadeleri);
+        if (dusum === null) { fifoOzeti.iadeliKart++; notlar.push('alış iadesi önceki alışlarla karşılanmıyor: FIFO katmanı belirsiz'); }
+        else {
+          const { katmanlar } = dusum;
+          const iadeDusuldu = t.alisIadeleri.length > 0;
+          fifo = fifoDoldur(miktar, katmanlar);
+          if (fifo.durum === 'karsilanmayan') fifoOzeti.karsilanmayanKart++;
+          else if (fifo.deger !== null) {
+            if (fifo.durum === 'tam') { fifoOzeti.tamKart++; fifoOzeti.tamDeger += fifo.deger; }
+            else { fifoOzeti.kismiKart++; fifoOzeti.kismiDeger += fifo.deger; }
+          }
+          if (fifo.kdvDogrulanmadi) fifoOzeti.kdvDogrulanamayanKart++;
+          if (iadeDusuldu) { fifoOzeti.iadeDusulenKart++; notlar.push(`alış iadesi en yakın tarihli alıştan düşüldü (varsayım): ${dusum.dusulen}`); }
+          // SK13: kullanılmayanlar dâhil BÜTÜN katmanlar (ortalama adayı hepsinden hesaplanır). SK23: sınama ölçümdür, iadesi düşülen kart girmez.
+          if (!iadeDusuldu && fifo.durum === 'tam' && fifo.birim !== null && birimMaliyet !== null && maliyetKaynagi === 'mikro-maliyet-listesi'
+            && !katmanlar.some(x => x.kdvDogrulanmadi) && new Set(katmanlar.map(x => yuvarla(x.net / x.miktar, 4))).size >= 2) {
+            const ortalama = katmanlar.reduce((n, x) => n + x.net, 0) / katmanlar.reduce((n, x) => n + x.miktar, 0);
+            const f = yakinMi(birimMaliyet, fifo.birim), o = yakinMi(birimMaliyet, ortalama);
+            sinama.sinanan++;
+            if (f && o) sinama.ikisineDe++; else if (f) sinama.fifoyaYakin++; else if (o) sinama.ortalamayaYakin++; else sinama.hicbirine++;
+          }
         }
       }
     }
@@ -483,7 +534,8 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   const fifoEksikKarsilanan = fifoOzeti.kismiKart + fifoOzeti.karsilanmayanKart;
   const fifoHesaplanmayan = fifoOzeti.iadeliKart + fifoOzeti.eksikSatirliKart;
   if (fifoEksikKarsilanan > 0) uyarilar.push(`${fifoEksikKarsilanan} stoklu kartın stoğu alış faturalarıyla tam karşılanmıyor (devir ya da faturasız giriş); FIFO değeri yalnız karşılanan kısım içindir.`);
-  if (fifoHesaplanmayan > 0) uyarilar.push(`${fifoHesaplanmayan} stoklu kartta FIFO hesaplanmadı (alış iadesi ya da okunamayan alış satırı).`);
+  if (fifoHesaplanmayan > 0) uyarilar.push(`${fifoHesaplanmayan} stoklu kartta FIFO hesaplanmadı (önceki alışlarla karşılanmayan ya da okunamayan alış iadesi, ya da okunamayan alış satırı).`);
+  if (fifoOzeti.iadeDusulenKart > 0) uyarilar.push(`${fifoOzeti.iadeDusulenKart} stoklu kartta alış iadesi, iade tarihinden önceki (aynı gün dâhil) en yakın tarihli alış faturalarından geriye doğru düşüldü (iadenin hangi faturaya ait olduğu kayıtta yok: varsayımdır).`);
   if (fifoOzeti.kdvDogrulanamayanKart > 0) uyarilar.push(`${fifoOzeti.kdvDogrulanamayanKart} kartın FIFO değerinde neti KDV ile doğrulanamayan fatura satırı var.`);
   if (sayilacakKart > 0) uyarilar.push(`${sayilacakKart} kart sayım için işaretlendi («Sayım» sütunu).`);
 
@@ -517,7 +569,7 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
         'Tutarlar KDV HARİÇ. Satır neti satırın KDV\'siyle (başlığı olan faturada başlık toplamıyla) sağlanır; sağlanamayan satırda sth_tutar − Σsth_iskonto alınır ve sayılır. Masraf (Σsth_masraf) eklenir; neti doğrudan KDV\'den türeyen satırda eklenmez. KDV (sth_vergi) dâhil değil.',
         'Sınıflandırma (evrak tipi / yön / sth_normal_iade): 3 / giriş / normal = alış; 4 / çıkış / normal = satış; 4 / çıkış / iade = alış iadesi (alıştan düşer); 3 / giriş / iade = satış iadesi (satıştan düşer). Bunların dışındaki her satır (depo transferi dâhil) sınıflandırılmaz.',
         `Dönem başı miktar (31.12.${g.yil - 1}) = bugünkü miktar − ${g.yil} başından bugüne girişler + çıkışlar.`,
-        'FIFO sütunları (kart maliyetinden ayrıdır, stok değeri toplamına karışmaz): bütün yılların alış faturaları bugünkü miktara en yeni faturadan geriye doğru dağıtılır. Alış iadesi ya da okunamayan alış satırı olan kartta hesaplanmaz; devirden kalan (alış faturasıyla karşılanmayan) kısım değerlenmez. FIFO sütunları BUGÜNÜNDÜR.',
+        'FIFO sütunları (kart maliyetinden ayrıdır, stok değeri toplamına karışmaz): bütün yılların alış faturaları bugünkü miktara en yeni faturadan geriye doğru dağıtılır. Alış iadesi, iade tarihinden önceki (aynı gün dâhil) en yakın tarihli alış faturasından geriye doğru düşülür (iadenin hangi faturaya ait olduğu kayıtta yok: varsayımdır). Önceki alışlarla karşılanmayan ya da okunamayan alış iadesi olan, ya da okunamayan alış satırı olan kartta hesaplanmaz; devirden kalan (alış faturasıyla karşılanmayan) kısım değerlenmez. FIFO sütunları BUGÜNÜNDÜR.',
         'İndirilen dosyada (yalnız dosya için geçerlidir) değer sütunlarında boş hücre yoktur: «bilinmiyor», değerin okunamadığı ya da hesaplanamadığı anlamına gelir. Açıklama sütunlarında (Stok Kodu, Stok Adı, Birim, Grup, FIFO Katmanları, Sayım, Dövizli Maliyet, Not) boş hücre, yazılacak bir şey olmadığı anlamına gelir.',
       ],
       uyarilar, kaliciUyariSayisi: kalici.length,

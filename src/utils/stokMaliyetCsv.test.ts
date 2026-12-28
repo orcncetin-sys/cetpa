@@ -33,7 +33,7 @@ const DOKUM: StokDokumu = {
     hareketSayisi: 1604, yilIciHareket: 3, evrakTipiDagilimi: { '3': 2, '4': 1 }, siniflandirilmayanHareket: 0, kartsizHareket: 0,
     alis: { miktar: 50, tutar: 5300 }, satis: { miktar: 26, tutar: 4520 },
     fifo: { tamKart: 21, tamDeger: 2100.5, kismiKart: 22, kismiDeger: 2200.5, karsilanmayanKart: 23, iadeliKart: 24, eksikSatirliKart: 25,
-      kdvDogrulanamayanKart: 26, enEskiAlisTarihi: '2024-03-05' },
+      iadeDusulenKart: 27, kdvDogrulanamayanKart: 26, enEskiAlisTarihi: '2024-03-05' },
     yontemSinamasi: { sinanan: 34, fifoyaYakin: 31, ortalamayaYakin: 1, ikisineDe: 2, hicbirine: 0 },
     sayilacakKart: 41, dovizToplamlari: { USD: { kart: 2, deger: 500.25 }, EUR: { kart: 1, deger: 80 } },
     kaynaklar: ['Kaynak A'], yontem: ['Yöntem A', 'Yöntem B'], uyarilar: ['Uyarı A'], kaliciUyariSayisi: 1,
@@ -110,8 +110,9 @@ describe('stok maliyet dökümü CSV · sütun kayması (her hücre kendi alanı
       "Maliyeti Mikro'dan doğrulanmayan kart (stok değerinin içinde)": '13', "Maliyeti Mikro'dan doğrulanmayan kartların stok değeri": '1700.25',
       'FIFO tam karşılanan stoklu kart': '21', 'FIFO tam karşılanan kartların FIFO değeri (KDV hariç)': '2100.5',
       'FIFO kısmi karşılanan stoklu kart': '22', 'FIFO kısmi karşılanan kartlarda karşılanan kısmın değeri (KDV hariç)': '2200.5',
-      'FIFO karşılanmayan stoklu kart': '23', 'FIFO hesaplanmayan stoklu kart: alış iadesi': '24',
-      'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı': '25', 'Neti KDV ile doğrulanamayan katman kullanan stoklu kart': '26',
+      'FIFO karşılanmayan stoklu kart': '23', 'FIFO hesaplanmayan stoklu kart: karşılanmayan ya da okunamayan alış iadesi': '24',
+      'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı': '25', 'Alış iadesi en yakın tarihli alıştan düşülen stoklu kart (varsayım)': '27',
+      'Neti KDV ile doğrulanamayan katman kullanan stoklu kart': '26',
       'Aynadaki en eski alış faturası tarihi': '2024-03-05',
       'Mikro maliyeti sınaması: sınanan kart': '34', 'Mikro maliyeti sınaması: yalnız FIFO birim maliyetine yakın': '31',
       'Mikro maliyeti sınaması: yalnız alış ortalamasına yakın': '1', 'Mikro maliyeti sınaması: ikisine de yakın': '2',
@@ -267,7 +268,8 @@ describe('stok maliyet dökümü CSV · sayım, dövizli maliyet, «Bilgi» sır
       'Stok değeri bugün (KDV hariç)', "Maliyeti Mikro'dan doğrulanmayan kart (stok değerinin içinde)", "Maliyeti Mikro'dan doğrulanmayan kartların stok değeri",
       'FIFO tam karşılanan stoklu kart', 'FIFO tam karşılanan kartların FIFO değeri (KDV hariç)',
       'FIFO kısmi karşılanan stoklu kart', 'FIFO kısmi karşılanan kartlarda karşılanan kısmın değeri (KDV hariç)',
-      'FIFO karşılanmayan stoklu kart', 'FIFO hesaplanmayan stoklu kart: alış iadesi', 'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı',
+      'FIFO karşılanmayan stoklu kart', 'FIFO hesaplanmayan stoklu kart: karşılanmayan ya da okunamayan alış iadesi', 'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı',
+      'Alış iadesi en yakın tarihli alıştan düşülen stoklu kart (varsayım)',
       'Neti KDV ile doğrulanamayan katman kullanan stoklu kart', 'Aynadaki en eski alış faturası tarihi',
       'Mikro maliyeti sınaması: sınanan kart', 'Mikro maliyeti sınaması: yalnız FIFO birim maliyetine yakın',
       'Mikro maliyeti sınaması: yalnız alış ortalamasına yakın', 'Mikro maliyeti sınaması: ikisine de yakın', 'Mikro maliyeti sınaması: hiçbirine yakın olmayan',
@@ -301,5 +303,25 @@ describe('stok maliyet dökümü CSV · SK18: yeni alanları olmayan yanıt', ()
     const alanlar = oku(stokMaliyetBilgiCsv(d)).map(r => r.Alan);
     expect(alanlar.filter(x => /FIFO|sınaması|Sayım|Dövizli stok|en eski|Neti KDV/.test(x))).toEqual([]);
     expect(stokMaliyetDokumuCsv(d)).not.toContain('undefined');
+  });
+});
+
+describe('stok maliyet dökümü CSV · SK25: iadesi düşülen kart satırı', () => {
+  const YENI = 'Alış iadesi en yakın tarihli alıştan düşülen stoklu kart (varsayım)';
+  const bilgi = (d: StokDokumu): Array<Record<string, string>> => oku(stokMaliyetBilgiCsv(d));
+
+  it('satır sayıyla yazılır (0 da sayıdır); etiket «karşılanmayan ya da okunamayan alış iadesi», eski «alış iadesi» etiketi yok', () => {
+    const sifir: StokDokumu = { ...DOKUM, bilgi: { ...DOKUM.bilgi, fifo: { ...DOKUM.bilgi.fifo, iadeDusulenKart: 0 } } };
+    expect([DOKUM, sifir].map(d => bilgi(d).find(r => r.Alan === YENI)?.['Değer'])).toEqual(['27', '0']);
+    const alanlar = bilgi(DOKUM).map(r => r.Alan);
+    expect(alanlar).toContain('FIFO hesaplanmayan stoklu kart: karşılanmayan ya da okunamayan alış iadesi');
+    expect(alanlar).not.toContain('FIFO hesaplanmayan stoklu kart: alış iadesi');
+  });
+
+  it('alanı olmayan yanıtta satır YOK, öbür satırlar aynen', () => {
+    const d = structuredClone(DOKUM);
+    Reflect.deleteProperty(d.bilgi.fifo, 'iadeDusulenKart');
+    expect(bilgi(d)).toEqual(bilgi(DOKUM).filter(r => r.Alan !== YENI));
+    expect(bilgi(d)).toHaveLength(bilgi(DOKUM).length - 1);
   });
 });

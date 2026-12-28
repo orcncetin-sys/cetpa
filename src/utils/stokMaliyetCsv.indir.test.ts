@@ -18,7 +18,7 @@ const DOKUM: StokDokumu = {
     stokDegeriToplami: 40, donemBasiDegeriToplami: 10, donemBasiHesaplanamayanKart: 0, hareketSayisi: 1, yilIciHareket: 1, evrakTipiDagilimi: { '3': 1 },
     siniflandirilmayanHareket: 0, kartsizHareket: 0, alis: { miktar: 3, tutar: 33 }, satis: { miktar: 0, tutar: 0 }, kaynaklar: [], yontem: [],
     fifo: { tamKart: 0, tamDeger: 0, kismiKart: 1, kismiDeger: 33, karsilanmayanKart: 0, iadeliKart: 0, eksikSatirliKart: 0,
-      kdvDogrulanamayanKart: 0, enEskiAlisTarihi: '2026-05-01' },
+      iadeDusulenKart: 0, kdvDogrulanamayanKart: 0, enEskiAlisTarihi: '2026-05-01' },
     yontemSinamasi: { sinanan: 0, fifoyaYakin: 0, ortalamayaYakin: 0, ikisineDe: 0, hicbirine: 0 }, sayilacakKart: 0, dovizToplamlari: {},
     uyarilar: ['Uyarı Ğ'], kaliciUyariSayisi: 1 },
 };

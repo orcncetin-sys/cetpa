@@ -47,8 +47,11 @@ export interface StokFifoOzeti {
   tamKart: number; tamDeger: number;
   kismiKart: number; kismiDeger: number;
   karsilanmayanKart: number;
+  /** Alış iadesi YÜZÜNDEN (karşılanmayan ya da okunamayan iade) FIFO hesaplanmayan stoklu kart (SK22). */
   iadeliKart: number;
   eksikSatirliKart: number;
+  /** İadesi alış katmanlarından düşülen stoklu kart: beş sayacın toplamının DIŞINDA (kart tam / kısmi / karşılanmayanda da sayılır). */
+  iadeDusulenKart: number;
   kdvDogrulanamayanKart: number;
   enEskiAlisTarihi: string | null;
 }
@@ -153,7 +156,8 @@ export function stokMaliyetSatirlariCsv(d: StokDokumu): string {
   return Papa.unparse(rows, { escapeFormulae: FORMUL_BASI });
 }
 
-/** FIFO, sınama, sayım ve döviz toplamı satırları (SK12–SK15). Yanıtta olmayan bloğun satırı yazılmaz (SK18). */
+/** FIFO, sınama, sayım ve döviz toplamı satırları (SK12–SK15, SK25). Yanıtta olmayan bloğun satırı yazılmaz (SK18);
+ *  `iadeDusulenKart` alanı olmayan (eski) yanıtta yalnız o satır yazılmaz: tipte zorunlu, denetim çalışma anında. */
 function fifoBilgiSatirlari(b: StokDokumBilgisi): Array<{ Alan: string; 'Değer': string | number }> {
   const f = b.fifo, x = b.yontemSinamasi;
   return [
@@ -163,8 +167,9 @@ function fifoBilgiSatirlari(b: StokDokumBilgisi): Array<{ Alan: string; 'Değer'
       { Alan: 'FIFO kısmi karşılanan stoklu kart', 'Değer': f.kismiKart },
       { Alan: 'FIFO kısmi karşılanan kartlarda karşılanan kısmın değeri (KDV hariç)', 'Değer': f.kismiDeger },
       { Alan: 'FIFO karşılanmayan stoklu kart', 'Değer': f.karsilanmayanKart },
-      { Alan: 'FIFO hesaplanmayan stoklu kart: alış iadesi', 'Değer': f.iadeliKart },
+      { Alan: 'FIFO hesaplanmayan stoklu kart: karşılanmayan ya da okunamayan alış iadesi', 'Değer': f.iadeliKart },
       { Alan: 'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı', 'Değer': f.eksikSatirliKart },
+      ...(typeof f.iadeDusulenKart === 'number' ? [{ Alan: 'Alış iadesi en yakın tarihli alıştan düşülen stoklu kart (varsayım)', 'Değer': f.iadeDusulenKart }] : []),
       { Alan: 'Neti KDV ile doğrulanamayan katman kullanan stoklu kart', 'Değer': f.kdvDogrulanamayanKart },
       { Alan: 'Aynadaki en eski alış faturası tarihi', 'Değer': deger(f.enEskiAlisTarihi) },
     ] : []),
