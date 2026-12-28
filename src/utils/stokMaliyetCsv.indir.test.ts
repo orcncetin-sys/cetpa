@@ -11,11 +11,15 @@ const DOKUM: StokDokumu = {
   depolar: [{ no: '2', ad: 'MERKEZ' }],
   satirlar: [{ kod: 'ÇİM-1', ad: 'Çimento Şap', birim: 'TORBA', grup: 'Yapı', miktar: 4, depoMiktarlari: { '2': 4 }, donemBasiMiktar: 1, birimMaliyet: 10,
     maliyetKaynagi: 'alis-ortalamasi', stokDegeri: 40, donemBasiDegeri: 10, sonAlisFiyati: 11, sonAlisTarihi: '2026-05-01',
-    alisMiktari: 3, alisTutari: 33, satisMiktari: 0, satisTutari: 0, not: '' }],
+    alisMiktari: 3, alisTutari: 33, satisMiktari: 0, satisTutari: 0, not: '', fifoKarsilanan: 3, fifoDegeri: 33, fifoBirimMaliyet: 11,
+    fifoKatmanlari: 'A-1 (2026-05-01): 3 × 11', sayim: [], kartParaBirimi: null, kartMaliyeti: null, dovizDegeri: null }],
   bilgi: { okumaZamani: '2026-12-08T09:00:00.000Z', yil: 2026, kartSayisi: 1, dokumdekiKart: 1, stokluKart: 1, negatifStokluKart: 0, maliyetiOlmayanStokluKart: 0,
     dovizMaliyetliKart: 0, kaynagiBelirsizMaliyetliKart: 0, kaynagiBelirsizStokDegeri: 0,
     stokDegeriToplami: 40, donemBasiDegeriToplami: 10, donemBasiHesaplanamayanKart: 0, hareketSayisi: 1, yilIciHareket: 1, evrakTipiDagilimi: { '3': 1 },
     siniflandirilmayanHareket: 0, kartsizHareket: 0, alis: { miktar: 3, tutar: 33 }, satis: { miktar: 0, tutar: 0 }, kaynaklar: [], yontem: [],
+    fifo: { tamKart: 0, tamDeger: 0, kismiKart: 1, kismiDeger: 33, karsilanmayanKart: 0, iadeliKart: 0, eksikSatirliKart: 0,
+      kdvDogrulanamayanKart: 0, enEskiAlisTarihi: '2026-05-01' },
+    yontemSinamasi: { sinanan: 0, fifoyaYakin: 0, ortalamayaYakin: 0, ikisineDe: 0, hicbirine: 0 }, sayilacakKart: 0, dovizToplamlari: {},
     uyarilar: ['Uyarı Ğ'], kaliciUyariSayisi: 1 },
 };
 const baytlar = async (b: Blob): Promise<Uint8Array> => new Uint8Array(typeof b.arrayBuffer === 'function' ? await b.arrayBuffer()

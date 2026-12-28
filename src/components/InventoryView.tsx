@@ -44,7 +44,8 @@ import { confirmDelete } from '../lib/confirm';
 import ModuleHeader from './ModuleHeader';
 import { authFetch } from '../services/authFetch';
 import { isAllowed } from '../lib/rbac';
-import { stokDokumuMu, stokMaliyetDokumuIndir } from '../utils/stokMaliyetCsv';
+import { SAYIM_ADI, stokDokumuMu, stokMaliyetDokumuIndir, type StokDokumSatiri } from '../utils/stokMaliyetCsv';
+import { adetYaz } from '../utils/muhasebe/depoDeger';
 import { bugunAnahtari } from '../utils/zaman';
 import { type LabelItem } from './LabelSheetModal';
 
@@ -83,6 +84,24 @@ export interface InventoryViewProps {
   /** Genel aramadan (⌘K) ürün açma isteği: SKU arama kutusuna yazılır, kategori süzgeci «tümü» olur. `sayac` aynı ürüne art arda
    *  iki tıklamayı da yeni istek yapar. */
   aramaIstegi?: { sku: string; sayac: number } | null;
+}
+
+// ── Sayılacak kartlar (maliyet dökümü, SK17) ──────────────────────────────────
+
+const SAYIM_LISTE_SINIRI = 50;
+
+/** Önce negatif stoklu kartlar, sonra yalnız dövizli olanlar; her grupta dökümdeki sıra. `sayim` alanı olmayan yanıt: boş (SK18). */
+function sayilacakKartlar(satirlar: StokDokumSatiri[]): StokDokumSatiri[] {
+  const dolu = satirlar.filter(s => Array.isArray(s.sayim) && s.sayim.length > 0);
+  return [...dolu.filter(s => s.sayim.includes('negatif-stok')), ...dolu.filter(s => !s.sayim.includes('negatif-stok'))];
+}
+
+/** Dövizli kartın birim maliyeti kendi para biriminde; dövizli olmayan kartta `null`. Sembol yalnız TAM `USD` / `EUR` / `GBP` metnine:
+ *  `paraYaz` kodu büyük harfe çevirir, `try` gibi bir metne `₺` basardı. */
+function kartBirimMaliyetiYaz(s: StokDokumSatiri): string | null {
+  const { kartParaBirimi: pb, kartMaliyeti } = s;
+  if (typeof pb !== 'string' || typeof kartMaliyeti !== 'number') return null;
+  return pb === 'USD' || pb === 'EUR' || pb === 'GBP' ? paraYaz(kartMaliyeti, { birim: pb }) : `${adetYaz(kartMaliyeti)} ${pb}`;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -562,6 +581,10 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   // `mikroFaturalar` OKUMA (Yönetici, Müdür, Muhasebe); düğme AYNI kuralla çizilir (geçemeyen rolde çizilmez, istek atılmaz).
   const maliyetDokumuIndirebilir = isAllowed(depoRolu, 'mikroFaturalar', 'read');
   const [maliyetDokumuYukleniyor, setMaliyetDokumuYukleniyor] = useState(false);
+  // Sayım listesi ait olduğu şerit metniyle saklanır: şerit kapanınca ya da başka bir akış şeridi değiştirince kendiliğinden kaybolur.
+  const [sayimListesi, setSayimListesi] = useState<{ serit: string; satirlar: StokDokumSatiri[] } | null>(null);
+  const gorunenSayim = maliyetDokumuIndirebilir && sayimListesi && sayimListesi.serit === importResult && sayimListesi.satirlar.length > 0
+    ? sayimListesi.satirlar : null;
   const handleMaliyetDokumu = async () => {
     if (!maliyetDokumuIndirebilir || maliyetDokumuYukleniyor) return;
     setMaliyetDokumuYukleniyor(true);
@@ -576,8 +599,12 @@ const InventoryView: React.FC<InventoryViewProps> = ({
       stokMaliyetDokumuIndir(j, bugunAnahtari());
       // Uyarı sayısı: yalnız veriye bağlı olanlar (kalıcı uyarılar her dökümde aynıdır; sayısını sunucu verir, burada sabit YOK).
       const ekUyari = j.bilgi.uyarilar.length - j.bilgi.kaliciUyariSayisi;
-      setImportResult(`Maliyet dökümü indirildi: ${j.bilgi.dokumdekiKart} kart · stok değeri ${paraYaz(j.bilgi.stokDegeriToplami)} (KDV hariç)`
-        + (ekUyari > 0 ? ` · ${ekUyari} uyarı dosyanın başındaki «Bilgi» bölümünde` : ''));
+      const sayilacak = sayilacakKartlar(j.satirlar);
+      const serit = `Maliyet dökümü indirildi: ${j.bilgi.dokumdekiKart} kart · stok değeri ${paraYaz(j.bilgi.stokDegeriToplami)} (KDV hariç)`
+        + (ekUyari > 0 ? ` · ${ekUyari} uyarı dosyanın başındaki «Bilgi» bölümünde` : '')
+        + (sayilacak.length > 0 ? ` · sayılacak ${sayilacak.length} kart` : '');
+      setImportResult(serit);
+      setSayimListesi({ serit, satirlar: sayilacak });
     } catch {
       setImportResult('Maliyet dökümü alınamadı: sunucuya ulaşılamadı.');
     } finally {
@@ -732,12 +759,38 @@ const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* CSV import result banner */}
       {importResult && (
-        <div className="flex items-center gap-2 text-xs px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-100 text-blue-700">
-          <FileUp className="w-4 h-4 flex-shrink-0" />
-          <span>{importResult}</span>
-          <button onClick={() => setImportResult(null)} className="ml-auto text-blue-400 hover:text-blue-600">
-            <X className="w-3.5 h-3.5" />
-          </button>
+        <div className="text-xs rounded-xl bg-blue-50 border border-blue-100 text-blue-700">
+          <div className="flex items-center gap-2 px-4 py-2.5">
+            <FileUp className="w-4 h-4 flex-shrink-0" />
+            <span>{importResult}</span>
+            <button onClick={() => setImportResult(null)} className="ml-auto text-blue-400 hover:text-blue-600">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {/* Maliyet dökümü şeridinin sayım listesi (SK17): metinler şerit gibi sabit Türkçe. */}
+          {gorunenSayim && (
+            <div className="px-4 pb-3">
+              <p className="font-semibold mb-1">Sayılacak kartlar</p>
+              <ul aria-label="Sayılacak kartlar" className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                {gorunenSayim.slice(0, SAYIM_LISTE_SINIRI).map((s, i) => {
+                  const birimMaliyet = kartBirimMaliyetiYaz(s);
+                  return (
+                    // Anahtarda sıra da var: aynı kodlu iki kart olabilir.
+                    <li key={`${i}-${s.kod}`} className="flex flex-wrap gap-x-3 gap-y-0.5 py-1 break-words">
+                      <span className="font-semibold break-all">{s.kod}</span>{' '}
+                      <span className="min-w-0">{s.ad}</span>{' '}
+                      <span>{adetYaz(s.miktar)}{s.birim ? ` ${s.birim}` : ''}</span>{' '}
+                      <span>{s.sayim.map(n => SAYIM_ADI[n]).join(' · ')}</span>
+                      {birimMaliyet !== null && <>{' '}<span>birim maliyet {birimMaliyet}</span></>}
+                    </li>
+                  );
+                })}
+              </ul>
+              {gorunenSayim.length > SAYIM_LISTE_SINIRI && (
+                <p className="mt-1">… ve {gorunenSayim.length - SAYIM_LISTE_SINIRI} kart daha: dosyadaki «Sayım» sütunu</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

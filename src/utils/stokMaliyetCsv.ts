@@ -4,13 +4,18 @@
  * tek indirme: tarayıcı aynı tıklamadaki ikinci dosyayı izne bağlar, kullanıcı reddederse uyarıların tamamı kaybolurdu.
  * CSV üretimi saf (testli); indirme ayrı.
  *
- * BOŞ ALAN 0 DEĞİL, BOŞ HÜCRE: bilinmeyen miktar / maliyet / değer `null` gelir ve boş yazılır (hesap tablosunda toplama girmez).
+ * BİLİNMEYEN 0 DEĞİL, «bilinmiyor» (SK16): bilinmeyen miktar / maliyet / değer `null` gelir; dosyanın DEĞER sütunlarında «bilinmiyor»
+ * yazılır (hesap tablosunda toplama girmez). Açıklama sütunlarında boş hücre «yazılacak bir şey yok» demektir. Yeni alanları olmayan
+ * yanıt dosya üretimini düşürmez (SK18): eksik sayı «bilinmiyor», eksik «Bilgi» bloğunun satırları yazılmaz.
  * Biçim öteki dışa aktarmalarla aynı: virgülle ayrılmış, UTF-8 + BOM (Excel Türkçe karakter), ondalık ayırıcı nokta.
  * FORMÜL KORUMASI (`escapeFormulae`): =, +, -, @ ile başlayan METİN hücresi (stok kodu / adı düşük yetkili rolden gelir) başına kesme
  * işareti alır; Excel onu formül saymaz. Sayı hücresine dokunulmaz (eksi miktar olduğu gibi). Bedeli: o satırlarda kesme işareti
  * değerin parçası görünür (koda göre DÜŞEYARA eşleşmez).
  */
 import Papa from 'papaparse';
+
+/** Aşağıdaki tipler çekirdeğin (`server/rapor/stokMaliyetDokumu.ts`) elle kopyasıdır; eşitliği testte iki yönlü atama sınar. */
+export type SayimNedeni = 'negatif-stok' | 'dovizli-maliyet';
 
 export interface StokDokumSatiri {
   kod: string; ad: string; birim: string; grup: string;
@@ -24,7 +29,32 @@ export interface StokDokumSatiri {
   sonAlisFiyati: number | null;
   sonAlisTarihi: string | null;
   alisMiktari: number; alisTutari: number; satisMiktari: number; satisTutari: number;
+  /** FIFO (SK11): yalnız miktar > 0 kartta. Hesaplanmayan kartta üç sayı `null`, katman metni boş. */
+  fifoKarsilanan: number | null;
+  fifoDegeri: number | null;
+  fifoBirimMaliyet: number | null;
+  fifoKatmanlari: string;
+  /** Boş dizi = sayım nedeni yok. */
+  sayim: SayimNedeni[];
+  /** Yalnız dövizli kartta (SK15): karttaki para birimi metni ve birim maliyet; TL'ye ÇEVRİLMEZ. */
+  kartParaBirimi: string | null;
+  kartMaliyeti: number | null;
+  dovizDegeri: number | null;
   not: string;
+}
+/** SK12: FIFO toplamları. */
+export interface StokFifoOzeti {
+  tamKart: number; tamDeger: number;
+  kismiKart: number; kismiDeger: number;
+  karsilanmayanKart: number;
+  iadeliKart: number;
+  eksikSatirliKart: number;
+  kdvDogrulanamayanKart: number;
+  enEskiAlisTarihi: string | null;
+}
+/** SK13: Mikro birim maliyetinin iki adayla karşılaştırması. */
+export interface StokYontemSinamasi {
+  sinanan: number; fifoyaYakin: number; ortalamayaYakin: number; ikisineDe: number; hicbirine: number;
 }
 export interface StokDokumBilgisi {
   okumaZamani: string; yil: number;
@@ -34,6 +64,12 @@ export interface StokDokumBilgisi {
   hareketSayisi: number; yilIciHareket: number; evrakTipiDagilimi: Record<string, number>;
   siniflandirilmayanHareket: number; kartsizHareket: number;
   alis: { miktar: number; tutar: number }; satis: { miktar: number; tutar: number };
+  fifo: StokFifoOzeti;
+  yontemSinamasi: StokYontemSinamasi;
+  /** `sayim` dizisi boş olmayan dökümdeki kart sayısı. */
+  sayilacakKart: number;
+  /** Para birimi → dövizli değeri olan kartlar (SK15). */
+  dovizToplamlari: Record<string, { kart: number; deger: number }>;
   kaynaklar: string[]; yontem: string[]; uyarilar: string[];
   /** `uyarilar`'ın başındaki, her dökümde aynı olan kalıcı uyarıların sayısı (ekran yalnız veriye bağlı olanları sayar). */
   kaliciUyariSayisi: number;
@@ -45,7 +81,32 @@ const KAYNAK_ADI: Record<NonNullable<StokDokumSatiri['maliyetKaynagi']>, string>
   'kart-belirsiz': "Stok kartı (Mikro'dan doğrulanmadı)",
   'alis-ortalamasi': 'Yıl içi alış ortalaması',
 };
-const bos = (v: number | string | null | undefined): number | string => (v === null || v === undefined ? '' : v);
+export const SAYIM_ADI: Record<SayimNedeni, string> = { 'negatif-stok': 'negatif stok', 'dovizli-maliyet': 'dövizli maliyet' };
+
+/** Formül koruması deseni. Kitaplığın varsayılanı hücrenin TEK satır olmasını ister: içinde satır sonu olan metin korumasız kalırdı. */
+const FORMUL_BASI = /^[=+\-@\t\r]/;
+
+const BILINMIYOR = 'bilinmiyor';
+/** Değer sütunu boş kalmaz (SK16): `null` ya da yanıtta hiç olmayan alan «bilinmiyor». */
+const deger = (v: number | string | null | undefined): number | string => (v === null || v === undefined ? BILINMIYOR : v);
+
+/** Depo hücresi (SK16): anahtar yoksa 0 yalnız dağılım bugünkü miktarı tutuyorsa (sorgu sıfır bakiyeli depoyu atar). Tutmayan (bayat),
+ *  `__devir` taşıyan ya da hiç olmayan dağılımda, miktar 0 / eksi / bilinmiyorken o deponun miktarı BİLİNMİYOR. */
+function depoHucresi(s: StokDokumSatiri, no: string): number | string {
+  if (no in s.depoMiktarlari) return deger(s.depoMiktarlari[no]);
+  const { miktar } = s;
+  const paylar = Object.values(s.depoMiktarlari);
+  const tutuyor = typeof miktar === 'number' && miktar > 0 && paylar.length > 0 && !('__devir' in s.depoMiktarlari)
+    && Math.abs(paylar.reduce((n, x) => n + x, 0) - miktar) <= Math.max(0.01, Math.abs(miktar) * 0.001);
+  return tutuyor ? 0 : BILINMIYOR;
+}
+
+/** Dövizli kartın kendi para biriminde maliyeti (SK15); başka kartta boş. */
+function dovizMetni(s: StokDokumSatiri): string {
+  if (typeof s.kartParaBirimi !== 'string' || typeof s.kartMaliyeti !== 'number') return '';
+  const stok = typeof s.dovizDegeri === 'number' ? ` · stok değeri ${s.dovizDegeri} ${s.kartParaBirimi}` : '';
+  return `birim ${s.kartMaliyeti} ${s.kartParaBirimi}${stok}`;
+}
 
 /** Yanıt gerçekten döküm mü (alan adı kayması sessizce boş dosya üretmesin). */
 export function stokDokumuMu(j: unknown): j is StokDokumu & { success: true } {
@@ -59,27 +120,64 @@ export function stokMaliyetSatirlariCsv(d: StokDokumu): string {
   // Depo adı Mikro'da serbest metin, tekil değil: aynı adlı iki depo tek sütuna düşmesin (yalnız ad çakışınca başlığa depo no eklenir).
   const adlar = d.depolar.map(dp => dp.ad);
   const depoBasligi = (dp: { no: string; ad: string }): string => `Depo: ${dp.ad}${adlar.indexOf(dp.ad) !== adlar.lastIndexOf(dp.ad) ? ` (no ${dp.no})` : ''}`;
-  const rows = d.satirlar.map(s => ({
-    'Stok Kodu': s.kod,
-    'Stok Adı': s.ad,
-    'Birim': s.birim,
-    'Grup': s.grup,
-    'Bugünkü Miktar': bos(s.miktar),
-    ...Object.fromEntries(d.depolar.map(dp => [depoBasligi(dp), bos(s.depoMiktarlari[dp.no])])),
-    [`Dönem Başı Miktar (31.12.${y - 1})`]: bos(s.donemBasiMiktar),
-    'Birim Maliyet (KDV hariç)': bos(s.birimMaliyet),
-    'Maliyet Kaynağı': s.maliyetKaynagi ? KAYNAK_ADI[s.maliyetKaynagi] : '',
-    'Stok Değeri (bugün)': bos(s.stokDegeri),
-    'Dönem Başı Değeri': bos(s.donemBasiDegeri),
-    'Son Alış Fiyatı (KDV hariç)': bos(s.sonAlisFiyati),
-    'Son Alış Tarihi': bos(s.sonAlisTarihi),
-    [`${y} Alış Miktarı`]: s.alisMiktari,
-    [`${y} Alış Tutarı (KDV hariç)`]: s.alisTutari,
-    [`${y} Satış Miktarı`]: s.satisMiktari,
-    [`${y} Satış Tutarı (KDV hariç)`]: s.satisTutari,
-    'Not': s.not,
-  }));
-  return Papa.unparse(rows, { escapeFormulae: true });
+  const rows = d.satirlar.map(s => {
+    // Gerçekten sıfır olanlar (SK16): bilinmeyen değil; `null` / eksik alan denetiminden ÖNCE.
+    const sifirStok = s.miktar === 0;
+    return {
+      'Stok Kodu': s.kod,
+      'Stok Adı': s.ad,
+      'Birim': s.birim,
+      'Grup': s.grup,
+      'Bugünkü Miktar': deger(s.miktar),
+      ...Object.fromEntries(d.depolar.map(dp => [depoBasligi(dp), depoHucresi(s, dp.no)])),
+      [`Dönem Başı Miktar (31.12.${y - 1})`]: deger(s.donemBasiMiktar),
+      'Birim Maliyet (KDV hariç)': deger(s.birimMaliyet),
+      'Maliyet Kaynağı': s.maliyetKaynagi ? KAYNAK_ADI[s.maliyetKaynagi] : BILINMIYOR,
+      'Stok Değeri (bugün)': sifirStok ? 0 : deger(s.stokDegeri),
+      'FIFO Karşılanan Miktar': sifirStok ? 0 : deger(s.fifoKarsilanan),
+      'FIFO Birim Maliyet (karşılanan kısım, KDV hariç)': deger(s.fifoBirimMaliyet),
+      'FIFO Değeri (karşılanan kısım)': sifirStok ? 0 : deger(s.fifoDegeri),
+      'FIFO Katmanları': s.fifoKatmanlari ?? '',
+      'Dönem Başı Değeri': s.donemBasiMiktar === 0 ? 0 : deger(s.donemBasiDegeri),
+      'Son Alış Fiyatı (KDV hariç)': deger(s.sonAlisFiyati),
+      'Son Alış Tarihi': deger(s.sonAlisTarihi),
+      [`${y} Alış Miktarı`]: deger(s.alisMiktari),
+      [`${y} Alış Tutarı (KDV hariç)`]: deger(s.alisTutari),
+      [`${y} Satış Miktarı`]: deger(s.satisMiktari),
+      [`${y} Satış Tutarı (KDV hariç)`]: deger(s.satisTutari),
+      'Sayım': (Array.isArray(s.sayim) ? s.sayim : []).map(n => SAYIM_ADI[n]).join(' · '),
+      'Dövizli Maliyet': dovizMetni(s),
+      'Not': s.not,
+    };
+  });
+  return Papa.unparse(rows, { escapeFormulae: FORMUL_BASI });
+}
+
+/** FIFO, sınama, sayım ve döviz toplamı satırları (SK12–SK15). Yanıtta olmayan bloğun satırı yazılmaz (SK18). */
+function fifoBilgiSatirlari(b: StokDokumBilgisi): Array<{ Alan: string; 'Değer': string | number }> {
+  const f = b.fifo, x = b.yontemSinamasi;
+  return [
+    ...(f ? [
+      { Alan: 'FIFO tam karşılanan stoklu kart', 'Değer': f.tamKart },
+      { Alan: 'FIFO tam karşılanan kartların FIFO değeri (KDV hariç)', 'Değer': f.tamDeger },
+      { Alan: 'FIFO kısmi karşılanan stoklu kart', 'Değer': f.kismiKart },
+      { Alan: 'FIFO kısmi karşılanan kartlarda karşılanan kısmın değeri (KDV hariç)', 'Değer': f.kismiDeger },
+      { Alan: 'FIFO karşılanmayan stoklu kart', 'Değer': f.karsilanmayanKart },
+      { Alan: 'FIFO hesaplanmayan stoklu kart: alış iadesi', 'Değer': f.iadeliKart },
+      { Alan: 'FIFO hesaplanmayan stoklu kart: okunamayan alış satırı', 'Değer': f.eksikSatirliKart },
+      { Alan: 'Neti KDV ile doğrulanamayan katman kullanan stoklu kart', 'Değer': f.kdvDogrulanamayanKart },
+      { Alan: 'Aynadaki en eski alış faturası tarihi', 'Değer': deger(f.enEskiAlisTarihi) },
+    ] : []),
+    ...(x ? [
+      { Alan: 'Mikro maliyeti sınaması: sınanan kart', 'Değer': x.sinanan },
+      { Alan: 'Mikro maliyeti sınaması: yalnız FIFO birim maliyetine yakın', 'Değer': x.fifoyaYakin },
+      { Alan: 'Mikro maliyeti sınaması: yalnız alış ortalamasına yakın', 'Değer': x.ortalamayaYakin },
+      { Alan: 'Mikro maliyeti sınaması: ikisine de yakın', 'Değer': x.ikisineDe },
+      { Alan: 'Mikro maliyeti sınaması: hiçbirine yakın olmayan', 'Değer': x.hicbirine },
+    ] : []),
+    ...(typeof b.sayilacakKart === 'number' ? [{ Alan: 'Sayım için işaretlenen kart', 'Değer': b.sayilacakKart }] : []),
+    ...Object.entries(b.dovizToplamlari ?? {}).map(([pb, t]) => ({ Alan: `Dövizli stok toplamı (${pb}; TL'ye çevrilmedi)`, 'Değer': `${pb}: ${t.kart} kart, toplam ${t.deger}` })),
+  ];
 }
 
 export function stokMaliyetBilgiCsv(d: StokDokumu): string {
@@ -96,6 +194,7 @@ export function stokMaliyetBilgiCsv(d: StokDokumu): string {
     { Alan: 'Stok değeri bugün (KDV hariç)', 'Değer': b.stokDegeriToplami },
     { Alan: "Maliyeti Mikro'dan doğrulanmayan kart (stok değerinin içinde)", 'Değer': b.kaynagiBelirsizMaliyetliKart },
     { Alan: "Maliyeti Mikro'dan doğrulanmayan kartların stok değeri", 'Değer': b.kaynagiBelirsizStokDegeri },
+    ...fifoBilgiSatirlari(b),
     { Alan: `Dönem başı stok değeri (31.12.${b.yil - 1}; bugünkü birim maliyetle)`, 'Değer': b.donemBasiDegeriToplami },
     { Alan: 'Dönem başı hesaplanamayan kart', 'Değer': b.donemBasiHesaplanamayanKart },
     { Alan: `${b.yil} alış miktarı`, 'Değer': b.alis.miktar },
@@ -111,7 +210,7 @@ export function stokMaliyetBilgiCsv(d: StokDokumu): string {
     ...b.yontem.map((k, i) => ({ Alan: `Yöntem ${i + 1}`, 'Değer': k })),
     ...b.uyarilar.map((k, i) => ({ Alan: `Uyarı ${i + 1}`, 'Değer': k })),
   ];
-  return Papa.unparse(rows, { escapeFormulae: true });
+  return Papa.unparse(rows, { escapeFormulae: FORMUL_BASI });
 }
 
 function indir(csv: string, ad: string): void {

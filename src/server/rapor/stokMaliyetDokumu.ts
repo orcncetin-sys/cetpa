@@ -29,7 +29,7 @@
  *     okuması alınır ve SAYILIR. Masraf (`Σsth_masrafN`) nete eklenir; neti doğrudan KDV'den türeyen satırda eklenmez (çift sayım).
  *
  * SAHTE KESİNLİK YOK:
- *   • Bilinmeyen sayı 0 DEĞİL `null`dır (CSV'de boş hücre).
+ *   • Bilinmeyen sayı 0 DEĞİL `null`dır (çekirdekte ve uç yanıtında `null`; indirilen dosyanın değer sütunlarında «bilinmiyor»).
  *   • Dönem başı miktar = bugünkü miktar − dönem yılının başından BUGÜNE girişler + çıkışlar (geçmiş yıl istenirse sonraki yılların
  *     hareketi de geri sarılır, SK5). Kartın bu aralıkta SINIFLANDIRILMAMIŞ hareketi varsa dönem başı HESAPLANMAZ (`null`) ve notta
  *     söylenir: o satırların stok etkisi bilinmiyor. Miktar ve stok değeri her zaman BUGÜNÜNDÜR (dönem sonunun değil).
@@ -39,6 +39,12 @@
  *   • Satılan malın maliyeti dökümde YOKTUR; toplamlardan türetilen bir «yaklaşık» formül de VERİLMEZ (SK3: dönem başı boş kart
  *     varken toplamlarla tutmuyor).
  *   • Maliyet yönteminin Mikro'daki adı (FIFO / ortalama) ÖLÇÜLMEDİ: `bilgi.yontem` «ölçülmedi» der.
+ *
+ * FATURADAN FIFO (SK10–SK13): Mikro'nun rakamı ve toplamı DEĞİŞMEZ; yanına alış faturalarından hesaplanan FIFO değeri AYRI alanlarda
+ * eklenir, iki değer tek toplamda karıştırılmaz. LIFO yok: eldeki stok en eski katman olurdu, o da çoğunlukla maliyetsiz devirdir.
+ * Ayna açılış / devir stoğunu taşımaz: karşılanmayan kısım değerlenmez. Katmanı eksik ya da belirsiz kartta FIFO hiç hesaplanmaz.
+ *
+ * SAYIM (SK14, SK15): negatif stoklu ve maliyeti dövizli kart `sayim` ile işaretlenir; dövizli değer kendi para biriminde kalır.
  */
 import { bilinenSayi } from '../../utils/para.js';
 import { netCozumleri, satirMasrafi } from '../../lib/stokFiyat.js';
@@ -63,6 +69,9 @@ export interface StokDokumGirdisi {
 /** `kart-belirsiz`: kartta maliyet var ama son gece işinin Mikro'dan yazdığı değer DEĞİL (elle girilmiş, Mikro dışı kart ya da bayat). */
 export type MaliyetKaynagi = 'mikro-maliyet-listesi' | 'kart-belirsiz' | 'alis-ortalamasi';
 
+/** Kartın neden sayım listesinde olduğu (SK14). */
+export type SayimNedeni = 'negatif-stok' | 'dovizli-maliyet';
+
 export interface StokDokumSatiri {
   kod: string; ad: string; birim: string; grup: string;
   miktar: number | null;
@@ -77,7 +86,34 @@ export interface StokDokumSatiri {
   sonAlisTarihi: string | null;
   alisMiktari: number; alisTutari: number;
   satisMiktari: number; satisTutari: number;
+  /** FIFO (SK11): yalnız miktar > 0 kartta. Hesaplanmayan kartta üç sayı `null`, katman metni boş. */
+  fifoKarsilanan: number | null;
+  fifoDegeri: number | null;
+  fifoBirimMaliyet: number | null;
+  fifoKatmanlari: string;
+  /** Boş dizi = sayım nedeni yok. */
+  sayim: SayimNedeni[];
+  /** Yalnız dövizli kartta (SK15): karttaki para birimi metni ve birim maliyet; TL'ye ÇEVRİLMEZ. */
+  kartParaBirimi: string | null;
+  kartMaliyeti: number | null;
+  dovizDegeri: number | null;
   not: string;
+}
+
+/** SK12: FIFO toplamları. Sayaçlar yalnız stoklu (miktar > 0) kart satırları içindir; `enEskiAlisTarihi` aynanın bütününe bakar. */
+export interface StokFifoOzeti {
+  tamKart: number; tamDeger: number;
+  kismiKart: number; kismiDeger: number;
+  karsilanmayanKart: number;
+  iadeliKart: number;
+  eksikSatirliKart: number;
+  kdvDogrulanamayanKart: number;
+  enEskiAlisTarihi: string | null;
+}
+
+/** SK13: Mikro birim maliyetinin iki adayla (FIFO, alış ortalaması) karşılaştırması. Ölçümdür, hüküm değildir. */
+export interface StokYontemSinamasi {
+  sinanan: number; fifoyaYakin: number; ortalamayaYakin: number; ikisineDe: number; hicbirine: number;
 }
 
 export interface StokDokumBilgisi {
@@ -106,6 +142,12 @@ export interface StokDokumBilgisi {
   alis: { miktar: number; tutar: number };
   satis: { miktar: number; tutar: number };
   kaynaklar: string[];
+  fifo: StokFifoOzeti;
+  yontemSinamasi: StokYontemSinamasi;
+  /** `sayim` dizisi boş olmayan dökümdeki kart sayısı. */
+  sayilacakKart: number;
+  /** Para birimi → dövizli değeri olan kartlar (SK15); TL toplamlarına girmez. */
+  dovizToplamlari: Record<string, { kart: number; deger: number }>;
   yontem: string[];
   /** Önce KALICI uyarılar (her dökümde aynı), sonra veriye bağlı olanlar. */
   uyarilar: string[];
@@ -136,6 +178,73 @@ export function satirNeti(h: Readonly<Record<string, unknown>>): number | null {
   return net;
 }
 
+/** Bir alış katmanı (SK11). `net` KDV hariç satır (ya da birleşik satırlar) toplamı; birim net = net ÷ miktar. */
+interface FifoKatmani { tarih: string; seri: string; sira: string; miktar: number; net: number; kdvDogrulanmadi: boolean }
+
+/** Aynı (tarih, seri, sıra) satırları TEK katmandır; sıra numarası boş olan satır birleştirilmez. Girdi değiştirilmez. */
+function katmanlariBirlestir(ham: readonly FifoKatmani[]): FifoKatmani[] {
+  const sonuc: FifoKatmani[] = [];
+  const anahtarli = new Map<string, FifoKatmani>();
+  for (const k of ham) {
+    const anahtar = k.sira ? JSON.stringify([k.tarih, k.seri, k.sira]) : null;
+    const mevcut = anahtar === null ? undefined : anahtarli.get(anahtar);
+    if (mevcut) { mevcut.miktar += k.miktar; mevcut.net += k.net; mevcut.kdvDogrulanmadi ||= k.kdvDogrulanmadi; continue; }
+    const kopya = { ...k };
+    sonuc.push(kopya);
+    if (anahtar !== null) anahtarli.set(anahtar, kopya);
+  }
+  return sonuc;
+}
+
+/** Sıra numarası SAYI olarak; boş ya da sayı olmayan `null` (`Number('')` 0 verdiği için boşluk ayrıca denetlenir). */
+const siraSayisi = (s: string): number | null => (s !== '' && Number.isFinite(Number(s)) ? Number(s) : null);
+
+/** En yeni önce (girdi sırası kullanılmaz): tarih, sıra numarası (sayı; sayı olmayan en sonda), seri, birim net, miktar — hepsi azalan. */
+function yeniOnce(a: FifoKatmani, b: FifoKatmani): number {
+  if (a.tarih !== b.tarih) return a.tarih < b.tarih ? 1 : -1;
+  const x = siraSayisi(a.sira), y = siraSayisi(b.sira);
+  if (x !== y) {
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return y - x;
+  }
+  return b.seri.localeCompare(a.seri, 'tr') || b.net / b.miktar - a.net / a.miktar || b.miktar - a.miktar;
+}
+
+const KATMAN_TAVANI = 5;
+
+/** Bugünkü miktarı katmanlara en yeniden eskiye dağıtır (SK11). Yalnız `miktar > 0` ile çağrılır. */
+function fifoDoldur(miktar: number, katmanlar: readonly FifoKatmani[]) {
+  let kalan = miktar, deger = 0, kullanilan = 0, kdvDogrulanmadi = false;
+  const metinler: string[] = [];
+  for (const k of [...katmanlar].sort(yeniOnce)) {
+    if (kalan <= 0) break;
+    const al = Math.min(kalan, k.miktar);
+    const birim = k.net / k.miktar;
+    deger += al * birim;
+    kullanilan += al;
+    kalan = yuvarla(kalan - al, 4);      // yuvarlanmazsa kayan nokta artığı fazladan bir katman daha kullanır
+    kdvDogrulanmadi ||= k.kdvDogrulanmadi;
+    const faturaNo = [k.seri, k.sira].filter(Boolean).join('-') || 'fatura no okunamadı';
+    metinler.push(`${faturaNo} (${k.tarih}): ${yuvarla(al, 4)} × ${yuvarla(birim, 4)}`);
+  }
+  const hic = metinler.length === 0;
+  const fazla = metinler.length - KATMAN_TAVANI;
+  return {
+    durum: hic ? 'karsilanmayan' as const : kalan === 0 ? 'tam' as const : 'kismi' as const,
+    karsilanan: yuvarla(miktar - kalan, 4),
+    deger: hic ? null : yuvarla(deger, 2),
+    birim: hic ? null : yuvarla(deger / kullanilan, 4),
+    katmanMetni: metinler.slice(0, KATMAN_TAVANI).join(' | ') + (fazla > 0 ? ` | … +${fazla} katman` : ''),
+    kdvDogrulanmadi,
+  };
+}
+
+/** SK13 yakınlık ölçüsü: fark en çok %1 (ya da 1 kuruş). İki yan 6 haneye yuvarlanır: tam sınırdaki fark (0,51 − 0,50) kayan
+ *  noktada 0,01'den kıl payı büyük çıkar ve «yakın değil» sayılırdı. */
+const yakinMi = (birimMaliyet: number, aday: number): boolean =>
+  yuvarla(Math.abs(birimMaliyet - aday), 6) <= yuvarla(Math.max(0.01, aday * 0.01), 6);
+
 interface KartToplami {
   alisMiktari: number; alisTutari: number; satisMiktari: number; satisTutari: number;
   /** Dönem yılı içi net stok etkisi (giriş − çıkış), yalnız sınıflandırılan satırlardan. */
@@ -146,9 +255,13 @@ interface KartToplami {
   sonrasiSiniflandirilmayan: number;
   yilIci: number;
   sonAlis: { tarih: string; fiyat: number } | null;
+  /** FIFO (SK11): bütün yılların geçerli alış katmanları ve kartın FIFO'sunu kapatan iki durum. */
+  katmanlar: FifoKatmani[];
+  alisIadesiVar: boolean;
+  okunamayanAlisVar: boolean;
 }
 const bosToplam = (): KartToplami => ({ alisMiktari: 0, alisTutari: 0, satisMiktari: 0, satisTutari: 0, netGiris: 0, siniflandirilmayan: 0,
-  sonrasiNet: 0, sonrasiSiniflandirilmayan: 0, yilIci: 0, sonAlis: null });
+  sonrasiNet: 0, sonrasiSiniflandirilmayan: 0, yilIci: 0, sonAlis: null, katmanlar: [], alisIadesiVar: false, okunamayanAlisVar: false });
 
 export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   const toplamlar = new Map<string, KartToplami>();
@@ -156,6 +269,7 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   let yilIciHareket = 0, siniflandirilmayanHareket = 0, sonrasiSiniflandirilmayan = 0, tarihsizHareket = 0;
   const cozum = netCozumleri(g.hareketler, g.faturaToplamlari ? { faturaToplamlari: g.faturaToplamlari } : undefined);
   let netiDuzeltilen = 0, netFarki = 0, kdvDogrulanamayan = 0;
+  let enEskiAlisTarihi: string | null = null;
 
   for (const h of g.hareketler) {
     const kod = metin(h.sth_stok_kod);
@@ -180,6 +294,16 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
     if (sinif === 'alis' && miktar !== null && miktar > 0 && net !== null && tarih && (!t.sonAlis || tarih > t.sonAlis.tarih)) {
       t.sonAlis = { tarih, fiyat: yuvarla(net / miktar, 4) };
     }
+    // FIFO (SK11): bütün yıllar, yıl süzgecinden ÖNCE. İptal satırını lib çözümü atlar (`c` yok): ne katman ne kapatma nedeni.
+    if (c) {
+      if (sinif === 'alisIadesi') t.alisIadesiVar = true;
+      else if (sinif === 'alis') {
+        if (miktar !== null && miktar > 0 && /^\d{4}-\d{2}-\d{2}$/.test(tarih) && Number(h.sth_tutar) >= 0 && c.ok && net !== null && net >= 0) {
+          t.katmanlar.push({ tarih, seri: metin(h.sth_evrakno_seri), sira: metin(h.sth_evrakno_sira), miktar, net, kdvDogrulanmadi: !kdvIleSaglandi });
+          if (enEskiAlisTarihi === null || tarih < enEskiAlisTarihi) enEskiAlisTarihi = tarih;
+        } else if (miktar !== 0) t.okunamayanAlisVar = true;      // miktarı 0 olan satır yalnız atlanır
+      } else if (sinif === null && (evrakTipi === 3 || evrakTipi === 4)) t.okunamayanAlisVar = true;
+    }
     const satirYili = /^\d{4}-\d{2}-\d{2}$/.test(tarih) ? Number(tarih.slice(0, 4)) : null;
     // Dönem yılından SONRAKİ hareket (SK5): yıl toplamlarına girmez; bugünkü miktar dönem başına geri sarılırken düşülür.
     if (satirYili !== null && satirYili > g.yil) {
@@ -188,7 +312,7 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
       continue;
     }
     // Tarihi okunamayan satır (boş / biçimsiz) ne yıl içi ne sonrası sayılabilir; stok etkisi dönem başından düşülemez. Sessizce
-    // atlanırsa kartın dönem başı DOLU ama yanlış çıkar (sahte kesinlik): sınıflandırılmayan sayılır, kartın dönem başı boş kalır.
+    // atlanırsa kartın dönem başı DOLU ama yanlış çıkar (sahte kesinlik): sınıflandırılmayan sayılır, kartın dönem başı hesaplanmaz.
     if (satirYili === null) { siniflandirilmayanHareket++; t.siniflandirilmayan++; tarihsizHareket++; continue; }
     if (satirYili !== g.yil) continue;
     yilIciHareket++;
@@ -226,6 +350,11 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   const dovizler = new Set<string>();
   let stokDegeriToplami = 0, donemBasiDegeriToplami = 0;
   const alis = { miktar: 0, tutar: 0 }, satis = { miktar: 0, tutar: 0 };
+  const fifoOzeti: StokFifoOzeti = { tamKart: 0, tamDeger: 0, kismiKart: 0, kismiDeger: 0, karsilanmayanKart: 0, iadeliKart: 0,
+    eksikSatirliKart: 0, kdvDogrulanamayanKart: 0, enEskiAlisTarihi };
+  const sinama: StokYontemSinamasi = { sinanan: 0, fifoyaYakin: 0, ortalamayaYakin: 0, ikisineDe: 0, hicbirine: 0 };
+  const dovizToplamlari = new Map<string, { kart: number; deger: number }>();
+  let sayilacakKart = 0;
 
   for (const k of g.kartlar) {
     const kod = metin(k.sku);
@@ -265,6 +394,43 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
       if (miktar !== null && miktar > 0) { dovizMaliyetliKart++; dovizler.add(paraBirimi); }
     } else if (miktar !== null && miktar > 0 && birimMaliyet === null) { maliyetiOlmayanStokluKart++; notlar.push('birim maliyet yok'); }
 
+    // FIFO (SK11, SK12): notu mevcut notların SONUNA eklenir. İade ve okunamayan satır birlikteyse kart yalnız iadeli sayılır.
+    let fifo: ReturnType<typeof fifoDoldur> | null = null;
+    if (miktar !== null && miktar > 0) {
+      if (t.alisIadesiVar) { fifoOzeti.iadeliKart++; notlar.push('alış iadesi var: FIFO katmanı belirsiz'); }
+      else if (t.okunamayanAlisVar) { fifoOzeti.eksikSatirliKart++; notlar.push('okunamayan alış satırı var: FIFO katmanı eksik'); }
+      else {
+        const katmanlar = katmanlariBirlestir(t.katmanlar);
+        fifo = fifoDoldur(miktar, katmanlar);
+        if (fifo.durum === 'karsilanmayan') fifoOzeti.karsilanmayanKart++;
+        else if (fifo.deger !== null) {
+          if (fifo.durum === 'tam') { fifoOzeti.tamKart++; fifoOzeti.tamDeger += fifo.deger; }
+          else { fifoOzeti.kismiKart++; fifoOzeti.kismiDeger += fifo.deger; }
+        }
+        if (fifo.kdvDogrulanmadi) fifoOzeti.kdvDogrulanamayanKart++;
+        // SK13: kullanılmayanlar dâhil BÜTÜN katmanlar (ortalama adayı hepsinden hesaplanır).
+        if (fifo.durum === 'tam' && fifo.birim !== null && birimMaliyet !== null && maliyetKaynagi === 'mikro-maliyet-listesi'
+          && !katmanlar.some(x => x.kdvDogrulanmadi) && new Set(katmanlar.map(x => yuvarla(x.net / x.miktar, 4))).size >= 2) {
+          const ortalama = katmanlar.reduce((n, x) => n + x.net, 0) / katmanlar.reduce((n, x) => n + x.miktar, 0);
+          const f = yakinMi(birimMaliyet, fifo.birim), o = yakinMi(birimMaliyet, ortalama);
+          sinama.sinanan++;
+          if (f && o) sinama.ikisineDe++; else if (f) sinama.fifoyaYakin++; else if (o) sinama.ortalamayaYakin++; else sinama.hicbirine++;
+        }
+      }
+    }
+
+    // Sayım işareti (SK14) ve dövizli kartın kendi para biriminde değeri (SK15).
+    const sayim: SayimNedeni[] = [];
+    if (miktar !== null && miktar < 0) sayim.push('negatif-stok');
+    if (dovizli && miktar !== 0) sayim.push('dovizli-maliyet');
+    if (sayim.length > 0) sayilacakKart++;
+    const dovizDegeri = dovizli && miktar !== null && miktar > 0 ? yuvarla(miktar * kartMaliyeti, 2) : null;
+    if (dovizDegeri !== null) {
+      const onceki = dovizToplamlari.get(paraBirimi);
+      if (onceki) { onceki.kart++; onceki.deger += dovizDegeri; }
+      else dovizToplamlari.set(paraBirimi, { kart: 1, deger: dovizDegeri });
+    }
+
     const stokDegeri = miktar !== null && miktar > 0 && birimMaliyet !== null ? yuvarla(miktar * birimMaliyet, 2) : null;
     const donemBasiDegeri = donemBasiMiktar !== null && donemBasiMiktar > 0 && birimMaliyet !== null ? yuvarla(donemBasiMiktar * birimMaliyet, 2) : null;
     if (stokDegeri !== null) stokDegeriToplami += stokDegeri;
@@ -281,6 +447,9 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
       sonAlisFiyati: t.sonAlis ? t.sonAlis.fiyat : null, sonAlisTarihi: t.sonAlis ? t.sonAlis.tarih : null,
       alisMiktari: yuvarla(t.alisMiktari, 4), alisTutari: yuvarla(t.alisTutari, 2),
       satisMiktari: yuvarla(t.satisMiktari, 4), satisTutari: yuvarla(t.satisTutari, 2),
+      fifoKarsilanan: fifo ? fifo.karsilanan : null, fifoDegeri: fifo ? fifo.deger : null,
+      fifoBirimMaliyet: fifo ? fifo.birim : null, fifoKatmanlari: fifo ? fifo.katmanMetni : '',
+      sayim, kartParaBirimi: dovizli ? paraBirimi : null, kartMaliyeti: dovizli ? kartMaliyeti : null, dovizDegeri,
       not: notlar.join(' · '),
     });
   }
@@ -299,11 +468,11 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
     'Hareket aynası Mikro\'dan SİLİNEN evrakın satırını ayıklamaz: böyle bir satır alış / satış toplamına girer ve dönem başı miktarını o kadar kaydırır.',
   ];
   const uyarilar: string[] = [...kalici];
-  if (g.yil < g.simdi.getFullYear()) uyarilar.push(`Bugünkü miktar ve stok değeri BUGÜNÜN durumudur (31.12.${g.yil} değil); ${g.yil} sonrasının hareketleri yalnız dönem başını geri sarmak için okundu.`);
-  if (tarihsizHareket > 0) uyarilar.push(`${tarihsizHareket} hareketin tarihi okunamadı; hangi yıla ait olduğu bilinmediği için sınıflandırılmadı ve kartının dönem başı miktarı boş bırakıldı.`);
+  if (g.yil < g.simdi.getFullYear()) uyarilar.push(`Bugünkü miktar ve stok değeri BUGÜNÜN durumudur (31.12.${g.yil} değil); ${g.yil} sonrasının hareketleri dönem başını geri sarmak ve FIFO katmanları için okundu; FIFO sütunları da BUGÜNÜNDÜR.`);
+  if (tarihsizHareket > 0) uyarilar.push(`${tarihsizHareket} hareketin tarihi okunamadı; hangi yıla ait olduğu bilinmediği için sınıflandırılmadı ve kartının dönem başı miktarı hesaplanmadı.`);
   if (siniflandirilmayanHareket > 0) uyarilar.push(`${siniflandirilmayanHareket} yıl içi hareket sınıflandırılmadı (evrak tipi 3 / 4 dışı${digerTipler.length ? `: ${digerTipler.join(', ')}` : ''}, iade bayrağı okunamadı, yön evrak tipine uymuyor ya da miktarı / tutarı okunamadı).`);
   if (sonrasiSiniflandirilmayan > 0) uyarilar.push(`${g.yil} sonrasındaki ${sonrasiSiniflandirilmayan} hareket sınıflandırılmadı.`);
-  if (donemBasiHesaplanamayanKart > 0) uyarilar.push(`${donemBasiHesaplanamayanKart} kartın dönem başı miktarı boş bırakıldı: sınıflandırılmayan hareketinin stok etkisi bilinmiyor.`);
+  if (donemBasiHesaplanamayanKart > 0) uyarilar.push(`${donemBasiHesaplanamayanKart} kartın dönem başı miktarı hesaplanmadı: sınıflandırılmayan hareketinin stok etkisi bilinmiyor.`);
   if (netiDuzeltilen > 0) uyarilar.push(`${netiDuzeltilen} yıl içi satırın neti Mikro'nun «tutar − iskonto» okumasından farklı: net satırın KDV'siyle (başlığı olan faturada başlık toplamıyla) sağlandı; fark toplam ${yuvarla(netFarki, 2)} TL. Ayrıntı: Fiyat Karşılaştırma ekranı.`);
   if (kdvDogrulanamayan > 0) uyarilar.push(`${kdvDogrulanamayan} yıl içi satırın neti KDV ile doğrulanamadı; Mikro'nun «tutar − iskonto» okuması olduğu gibi alındı.`);
   if (kartsizHareket > 0) uyarilar.push(`${kartsizHareket} yıl içi hareketin stok kartı bulunamadı; toplamlara girmedi.`);
@@ -311,6 +480,16 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
   if (maliyetiOlmayanStokluKart > 0) uyarilar.push(`${maliyetiOlmayanStokluKart} stoklu kartın birim maliyeti yok; stok değerine girmedi.`);
   if (dovizMaliyetliKart > 0) uyarilar.push(`${dovizMaliyetliKart} stoklu kartın maliyeti TL dışı (${[...dovizler].sort().join(', ')}); TL stok değerine girmedi.`);
   if (kaynagiBelirsizMaliyetliKart > 0) uyarilar.push(`${kaynagiBelirsizMaliyetliKart} kartın birim maliyeti kartta var ama son gece Mikro maliyet listesinden yazılmadı (elle girilmiş, Mikro dışı kart ya da bayat); stok değerinin ${yuvarla(kaynagiBelirsizStokDegeri, 2)} TL'si bu kartlardan.`);
+  const fifoEksikKarsilanan = fifoOzeti.kismiKart + fifoOzeti.karsilanmayanKart;
+  const fifoHesaplanmayan = fifoOzeti.iadeliKart + fifoOzeti.eksikSatirliKart;
+  if (fifoEksikKarsilanan > 0) uyarilar.push(`${fifoEksikKarsilanan} stoklu kartın stoğu alış faturalarıyla tam karşılanmıyor (devir ya da faturasız giriş); FIFO değeri yalnız karşılanan kısım içindir.`);
+  if (fifoHesaplanmayan > 0) uyarilar.push(`${fifoHesaplanmayan} stoklu kartta FIFO hesaplanmadı (alış iadesi ya da okunamayan alış satırı).`);
+  if (fifoOzeti.kdvDogrulanamayanKart > 0) uyarilar.push(`${fifoOzeti.kdvDogrulanamayanKart} kartın FIFO değerinde neti KDV ile doğrulanamayan fatura satırı var.`);
+  if (sayilacakKart > 0) uyarilar.push(`${sayilacakKart} kart sayım için işaretlendi («Sayım» sütunu).`);
+
+  const sinamaMetni = sinama.sinanan === 0
+    ? 'Mikro maliyetinin alış faturalarıyla karşılaştırması: karşılaştırılabilen kart yok.'
+    : `Mikro maliyetinin alış faturalarıyla karşılaştırması (bir ölçümdür, hüküm değildir): ${sinama.sinanan} kart sınandı; yalnız FIFO birim maliyetine yakın ${sinama.fifoyaYakin}, yalnız alış ortalamasına yakın ${sinama.ortalamayaYakin}, ikisine de yakın ${sinama.ikisineDe}, hiçbirine yakın olmayan ${sinama.hicbirine}.`;
 
   return {
     satirlar, depolar,
@@ -321,6 +500,9 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
       stokDegeriToplami: yuvarla(stokDegeriToplami, 2), donemBasiDegeriToplami: yuvarla(donemBasiDegeriToplami, 2),
       donemBasiHesaplanamayanKart, hareketSayisi: g.hareketler.length, yilIciHareket, evrakTipiDagilimi,
       siniflandirilmayanHareket, kartsizHareket,
+      fifo: { ...fifoOzeti, tamDeger: yuvarla(fifoOzeti.tamDeger, 2), kismiDeger: yuvarla(fifoOzeti.kismiDeger, 2) },
+      yontemSinamasi: sinama, sayilacakKart,
+      dovizToplamlari: Object.fromEntries([...dovizToplamlari].map(([pb, d]) => [pb, { kart: d.kart, deger: yuvarla(d.deger, 2) }])),
       alis: { miktar: yuvarla(alis.miktar, 4), tutar: yuvarla(alis.tutar, 2) },
       satis: { miktar: yuvarla(satis.miktar, 4), tutar: yuvarla(satis.tutar, 2) },
       kaynaklar: [
@@ -330,11 +512,13 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
         ...(g.faturaToplamlari?.size ? ['Satır netinin hakemi (fatura başlık toplamı): Cetpa `mikroFaturalar` (Mikro CARI_HESAP_HAREKETLERI).'] : []),
       ],
       yontem: [
-        'Birim maliyet: stok kartının maliyet alanı. «Mikro maliyet listesi» yalnız son gece işinin Mikro\'dan yazdığı değerle AYNI olan karttadır (MaliyetBedeli TOPLAM ÷ miktar); değilse «stok kartı (Mikro\'dan doğrulanmadı)». Yöntemin Mikro\'daki adı (FIFO / ağırlıklı ortalama): ölçülmedi.',
+        'Birim maliyet: stok kartının maliyet alanı. «Mikro maliyet listesi» yalnız son gece işinin Mikro\'dan yazdığı değerle AYNI olan karttadır (MaliyetBedeli TOPLAM ÷ miktar); değilse «stok kartı (Mikro\'dan doğrulanmadı)». Yöntemin Mikro\'daki adı (FIFO / ağırlıklı ortalama): ölçülmedi. ' + sinamaMetni,
         'Kartta maliyet yoksa: yıl içi alışların ağırlıklı ortalaması (net tutar ÷ miktar). Maliyeti TL dışı kart TL stok değerine girmez.',
         'Tutarlar KDV HARİÇ. Satır neti satırın KDV\'siyle (başlığı olan faturada başlık toplamıyla) sağlanır; sağlanamayan satırda sth_tutar − Σsth_iskonto alınır ve sayılır. Masraf (Σsth_masraf) eklenir; neti doğrudan KDV\'den türeyen satırda eklenmez. KDV (sth_vergi) dâhil değil.',
         'Sınıflandırma (evrak tipi / yön / sth_normal_iade): 3 / giriş / normal = alış; 4 / çıkış / normal = satış; 4 / çıkış / iade = alış iadesi (alıştan düşer); 3 / giriş / iade = satış iadesi (satıştan düşer). Bunların dışındaki her satır (depo transferi dâhil) sınıflandırılmaz.',
         `Dönem başı miktar (31.12.${g.yil - 1}) = bugünkü miktar − ${g.yil} başından bugüne girişler + çıkışlar.`,
+        'FIFO sütunları (kart maliyetinden ayrıdır, stok değeri toplamına karışmaz): bütün yılların alış faturaları bugünkü miktara en yeni faturadan geriye doğru dağıtılır. Alış iadesi ya da okunamayan alış satırı olan kartta hesaplanmaz; devirden kalan (alış faturasıyla karşılanmayan) kısım değerlenmez. FIFO sütunları BUGÜNÜNDÜR.',
+        'İndirilen dosyada (yalnız dosya için geçerlidir) değer sütunlarında boş hücre yoktur: «bilinmiyor», değerin okunamadığı ya da hesaplanamadığı anlamına gelir. Açıklama sütunlarında (Stok Kodu, Stok Adı, Birim, Grup, FIFO Katmanları, Sayım, Dövizli Maliyet, Not) boş hücre, yazılacak bir şey olmadığı anlamına gelir.',
       ],
       uyarilar, kaliciUyariSayisi: kalici.length,
     },

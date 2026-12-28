@@ -57,6 +57,9 @@ describe('stokMaliyetDokumu', () => {
       stokDegeri: 3600, donemBasiDegeri: 600,
       sonAlisFiyati: 130, sonAlisTarihi: '2026-06-01',
       alisMiktari: 50, alisTutari: 5300, satisMiktari: 25, satisTutari: 4500,
+      fifoKarsilanan: 30, fifoDegeri: 3300, fifoBirimMaliyet: 110,      // 10 × 130 + 20 × 100
+      fifoKatmanlari: 'fatura no okunamadı (2026-06-01): 10 × 130 | fatura no okunamadı (2026-02-10): 20 × 100',
+      sayim: [], kartParaBirimi: null, kartMaliyeti: null, dovizDegeri: null,
       not: '',
     });
     expect(d.depolar).toEqual([{ no: '1', ad: 'HAVALİMANI' }, { no: '2', ad: 'MERKEZ' }]);
@@ -78,7 +81,7 @@ describe('stokMaliyetDokumu', () => {
       not: 'dönem başı hesaplanamadı: 1 sınıflandırılmayan hareket' });
     expect(d.bilgi).toMatchObject({ siniflandirilmayanHareket: 1, donemBasiHesaplanamayanKart: 1, evrakTipiDagilimi: { '3': 1, '2': 1 } });
     expect(uyari(d)).toContain('1 yıl içi hareket sınıflandırılmadı (evrak tipi 3 / 4 dışı: 2: 1');
-    expect(uyari(d)).toContain('1 kartın dönem başı miktarı boş bırakıldı');
+    expect(uyari(d)).toContain('1 kartın dönem başı miktarı hesaplanmadı');
   });
 
   it('yönü ya da tutarı okunamayan satır da sınıflandırılmaz (0 sayılmaz)', () => {
@@ -271,7 +274,7 @@ describe('SK2 · iade sınıflandırma tablosu (sth_evraktip / sth_tip / sth_nor
       hareketler: [bayraksiz, alis('K', '2026-03-02', 3, 30, { sth_tip: 1 }), satis('K', '2026-03-03', 2, 20, { sth_tip: 0 })],
     }));
     expect(d.satirlar[0]).toMatchObject({ alisMiktari: 0, alisTutari: 0, satisMiktari: 0, satisTutari: 0, donemBasiMiktar: null, sonAlisFiyati: null,
-      not: 'dönem başı hesaplanamadı: 3 sınıflandırılmayan hareket' });
+      not: 'dönem başı hesaplanamadı: 3 sınıflandırılmayan hareket · okunamayan alış satırı var: FIFO katmanı eksik' });
     expect(d.bilgi).toMatchObject({ siniflandirilmayanHareket: 3, donemBasiHesaplanamayanKart: 1 });
     expect(uyari(d)).toContain('iade bayrağı okunamadı, yön evrak tipine uymuyor');
   });
@@ -314,7 +317,7 @@ describe('SK5 · geçmiş yıl: dönem başı, seçilen yılın başından BUGÜ
     expect(d.satirlar[0]).toMatchObject({ donemBasiMiktar: null, donemBasiDegeri: null, not: 'dönem başı hesaplanamadı: 1 sınıflandırılmayan hareket' });
     expect(d.bilgi).toMatchObject({ donemBasiHesaplanamayanKart: 1, siniflandirilmayanHareket: 0, yilIciHareket: 1 });
     expect(uyari(d)).toContain('2025 sonrasındaki 1 hareket sınıflandırılmadı.');
-    expect(uyari(d)).toContain('1 kartın dönem başı miktarı boş bırakıldı');
+    expect(uyari(d)).toContain('1 kartın dönem başı miktarı hesaplanmadı');
     expect(uyari(d)).not.toContain('yıl içi hareket sınıflandırılmadı');
   });
 
@@ -377,7 +380,7 @@ describe('SK7 · hareket aynası Mikro\'dan silinen satırı ayıklamaz: kalıc�
     expect(bos.bilgi.kaliciUyariSayisi).toBe(3);
     const dolu = stokMaliyetDokumu(girdi({ kartlar: [{ sku: 'N', stockLevel: -1 }] }));
     expect(dolu.bilgi.uyarilar.slice(0, 3)).toEqual(bos.bilgi.uyarilar);
-    expect(dolu.bilgi.uyarilar.slice(3)).toEqual(['1 kartın stoğu negatif; değerlenmedi.']);
+    expect(dolu.bilgi.uyarilar.slice(3)).toEqual(['1 kartın stoğu negatif; değerlenmedi.', '1 kart sayım için işaretlendi («Sayım» sütunu).']);
     expect(dolu.bilgi.kaliciUyariSayisi).toBe(3);
   });
 
@@ -439,5 +442,285 @@ describe('stokMaliyetDokumu · son alış ve eksi dönem başı', () => {
     expect(d.satirlar[0]).toMatchObject({ alisMiktari: 10, donemBasiMiktar: null });
     expect(d.bilgi.siniflandirilmayanHareket).toBe(2);
     expect(d.bilgi.uyarilar.join('\n')).toContain('2 hareketin tarihi okunamadı');
+  });
+});
+
+// ── SK11–SK15: faturadan FIFO, sayım işareti, dövizli kart (28.12.2026) ──────────────────────────────────────────────────────────
+/** KDV'si nete oturan (doğrulanan) alış satırı; fatura no = seri A + sıra. */
+const fatura = (tarih: string, sira: number | string, miktar: number, tutar: number, ek: Record<string, unknown> = {}) =>
+  alis('K', tarih, miktar, tutar, { sth_vergi: tutar * 0.2, sth_evrakno_seri: 'A', sth_evrakno_sira: sira, ...ek });
+const tekKart = (stockLevel: unknown, hareketler: Record<string, unknown>[], kart: Record<string, unknown> = {}, ek: Partial<StokDokumGirdisi> = {}) =>
+  stokMaliyetDokumu(girdi({ kartlar: [{ sku: 'K', stockLevel, costPrice: 1, ...kart }], hareketler, ...ek }));
+const FIFO_BOS = { fifoKarsilanan: null, fifoDegeri: null, fifoBirimMaliyet: null, fifoKatmanlari: '' };
+const IADE_NOTU = 'alış iadesi var: FIFO katmanı belirsiz';
+const EKSIK_NOTU = 'okunamayan alış satırı var: FIFO katmanı eksik';
+
+describe('SK11 · FIFO katmanları: en yeni faturadan geriye', () => {
+  const UC = [fatura('2025-12-01', 1, 10, 1000), fatura('2026-03-01', 2, 20, 2400), fatura('2026-06-01', 3, 15, 1950)];
+
+  it('üç alış: son iki katman kısmen kullanılır, en eskisi kullanılmaz; girdi sırası sonucu değiştirmez', () => {
+    const beklenen = { fifoKarsilanan: 30, fifoDegeri: 3750, fifoBirimMaliyet: 125, fifoKatmanlari: 'A-3 (2026-06-01): 15 × 130 | A-2 (2026-03-01): 15 × 120', not: '' };
+    for (const sira of [[0, 1, 2], [2, 1, 0], [1, 2, 0], [1, 0, 2]]) {
+      expect(tekKart(30, sira.map(i => UC[i])).satirlar[0], sira.join()).toMatchObject(beklenen);
+    }
+  });
+
+  it('miktar bu yılın alışlarını aşınca geçen yılın katmanı da kullanılır', () => {
+    expect(tekKart(40, UC).satirlar[0]).toMatchObject({ fifoKarsilanan: 40, fifoDegeri: 4850, fifoBirimMaliyet: 121.25,
+      fifoKatmanlari: 'A-3 (2026-06-01): 15 × 130 | A-2 (2026-03-01): 20 × 120 | A-1 (2025-12-01): 5 × 100' });
+  });
+
+  it('aynı gün iki fatura: sıra numarası büyük olan önce', () => {
+    const h = [fatura('2026-05-01', 1, 5, 1000), fatura('2026-05-01', 2, 5, 500)];
+    for (const girdiSirasi of [h, [...h].reverse()]) {
+      expect(tekKart(5, girdiSirasi).satirlar[0]).toMatchObject({ fifoDegeri: 500, fifoKatmanlari: 'A-2 (2026-05-01): 5 × 100' });
+    }
+  });
+
+  it('sıra numarası SAYI olarak karşılaştırılır: 99 (sayı) ile \'420\' (dize) içinde 420 önce; boş ve sayı olmayan en sonda', () => {
+    const h = [fatura('2026-05-01', 99, 5, 1000), fatura('2026-05-01', '420', 5, 500)];
+    for (const girdiSirasi of [h, [...h].reverse()]) {
+      expect(tekKart(5, girdiSirasi).satirlar[0]).toMatchObject({ fifoKatmanlari: 'A-420 (2026-05-01): 5 × 100' });
+    }
+    const bos = [fatura('2026-05-01', '', 5, 1000), fatura('2026-05-01', 'X', 5, 900), fatura('2026-05-01', 0, 5, 500)];
+    for (const girdiSirasi of [bos, [...bos].reverse()]) {
+      expect(tekKart(5, girdiSirasi).satirlar[0]).toMatchObject({ fifoKatmanlari: 'A-0 (2026-05-01): 5 × 100' });
+    }
+  });
+
+  it('aynı tarih ve sıra: seri azalan; seri de aynıysa birim net, sonra miktar azalan', () => {
+    const seri = [fatura('2026-05-01', 7, 5, 1000), fatura('2026-05-01', 7, 5, 500, { sth_evrakno_seri: 'B' })];
+    expect(tekKart(5, seri).satirlar[0].fifoKatmanlari).toBe('B-7 (2026-05-01): 5 × 100');
+    const net = [fatura('2026-05-01', '', 5, 500), fatura('2026-05-01', '', 5, 1000)];
+    expect(tekKart(5, net).satirlar[0].fifoKatmanlari).toBe('A (2026-05-01): 5 × 200');
+    const miktar = [fatura('2026-05-01', '', 2, 200), fatura('2026-05-01', '', 3, 300)];
+    expect(tekKart(5, miktar).satirlar[0].fifoKatmanlari).toBe('A (2026-05-01): 3 × 100 | A (2026-05-01): 2 × 100');
+  });
+
+  it('boş sıra numaralı aynı günlü iki satır iki AYRI katmandır; seri ve sıra boşsa «fatura no okunamadı»', () => {
+    const d = tekKart(10, [fatura('2026-05-01', '', 5, 1000, { sth_evrakno_seri: '' }), fatura('2026-05-01', '', 5, 500, { sth_evrakno_seri: '' })]);
+    expect(d.satirlar[0].fifoKatmanlari).toBe('fatura no okunamadı (2026-05-01): 5 × 200 | fatura no okunamadı (2026-05-01): 5 × 100');
+  });
+
+  it('aynı faturada aynı kod iki satır TEK katmandır; birim net toplamlardan', () => {
+    const d = tekKart(4, [fatura('2026-05-01', 8, 1, 100), fatura('2026-05-01', 8, 3, 600)]);
+    expect(d.satirlar[0]).toMatchObject({ fifoDegeri: 700, fifoBirimMaliyet: 175, fifoKatmanlari: 'A-8 (2026-05-01): 4 × 175' });
+  });
+
+  it('kısmi: alış toplamı miktardan az; değer ve birim yalnız karşılanan kısım', () => {
+    const d = tekKart(100, [fatura('2026-05-01', 1, 10, 1000), fatura('2026-06-01', 2, 10, 2000)]);
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 20, fifoDegeri: 3000, fifoBirimMaliyet: 150 });
+    expect(d.bilgi.fifo).toMatchObject({ tamKart: 0, tamDeger: 0, kismiKart: 1, kismiDeger: 3000, karsilanmayanKart: 0 });
+    expect(uyari(d)).toContain('1 stoklu kartın stoğu alış faturalarıyla tam karşılanmıyor (devir ya da faturasız giriş); FIFO değeri yalnız karşılanan kısım içindir.');
+  });
+
+  it('hiç alışı olmayan stoklu kart: karşılanan 0, değer ve birim null, metin boş', () => {
+    const d = tekKart(5, [satis('K', '2026-05-01', 1, 10)]);
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 0, fifoDegeri: null, fifoBirimMaliyet: null, fifoKatmanlari: '', not: '' });
+    expect(d.bilgi.fifo).toMatchObject({ karsilanmayanKart: 1, kismiKart: 0, enEskiAlisTarihi: null });
+    expect(uyari(d)).toContain('1 stoklu kartın stoğu alış faturalarıyla tam karşılanmıyor');
+  });
+
+  const SAGLAM = fatura('2026-06-01', 3, 50, 500);
+  it.each([
+    ['alış iadesi', satis('K', '2026-05-01', 1, 10, { sth_normal_iade: 1 }), IADE_NOTU],
+    ['geçmiş yılın alış iadesi', satis('K', '2024-05-01', 1, 10, { sth_normal_iade: 1 }), IADE_NOTU],
+    ['eksi tutarlı alış', fatura('2026-05-01', 2, 5, -500), EKSIK_NOTU],
+    ['iskontosu tutarını aşan alış', fatura('2026-05-01', 2, 5, 100, { sth_iskonto1: 150 }), EKSIK_NOTU],
+    // Geçerlilik koşulları tek başına da yeter: aşağıdaki iki satırda neti artıdadır, satırı yalnız tek koşul eler.
+    ['masrafla neti artıya dönen eksi tutarlı alış', fatura('2026-05-01', 2, 5, -5, { sth_vergi: 1, sth_masraf1: 100 }), EKSIK_NOTU],
+    ['çözümü `ok` olmayan ama masrafla neti artıda kalan alış', fatura('2026-05-01', 2, 5, 100, { sth_iskonto1: 150, sth_masraf1: 100 }), EKSIK_NOTU],
+    ['tarihi okunamayan alış', fatura('2026-05-01', 2, 5, 100, { sth_tarih: '' }), EKSIK_NOTU],
+    ['miktarı okunamayan alış', fatura('2026-05-01', 2, 5, 100, { sth_miktar: null }), EKSIK_NOTU],
+    ['eksi miktarlı alış', fatura('2026-05-01', 2, -5, 100), EKSIK_NOTU],
+    ['iade bayrağı okunamayan evrak tipi 3', fatura('2026-05-01', 2, 5, 100, { sth_normal_iade: null }), EKSIK_NOTU],
+    ['yönü uymayan evrak tipi 4', satis('K', '2024-05-01', 5, 100, { sth_tip: 0 }), EKSIK_NOTU],
+  ])('%s olan kartta FIFO hesaplanmaz; not mevcut notun arkasında, sayaç doğru', (_ad, satir, notu) => {
+    const d = tekKart(10, [SAGLAM, satir]);
+    expect(d.satirlar[0]).toMatchObject(FIFO_BOS);
+    expect(d.satirlar[0].not.endsWith(notu)).toBe(true);
+    const iade = notu === IADE_NOTU;
+    expect(d.bilgi.fifo).toMatchObject({ iadeliKart: iade ? 1 : 0, eksikSatirliKart: iade ? 0 : 1, tamKart: 0, kismiKart: 0, karsilanmayanKart: 0 });
+    expect(uyari(d)).toContain('1 stoklu kartta FIFO hesaplanmadı (alış iadesi ya da okunamayan alış satırı).');
+  });
+
+  it('iade VE okunamayan satır birlikte: not iadeninki, kart yalnız `iadeliKart`; FIFO notu mevcut notların SONUNDA', () => {
+    const d = tekKart(10, [SAGLAM, satis('K', '2026-05-01', 1, 10, { sth_normal_iade: 1 }), fatura('2026-05-01', 2, 5, 100, { sth_tarih: '' })]);
+    expect(d.satirlar[0].not).toBe(`dönem başı hesaplanamadı: 1 sınıflandırılmayan hareket · ${IADE_NOTU}`);
+    expect(d.bilgi.fifo).toMatchObject({ iadeliKart: 1, eksikSatirliKart: 0 });
+  });
+
+  it('miktarı 0 olan alış satırı yalnız atlanır; evrak tipi 2 ve 1 satırları FIFO\'yu kapatmaz; iptal satırı ne katman ne kapatma', () => {
+    const d = tekKart(10, [
+      SAGLAM,
+      fatura('2026-07-01', 4, 0, 90),
+      { sth_stok_kod: 'K', sth_tarih: '2026-07-02', sth_tip: 2, sth_evraktip: 2, sth_miktar: 4, sth_tutar: 0 },
+      { sth_stok_kod: 'K', sth_tarih: '2026-07-03', sth_tip: 0, sth_evraktip: 1, sth_miktar: 4, sth_tutar: 0 },
+      fatura('2026-07-04', 5, 10, 9000, { sth_iptal: 1 }),
+      satis('K', '2026-07-05', 1, 10, { sth_normal_iade: 1, sth_iptal: true }),
+      fatura('2026-07-06', 6, 5, -1, { sth_iptal: 1 }),
+    ]);
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 10, fifoDegeri: 100, fifoKatmanlari: 'A-3 (2026-06-01): 10 × 10' });
+    expect(d.satirlar[0].not).not.toContain('FIFO');
+    expect(d.bilgi.fifo).toMatchObject({ tamKart: 1, iadeliKart: 0, eksikSatirliKart: 0 });
+  });
+
+  it('bedelsiz (net 0) satır katmandır', () => {
+    const d = tekKart(8, [fatura('2026-05-01', 1, 5, 500), fatura('2026-06-01', 2, 5, 0)]);
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 8, fifoDegeri: 300, fifoBirimMaliyet: 37.5,
+      fifoKatmanlari: 'A-2 (2026-06-01): 5 × 0 | A-1 (2026-05-01): 3 × 100' });
+  });
+
+  it('negatif, sıfır ve okunamayan miktar: FIFO alanları null / boş, sayaçlara girmez', () => {
+    for (const miktar of [-2, 0, null]) {
+      const d = tekKart(miktar, [SAGLAM, satis('K', '2026-05-01', 1, 10, { sth_normal_iade: 1 })]);
+      expect(d.satirlar[0], String(miktar)).toMatchObject(FIFO_BOS);
+      expect(d.satirlar[0].not).not.toContain('FIFO');
+      expect(d.bilgi.fifo).toMatchObject({ tamKart: 0, kismiKart: 0, karsilanmayanKart: 0, iadeliKart: 0, eksikSatirliKart: 0 });
+    }
+  });
+
+  it('geçmiş yıl istense de FIFO bugünkü miktarı bütün yılların katmanlarıyla hesaplar; uyarı yeni metinle', () => {
+    const d = tekKart(30, UC, {}, { yil: 2025 });
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 30, fifoDegeri: 3750 });
+    expect(d.bilgi.uyarilar).toContain('Bugünkü miktar ve stok değeri BUGÜNÜN durumudur (31.12.2025 değil); 2025 sonrasının hareketleri dönem başını geri sarmak ve FIFO katmanları için okundu; FIFO sütunları da BUGÜNÜNDÜR.');
+  });
+
+  it('en çok beş katman yazılır, fazlası sayıyla', () => {
+    const d = tekKart(7, [1, 2, 3, 4, 5, 6, 7].map(n => fatura(`2026-05-0${n}`, n, 1, 10)));
+    expect(d.satirlar[0].fifoKatmanlari).toBe('A-7 (2026-05-07): 1 × 10 | A-6 (2026-05-06): 1 × 10 | A-5 (2026-05-05): 1 × 10 | A-4 (2026-05-04): 1 × 10 | A-3 (2026-05-03): 1 × 10 | … +2 katman');
+  });
+
+  it('kayan nokta: miktar 1, on bir ayrı faturada 0,1\'lik katman → tam, on katman kullanılır', () => {
+    const d = tekKart(1, Array.from({ length: 11 }, (_, i) => fatura('2026-05-01', i + 1, 0.1, 1)));
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 1, fifoDegeri: 10, fifoBirimMaliyet: 10 });
+    expect(d.satirlar[0].fifoKatmanlari.endsWith(' | … +5 katman')).toBe(true);
+    expect(d.bilgi.fifo).toMatchObject({ tamKart: 1, kismiKart: 0 });
+  });
+
+  it('birim maliyet yuvarlanmamış değerden bölünür', () => {
+    const d = tekKart(0.01, [fatura('2026-05-01', 1, 10000, 12345)]);
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 0.01, fifoDegeri: 0.01, fifoBirimMaliyet: 1.2345 });
+  });
+
+  it('aynı kodlu iki kart aynı katmanları AYRI AYRI kullanır; sayaç kart satırı başına artar', () => {
+    const d = stokMaliyetDokumu(girdi({ kartlar: [{ sku: 'K', stockLevel: 8 }, { sku: 'K', stockLevel: 8 }], hareketler: [fatura('2026-05-01', 1, 4, 40), fatura('2026-05-01', 1, 6, 60)] }));
+    expect(d.satirlar.map(s => s.fifoKarsilanan)).toEqual([8, 8]);
+    expect(d.satirlar.map(s => s.fifoKatmanlari)).toEqual(['A-1 (2026-05-01): 8 × 10', 'A-1 (2026-05-01): 8 × 10']);
+    expect(d.bilgi.fifo).toMatchObject({ tamKart: 2, tamDeger: 160 });
+  });
+});
+
+describe('SK12 · FIFO toplamları', () => {
+  const a = (kod: string, tarih: string, miktar: number, tutar: number, ek: Record<string, unknown> = {}) =>
+    alis(kod, tarih, miktar, tutar, { sth_vergi: tutar * 0.2, sth_evrakno_sira: 1, ...ek });
+
+  it('beş kart sayacının toplamı stokluKart; en eski alış tarihi kartsız satırdan da gelir; doğrulanamayan katman sayılır', () => {
+    const d = stokMaliyetDokumu(girdi({
+      kartlar: [
+        { sku: 'TAM', stockLevel: 1.000004 }, { sku: 'KISMI', stockLevel: 5 }, { sku: 'YOK', stockLevel: 0.000001 },
+        { sku: 'IADE', stockLevel: 5 }, { sku: 'EKSIK', stockLevel: 5 }, { sku: 'KDVSIZ', stockLevel: 2 }, { sku: 'NEG', stockLevel: -1 },
+      ],
+      hareketler: [
+        a('TAM', '2026-05-01', 1, 10), a('KISMI', '2026-05-01', 2, 20),
+        satis('IADE', '2026-05-01', 1, 10, { sth_normal_iade: 1 }), a('EKSIK', '2026-05-01', 1, -10),
+        alis('KDVSIZ', '2026-05-01', 2, 30), a('NEG', '2026-05-01', 1, 10), a('KARTSIZ', '2023-02-03', 1, 10),
+      ],
+    }));
+    const f = d.bilgi.fifo;
+    expect(f).toEqual({ tamKart: 2, tamDeger: 40, kismiKart: 1, kismiDeger: 20, karsilanmayanKart: 1, iadeliKart: 1, eksikSatirliKart: 1,
+      kdvDogrulanamayanKart: 1, enEskiAlisTarihi: '2023-02-03' });
+    expect(f.tamKart + f.kismiKart + f.karsilanmayanKart + f.iadeliKart + f.eksikSatirliKart).toBe(d.bilgi.stokluKart);
+    expect(uyari(d)).toContain('1 kartın FIFO değerinde neti KDV ile doğrulanamayan fatura satırı var.');
+    expect(d.bilgi.uyarilar.slice(-4).map(u => u.split(' ')[0])).toEqual(['2', '2', '1', '1']);   // eksik karşılanan, hesaplanmayan, KDV, sayım
+  });
+});
+
+describe('SK13 · Mikro rakamıyla karşılaştırma (ölçüm, hüküm değil)', () => {
+  const IKI = [fatura('2026-03-01', 1, 10, 1000), fatura('2026-06-01', 2, 10, 2000)];      // FIFO 200, ortalama 150
+  const sina = (cost: number, hareketler = IKI, miktar = 10, kart: Record<string, unknown> = {}) =>
+    tekKart(miktar, hareketler, { costPrice: cost, mikroMaliyet: cost, ...kart }).bilgi.yontemSinamasi;
+  const SIFIR = { sinanan: 0, fifoyaYakin: 0, ortalamayaYakin: 0, ikisineDe: 0, hicbirine: 0 };
+
+  it('kart maliyeti FIFO\'ya, ortalamaya, hiçbirine ya da ikisine de yakın: her kart tek sayaçta', () => {
+    expect(sina(200)).toEqual({ ...SIFIR, sinanan: 1, fifoyaYakin: 1 });
+    expect(sina(150)).toEqual({ ...SIFIR, sinanan: 1, ortalamayaYakin: 1 });
+    expect(sina(500)).toEqual({ ...SIFIR, sinanan: 1, hicbirine: 1 });
+    expect(sina(100.4, [fatura('2026-03-01', 1, 10, 1000), fatura('2026-06-01', 2, 10, 1005)])).toEqual({ ...SIFIR, sinanan: 1, ikisineDe: 1 });
+  });
+
+  it('tam sınırdaki fark (1 kuruş) yakın sayılır: kayan nokta artığı sonucu değiştirmez', () => {
+    // FIFO 0,50 (en yeni fatura), ortalama 2,75; kart maliyeti 0,51: fark tam 0,01 ama `0.51 - 0.5` kayan noktada kıl payı büyüktür.
+    const SINIR = [fatura('2026-03-01', 1, 10, 50), fatura('2026-06-01', 2, 10, 5)];
+    expect(sina(0.51, SINIR)).toEqual({ ...SIFIR, sinanan: 1, fifoyaYakin: 1 });
+    expect(sina(0.52, SINIR)).toEqual({ ...SIFIR, sinanan: 1, hicbirine: 1 });
+  });
+
+  it('tek fiyatlı, damgasız, kısmi ve doğrulanamayan katmanlı (kullanılmasa da) kart SINANMAZ', () => {
+    expect(sina(100, [fatura('2026-03-01', 1, 10, 1000), fatura('2026-06-01', 2, 10, 1000)])).toEqual(SIFIR);
+    expect(sina(200, IKI, 10, { mikroMaliyet: null })).toEqual(SIFIR);
+    expect(sina(200, IKI, 30)).toEqual(SIFIR);
+    expect(sina(200, [fatura('2026-01-01', 9, 10, 500, { sth_vergi: null }), ...IKI])).toEqual(SIFIR);
+  });
+
+  it('yöntem metni «ölçülmedi» cümlesini korur ve sayıları yazar', () => {
+    const d = tekKart(10, IKI, { costPrice: 200, mikroMaliyet: 200 });
+    expect(d.bilgi.yontem[0]).toContain('Yöntemin Mikro\'daki adı (FIFO / ağırlıklı ortalama): ölçülmedi.');
+    expect(d.bilgi.yontem[0]).toContain('1 kart sınandı; yalnız FIFO birim maliyetine yakın 1, yalnız alış ortalamasına yakın 0, ikisine de yakın 0, hiçbirine yakın olmayan 0.');
+    expect(stokMaliyetDokumu(girdi({})).bilgi.yontem[0]).toContain('karşılaştırılabilen kart yok');
+    const metinler = d.bilgi.yontem.join('\n');
+    expect(metinler).toContain('en yeni faturadan geriye');
+    expect(metinler).toContain('«bilinmiyor»');
+    expect(metinler).not.toMatch(/yaklaşık/i);
+  });
+});
+
+describe('SK14 / SK15 · sayım işareti ve dövizli kart', () => {
+  const d = stokMaliyetDokumu(girdi({
+    kartlar: [
+      { sku: 'NEG', stockLevel: -3, costPrice: 10 },
+      { sku: 'USD', stockLevel: 4, costPrice: 12.5, costCurrency: 'USD' },
+      { sku: 'EUR', stockLevel: 3, costPrice: 2.337, costCurrency: 'EUR' },
+      { sku: 'NEG-EUR', stockLevel: -2, costPrice: 3, costCurrency: 'EUR' },
+      { sku: 'SIFIR-USD', stockLevel: 0, costPrice: 5, costCurrency: 'USD' },
+      { sku: 'OKUNAMAZ-USD', costPrice: 5, costCurrency: 'USD' },
+      { sku: 'DAMGALI', stockLevel: 10, costPrice: 20, mikroMaliyet: 20, costCurrency: 'USD' },
+      { sku: 'TL', stockLevel: 2, costPrice: 500, costCurrency: 'TL' },
+    ],
+    hareketler: [alis('SIFIR-USD', '2026-05-01', 1, 5), satis('SIFIR-USD', '2026-06-01', 1, 9), satis('OKUNAMAZ-USD', '2026-06-01', 1, 9)],
+  }));
+  const kart = (kod: string) => d.satirlar.find(s => s.kod === kod);
+
+  it('neden dizisi ve dövizli alanlar', () => {
+    expect(kart('NEG')).toMatchObject({ sayim: ['negatif-stok'], kartParaBirimi: null, kartMaliyeti: null, dovizDegeri: null });
+    expect(kart('USD')).toMatchObject({ sayim: ['dovizli-maliyet'], kartParaBirimi: 'USD', kartMaliyeti: 12.5, dovizDegeri: 50 });
+    expect(kart('NEG-EUR')).toMatchObject({ sayim: ['negatif-stok', 'dovizli-maliyet'], kartParaBirimi: 'EUR', kartMaliyeti: 3, dovizDegeri: null });
+    expect(kart('SIFIR-USD')).toMatchObject({ sayim: [], kartParaBirimi: 'USD', kartMaliyeti: 5, dovizDegeri: null });
+    expect(kart('OKUNAMAZ-USD')).toMatchObject({ sayim: ['dovizli-maliyet'], dovizDegeri: null });
+    expect(kart('DAMGALI')).toMatchObject({ sayim: [], kartParaBirimi: null, kartMaliyeti: null, dovizDegeri: null });
+    expect(kart('TL')).toMatchObject({ sayim: ['dovizli-maliyet'], kartParaBirimi: 'TL', kartMaliyeti: 500, dovizDegeri: 1000 });
+  });
+
+  it('sayılacak kart, döviz başına toplam; TL toplamı ve mevcut sayaçlar aynı', () => {
+    expect(d.bilgi.sayilacakKart).toBe(6);
+    expect(d.bilgi.dovizToplamlari).toEqual({ USD: { kart: 1, deger: 50 }, EUR: { kart: 1, deger: 7.01 }, TL: { kart: 1, deger: 1000 } });
+    expect(d.bilgi).toMatchObject({ stokDegeriToplami: 200, dovizMaliyetliKart: 3, negatifStokluKart: 2 });
+    expect(uyari(d)).toContain('6 kart sayım için işaretlendi («Sayım» sütunu).');
+    expect(kart('USD')?.not).toBe('kart maliyeti USD: TL stok değerine girmedi');
+  });
+});
+
+describe('SK11 · birleşik katmanın KDV bayrağı ve «tam» eşiği', () => {
+  it('aynı faturada bir satır doğrulanamıyorsa birleşik katman doğrulanamamış sayılır (satır sırası fark etmez)', () => {
+    for (const vergiler of [[null, 200], [200, null]]) {
+      const d = tekKart(20, vergiler.map(v => fatura('2026-05-01', 1, 10, 1000, { sth_vergi: v })));
+      expect(d.bilgi.fifo).toMatchObject({ tamKart: 1, kdvDogrulanamayanKart: 1 });
+    }
+  });
+
+  it('binde birlik eksik bile «tam» değil «kısmi»dir', () => {
+    const d = tekKart(10.005, [fatura('2026-05-01', 1, 10, 1000)]);
+    expect(d.bilgi.fifo).toMatchObject({ tamKart: 0, kismiKart: 1 });
+    expect(d.satirlar[0]).toMatchObject({ fifoKarsilanan: 10 });
   });
 });
