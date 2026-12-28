@@ -94,7 +94,7 @@ import { getFirestore, type Firestore, type Timestamp } from "firebase-admin/fir
 // kaynakta (src/lib/mikroKolon.ts, 10 test). Eskiden startServer()
 // icinde, 9000 satirin ortasinda ve testsizdi.
 import { createHmac, createHash, randomUUID, timingSafeEqual } from "crypto";
-import { generateSecret as totpSecret, generateURI as totpURI, verifySync as totpVerifyRaw } from "otplib";
+import { generateSecret as totpSecret, generateURI as totpURI } from "otplib";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import Stripe from "stripe";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
@@ -130,6 +130,7 @@ import { takipKoduAlVeyaUret, takipKoduylaSiparis } from './src/server/takipKodu
 import { gorulebilirSiparisOku } from './src/server/gorulebilirSiparis.js';
 import { yaziciyiIstegeBagla } from './src/server/bakimKilidi.js';
 import { mfaCerezAnahtari } from './src/server/mfaAnahtari.js';
+import { kodDenetle } from './src/server/dogrulamaKodu.js';
 import { calismaKipi, denemeMi, DenemeKipiHatasi, kipAcilisSorunlari } from './src/server/calismaKipi.js';
 
 dotenv.config();
@@ -1731,9 +1732,7 @@ async function startServer() {
     });
 
     // ── TOTP 2FA endpoint'leri (kendi sunucumuz, Spark-uyumlu) ──────────────
-    // otplib v13: verifySync {valid} döner; window:1 = ±30sn saat kayması toleransı.
-    const totpCheck = (token: string, secret: string): boolean =>
-      (totpVerifyRaw({ secret, token, window: 1 } as Parameters<typeof totpVerifyRaw>[0]).valid === true);
+    // Kod denetimi `src/server/dogrulamaKodu.ts`'te (şimdiki ve bir önceki 30 saniyelik adım).
 
     // MFA brute-force kilidi — uid başına ardışık başarısız deneme; 5 hatadan sonra
     // 15 dk kilit (gevşek dbLimiter'a güvenmeyiz). Başarıda sayaç sıfırlanır.
@@ -1747,6 +1746,29 @@ async function startServer() {
       mfaFailures.set(uid, f);
     };
     const mfaLockMsg = { error: 'Çok fazla hatalı kod denemesi. 15 dakika sonra tekrar deneyin.' };
+
+    // Kullanılan adım kaydı (uid başına, üç uçta ortak): aynı gizli anahtarla, kayıtlı adımın ve öncesinin kodu yeniden
+    // kabul edilmez; anahtar değiştiyse kayıt yok sayılır. Kayıtta anahtarın kendisi değil SHA-256 özeti durur.
+    const mfaKullanilan = new Map<string, { sirOzeti: string; adim: number }>();
+    /**
+     * Kodu denetler ve adımını AYIRIR. EŞZAMANLIDIR: denetim ile ayırma arasına başka istek giremez.
+     * `null` = kod kabul edilmedi (hata sayacı yalnız geçersiz kodda artar, kullanılmış kodda artmaz). Kabul edilirse dönen
+     * işlev ayırmayı geri alır (başarı işi hata verirse); araya başka bir kabul girdiyse hiçbir şeye dokunmaz.
+     */
+    const mfaKodAyir = (uid: string, code: string, secret: string | undefined): (() => void) | null => {
+      const s = secret === undefined ? null : kodDenetle(secret, code);
+      if (secret === undefined || !s?.gecerli) { mfaFail(uid); return null; }
+      const sirOzeti = createHash('sha256').update(secret).digest('hex');
+      const onceki = mfaKullanilan.get(uid);
+      if (onceki && onceki.sirOzeti === sirOzeti && s.adim <= onceki.adim) return null;
+      const yeni = { sirOzeti, adim: s.adim };
+      mfaKullanilan.set(uid, yeni);
+      mfaFailures.delete(uid);
+      return () => {
+        if (mfaKullanilan.get(uid) !== yeni) return;
+        if (onceki) mfaKullanilan.set(uid, onceki); else mfaKullanilan.delete(uid);
+      };
+    };
 
     // Durum: kullanıcının MFA'sı açık mı + bu oturum doğrulanmış mı?
     app.get('/api/mfa/status', dbLimiter, requireAuth, async (req: Request, res: Response) => {
@@ -1782,18 +1804,16 @@ async function startServer() {
       const uid = (req as Request & { uid: string }).uid;
       const code = String(req.body?.code || '').trim();
       if (mfaLocked(uid)) return res.status(429).json(mfaLockMsg);
+      let geriAl: (() => void) | null = null;
       try {
         const { rows } = await pgPool!.query('SELECT secret FROM mfa_secrets WHERE uid = $1', [uid]);
-        if (!rows[0]?.secret || !totpCheck(code, rows[0].secret)) {
-          mfaFail(uid);
-          return res.status(400).json({ error: 'Kod hatalı veya süresi doldu.' });
-        }
-        mfaFailures.delete(uid);
+        geriAl = mfaKodAyir(uid, code, rows[0]?.secret || undefined);
+        if (!geriAl) return res.status(400).json({ error: 'Kod hatalı veya süresi doldu.' });
         await pgPool!.query('UPDATE mfa_secrets SET enabled = true, updated_at = now() WHERE uid = $1', [uid]);
         mfaStatusCache.delete(uid); magazaPanelKullanici.dusur(uid);
         res.cookie(MFA_COOKIE, signMfaToken(uid), { httpOnly: true, secure: isProd, sameSite: 'strict', maxAge: MFA_COOKIE_MAX_AGE, path: '/' });
         res.json({ ok: true });
-      } catch (e) { console.error('[mfa/enroll/verify]', (e as Error).message); res.status(500).json({ error: 'Doğrulama başarısız.' }); }
+      } catch (e) { geriAl?.(); console.error('[mfa/enroll/verify]', (e as Error).message); res.status(500).json({ error: 'Doğrulama başarısız.' }); }
     });
 
     // Girişte 2FA challenge: kodu doğrula → bu oturumu doğrula (cookie).
@@ -1803,11 +1823,9 @@ async function startServer() {
       if (mfaLocked(uid)) return res.status(429).json(mfaLockMsg);
       try {
         const { rows } = await pgPool!.query('SELECT secret, enabled FROM mfa_secrets WHERE uid = $1', [uid]);
-        if (!rows[0]?.enabled || !totpCheck(code, rows[0].secret)) {
-          mfaFail(uid);
+        if (!mfaKodAyir(uid, code, rows[0]?.enabled ? rows[0].secret : undefined)) {
           return res.status(400).json({ error: 'Kod hatalı veya süresi doldu.' });
         }
-        mfaFailures.delete(uid);
         res.cookie(MFA_COOKIE, signMfaToken(uid), { httpOnly: true, secure: isProd, sameSite: 'strict', maxAge: MFA_COOKIE_MAX_AGE, path: '/' });
         res.json({ ok: true });
       } catch (e) { console.error('[mfa/verify]', (e as Error).message); res.status(500).json({ error: 'Doğrulama başarısız.' }); }
@@ -1818,18 +1836,16 @@ async function startServer() {
       const uid = (req as Request & { uid: string }).uid;
       const code = String(req.body?.code || '').trim();
       if (mfaLocked(uid)) return res.status(429).json(mfaLockMsg);
+      let geriAl: (() => void) | null = null;
       try {
         const { rows } = await pgPool!.query('SELECT secret, enabled FROM mfa_secrets WHERE uid = $1', [uid]);
-        if (!rows[0]?.enabled || !totpCheck(code, rows[0].secret)) {
-          mfaFail(uid);
-          return res.status(400).json({ error: 'Kod hatalı.' });
-        }
-        mfaFailures.delete(uid);
+        geriAl = mfaKodAyir(uid, code, rows[0]?.enabled ? rows[0].secret : undefined);
+        if (!geriAl) return res.status(400).json({ error: 'Kod hatalı.' });
         await pgPool!.query('DELETE FROM mfa_secrets WHERE uid = $1', [uid]);
         mfaStatusCache.delete(uid); magazaPanelKullanici.dusur(uid);
         res.clearCookie(MFA_COOKIE, { path: '/' });
         res.json({ ok: true });
-      } catch (e) { console.error('[mfa/disable]', (e as Error).message); res.status(500).json({ error: 'İşlem başarısız.' }); }
+      } catch (e) { geriAl?.(); console.error('[mfa/disable]', (e as Error).message); res.status(500).json({ error: 'İşlem başarısız.' }); }
     });
 
     // requireMfaVerified artık modül düzeyinde tanımlı (userHasMfa yanında).

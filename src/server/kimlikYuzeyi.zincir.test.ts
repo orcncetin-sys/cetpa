@@ -22,7 +22,7 @@
  *  • T7 — izin listesindeki her yol rolsüz hesapta çalışır: oturum açılışı, iki adımlı doğrulama kaydı, davet kabulü.
  *  • Rol okunamadı → 503 (ret değil); yöntem tüneli ve yol yazımı izin listesini aşamaz.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -281,6 +281,9 @@ beforeAll(async () => {
   await pg().query("INSERT INTO mikro_cari_hesaplar (cari_kod, cari_unvan1) VALUES ('320.01.001', 'GİZLİ TEDARİKÇİ A.Ş.')");
   await pg().query(`INSERT INTO mikro_stok_hareketleri (sth_stok_kod, sth_cari_kodu, sth_tarih, veri) VALUES ('DYO-001', '320.01.001', '2026-09-30', '{"sth_tip":0,"sth_iptal":0}'::jsonb)`);
 }, 240_000);
+
+// Bir vaka sahte saati açıp düşerse saat sonraki vakalara taşınmasın.
+afterEach(() => { vi.useRealTimers(); });
 
 afterAll(async () => {
   arizaKur(undefined);
@@ -662,11 +665,15 @@ describe('T7 — izin listesi: rolsüz hesapta oturum açılışı, iki adımlı
       expect([durum.s, durum.j.enabled, durum.j.verified]).toEqual([200, true, true]);
       const cerezsiz = await istek('GET', '/api/mfa/status', b);
       expect([cerezsiz.s, cerezsiz.j.enabled, cerezsiz.j.verified]).toEqual([200, true, false]);
+      // Bir kod yalnız bir kez kabul edilir: girişten önce saat bir adım (30 sn) ilerler.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 30_000);
       const giris = await istek('POST', '/api/mfa/verify', b, { code: totpKodu({ secret: sir }) });
       expect([k, giris.s, giris.j.ok]).toEqual([k, 200, true]);
       // Kapatma ucu izin listesinde DEĞİL (şartname saymıyor) — sabitlenmiş davranış.
       const kapat = await istek('POST', '/api/mfa/disable', { ...b, Cookie: cerez }, { code: totpKodu({ secret: sir }) });
       expect([k, kapat.s, kapat.j.code]).toEqual([k, 403, beklenenKod(k)]);
+      vi.useRealTimers();
     }
   });
 

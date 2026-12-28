@@ -111,11 +111,15 @@ const BELIRTEC: Record<string, string> = { Authorization: `Bearer ${KULLANICI}|$
 const SABIT_SIR = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const mfaKaydiKoy = (uid: string): Promise<unknown> =>
   pg().query('INSERT INTO mfa_secrets (uid, secret, enabled) VALUES ($1, $2, true) ON CONFLICT (uid) DO UPDATE SET secret = $2, enabled = true', [uid, SABIT_SIR]);
+// Bir kod yalnız bir kez kabul edilir: ilk doğrulamanın çerezi saklanır, sonraki sınamalar onu kullanır.
+let ilkCerez = '';
 async function mfaIleGir(b: Record<string, string>): Promise<string> {
+  if (ilkCerez) return ilkCerez;
   const r = await istek('POST', '/api/mfa/verify', b, { code: totpKodu({ secret: SABIT_SIR }) });
   expect([r.s, r.j.ok], r.metin).toEqual([200, true]);
   const cerez = String((r.basliklar['set-cookie'] ?? [])[0] ?? '').split(';')[0];
   expect(cerez).toMatch(/^__cetpa_mfa=/);
+  ilkCerez = cerez;
   return cerez;
 }
 
