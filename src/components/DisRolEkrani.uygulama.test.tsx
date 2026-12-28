@@ -22,6 +22,9 @@
  * (`durum.askiyaAl` → `birak()`), 403 gövdesinde `mfaRequired` (sunucunun `requireMfaVerified`'ı gibi: doğrulaması açık ve
  * doğrulanmamış hesapta), değiştirilebilir kimlik (uid / e-posta) ve `deleteUser` sayacı taşır; zaman 15 sn'den uzun ilerletilir
  * (kendiliğinden yeniden denemeler 1 + 3 + 9 sn). Eski «kendi belgesi okunamıyor → kabuk çizilir» iki testi R1'e göre TERSİNE döndü.
+ *
+ * AK1 (şartname `.wf/SARTNAME-akis-yetkisiz-bildirimi.md` § 4): sahte akış İSTEĞE BAĞLI bir kiple ilk veri ve `yetkisiz` olaylarını
+ * dağıtır (`durum.akisOlaylari`). Varsayılan SESSİZdir ve her testte sessize döner.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
@@ -29,7 +32,7 @@ import { BrowserRouter } from 'react-router-dom';
 import type React from 'react';
 import { join } from 'node:path';
 import { kodSatirlari, SRC_KOK } from '../test/kaynakTarama';
-import { EXTERNAL_ROLES, STAFF_ROLES } from '../lib/rbac';
+import { EXTERNAL_ROLES, STAFF_ROLES, isAllowed, type AppRole } from '../lib/rbac';
 import { TOP_LEVEL_TABS } from '../lib/topLevelTabs';
 import { MAGAZA_BAYI_BAGLAN_YOLU, MAGAZA_PANEL_BAGLAN_YOLU } from '../lib/magazaPanelBaglan';
 import { CIKIS_BELIRTEC_SURE_SINIRI_MS, CIKIS_SURE_SINIRI_MS, CIKIS_UCU } from '../lib/oturumCikisi';
@@ -75,6 +78,13 @@ const durum = vi.hoisted(() => ({
   profilEkrani: null as { onYenidenDene: () => void } | null,
   /** `GET /api/surum` yanıtındaki sürüm («yeni sürüm» şeridi sınamaları). */
   sunucuSurumu: null as string | null,
+  /** Sahte akışın olay kipi. `null` = sessiz (varsayılan). `bildirim`: yasak adlar `yetkisiz` olayıyla, izinliler ilk veriyle.
+   *  `bos-ilk-veri`: sözleşmenin öteki seçeneği (yasak ada da BOŞ ilk veri). */
+  akisOlaylari: null as null | 'bildirim' | 'bos-ilk-veri',
+  /** İlk veride gönderilecek belgeler (koleksiyon → belgeler); yoksa boş. */
+  akisBelgeleri: {} as Record<string, Array<{ id: string; data: unknown }>>,
+  /** `yetkisiz` olayıyla bildirilen adlar (düzeneğin boş ölçmediğinin kanıtı). */
+  bildirilen: [] as string[],
 }));
 
 vi.mock('firebase/auth', () => ({
@@ -168,13 +178,42 @@ function sahteFetch(girdi: RequestInfo | URL, init?: RequestInit): Promise<Respo
   return Promise.resolve(yanit({}));
 }
 
+/** Bağlantı açıldıktan sonra olayların gelme süresi (kip açıkken). */
+const AKIS_OLAY_GECIKMESI_MS = 100;
+/** İstemcinin yeniden bağlanma gecikmesi (`lib/dbClient` akış yöneticisi). */
+const YENIDEN_BAGLANMA_MS = 400;
+
 class SahteAkis {
   static CLOSED = 2;
   readyState = 0;
   onerror: (() => void) | null = null;
-  constructor(url: string) { akislar.push(url); }
-  addEventListener(): void {}
+  private dinleyenler: Record<string, (ev: MessageEvent) => void> = {};
+  constructor(url: string) {
+    akislar.push(url);
+    if (durum.akisOlaylari) setTimeout(() => this.olaylariYolla(url), AKIS_OLAY_GECIKMESI_MS);
+  }
+  addEventListener(tur: string, fn: (ev: MessageEvent) => void): void { this.dinleyenler[tur] = fn; }
   close(): void { this.readyState = 2; }
+
+  private yolla(tur: string, veri: unknown): void {
+    this.dinleyenler[tur]?.({ data: JSON.stringify(veri) } as MessageEvent);
+  }
+
+  /** Sunucunun sırası: varsa `yetkisiz`, ardından ilk veri olayları (ad listesi `init`ten; `*` = hepsi). */
+  private olaylariYolla(url: string): void {
+    if (this.readyState === SahteAkis.CLOSED) return;
+    const sorgu = new URL(url, 'http://ornek.test').searchParams;
+    const istenen = (sorgu.get('colls') ?? '').split(',').filter(Boolean);
+    const ilk = sorgu.get('init') ?? '*';
+    const ilkAdlar = ilk === '*' ? istenen : ilk.split(',');
+    const okunur = (c: string) => isAllowed(durum.rol as AppRole, c, 'read');
+    const yasak = istenen.filter(c => !okunur(c));
+    if (durum.akisOlaylari === 'bildirim' && yasak.length) { durum.bildirilen.push(...yasak); this.yolla('yetkisiz', yasak); }
+    for (const coll of istenen) {
+      if (!ilkAdlar.includes(coll) || (durum.akisOlaylari === 'bildirim' && !okunur(coll))) continue;
+      this.yolla('init', { coll, docs: okunur(coll) ? durum.akisBelgeleri[coll] ?? [] : [] });
+    }
+  }
 }
 
 // App'in içe aktarılması (bütün ekran ağacı) testlerin süresinden SAYILMAZ: yük altında saniyeler sürebilir.
@@ -203,6 +242,7 @@ beforeEach(() => {
   durum.hesap = durum.kullanici; durum.yuklendi = false; durum.oturumDinleyicisi = null; durum.cikisSayisi = 0; durum.dinleyiciler = [];
   durum.profilEkrani = null;
   durum.sunucuSurumu = null;
+  durum.akisOlaylari = null; durum.akisBelgeleri = {}; durum.bildirilen = [];
   sessionStorage.clear();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-10-11T09:00:00+03:00'));
@@ -217,7 +257,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { durum.akisOlaylari = null; cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** Akış bağlantısı abonelikten 400 ms sonra açılır; 2 sn her açılış efektini ve o gecikmeyi kapsar. */
 const bekle = () => act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
@@ -333,6 +373,50 @@ describe('düzenek canlı: iç rolde aynı ölçüm DOLU gelir (boş ölçüm «
       await kapat();
     }
   }, 60_000);
+});
+
+describe('akış olayları gelirken (kip AÇIK): okunamayan koleksiyon sonraki bağlantıyı bekletmez', () => {
+  /** Müşteriler kısayoluyla («c») sekme değiştirir; yeni akış bağlantısının tam yeniden bağlanma gecikmesinde açıldığını ölçer. */
+  async function sekmeDegistirVeOlc() {
+    const onceki = akislar.length;
+    expect(akisKoleksiyonlari()).not.toContain('commissionRules');
+    fireEvent.keyDown(document.body, { key: 'c' });
+    await ilerlet(YENIDEN_BAGLANMA_MS - 1);
+    expect(akislar).toHaveLength(onceki);
+    await ilerlet(1);
+    expect(akislar).toHaveLength(onceki + 1);
+    expect(akislar[onceki]).toContain('commissionRules');
+  }
+
+  it('Satış (abonelik belgesi yok): kabuk çizilir; sekme değişince yeni akış bağlantısı 0,4 saniyede kurulur', async () => {
+    durum.akisOlaylari = 'bildirim';
+    const { container } = await ac('Sales', '/dashboard');
+    await bekle();
+    expect(durum.bildirilen).toContain('subscriptions');
+    expect(kabukVar(container)).toBe(true);
+    await sekmeDegistirVeOlc();
+  });
+
+  it('Yönetici (abonelik belgesi ilk veride gelir): kabuk çizilir; sekme değişince 0,4 saniye', async () => {
+    durum.akisOlaylari = 'bildirim';
+    durum.akisBelgeleri = {
+      subscriptions: [{ id: UID, data: { plan: 'enterprise', status: 'active', cycle: 'annual', startDate: '2026-01-01', endDate: '2099-12-31', currentPeriodEnd: '2099-12-31', maxUsers: 5, currentUsers: 1 } }],
+    };
+    const { container } = await ac('Admin', '/dashboard');
+    await bekle();
+    expect(durum.bildirilen).toEqual([]);
+    expect(kabukVar(container)).toBe(true);
+    expect(yoneticiMenusu(container)).toBe(true);
+    await sekmeDegistirVeOlc();
+  });
+
+  it('denetim: yasak koleksiyona BOŞ ilk veri gönderilseydi Satış\'ta kabuk çizilmezdi', async () => {
+    durum.akisOlaylari = 'bos-ilk-veri';
+    const { container } = await ac('Sales', '/dashboard');
+    await bekle();
+    expect(durum.dinleyiciler).toContain('subscriptions');
+    expect(kabukVar(container)).toBe(false);
+  });
 });
 
 describe.each(EXTERNAL_ROLES.map(r => [r]))('dış rol %s: ERP kabuğu çizilmez, veri istenmez (D5)', (rol) => {

@@ -1871,6 +1871,7 @@ async function startServer() {
       const collChecks = await Promise.all(requestedColls.map(c => canAccessCollection(streamUid!, c, 'read')));
       const colls = requestedColls.filter((_, i) => collChecks[i]);
       if (!colls.length) { res.status(403).json({ error: 'Bu koleksiyonlar üzerinde okuma yetkiniz yok.' }); return; }
+      const reddedilen = requestedColls.filter((_, i) => !collChecks[i]);
       // Artımlı init: istemci zaten önbelleğinde olan koleksiyonları tekrar
       // istemez. `init` parametresi verilmezse hepsi gönderilir (geriye uyum).
       //
@@ -1893,6 +1894,8 @@ async function startServer() {
         'X-Accel-Buffering': 'no',
       });
       res.write('retry: 3000\n\n');
+      // Okuma yetkisi olmayan koleksiyonlar ilk veri olayı almaz; istemci beklemesin diye adları ayrı olayla, sorgulardan önce bildirilir.
+      if (reddedilen.length) res.write(`event: yetkisiz\ndata: ${JSON.stringify(reddedilen)}\n\n`);
       // Kiracı/kullanıcı görünürlüğü (lenient — etiketsiz legacy görünür).
       const streamCid = await getUserCompanyId(streamUid);
       // ROL KONTROLU (2026-08-19). Bu akis eskiden YALNIZ companyId/userId
@@ -1929,10 +1932,8 @@ async function startServer() {
         // rowVisible ikinci kapı olarak KALIR (derinlemesine savunma + settings
         // gibi SQL'e taşınmayan özel kurallar orada).
         // Yalnız istemcinin önbelleğinde OLMAYAN koleksiyonlar sorgulanır.
-        // Rolun okuyamadigi koleksiyonlar diske hic gitmesin. rowVisible ikinci
-        // kapi olarak kalir (derinlemesine savunma) ama bos init eventi yine
-        // gonderilir ki istemci o koleksiyon icin sonsuza kadar beklemede
-        // kalmasin — yetkisizlik "veri yok" gibi gorunur, sizinti olmaz.
+        // Rolün okuyamadığı koleksiyonlar diske hiç gitmez; rowVisible ikinci kapı olarak kalır (derinlemesine savunma). Onlar
+        // `initColls`ta da yoktur: boş ilk veri olayı gönderilmez («reddedildi» ile «boş» ayrı kalır), yukarıdaki `yetkisiz` bildirir.
         const izinliColls = initColls.filter(c => isAllowed(streamRole, c, 'read'));
         // Kovalar `akisKovalari` (tenantErisim.ts): SERVER_ONLY hiç sorgulanmaz (initColls'ta
         // KALIR ki istemci boş init eventi alıp beklemede kalmasın); `users` KENDİ kovasında —

@@ -473,12 +473,15 @@ class StreamManager {
       for (const d of docs) m.set(d.id, reviveTimestamps(d.data) as Record<string, unknown>);
       this.cache.set(coll, m);
       this.ready.add(coll);
-      // Beklenen init geldi. Hepsi tamamlandıysa ertelenen yeniden bağlanmayı işle.
-      if (this.initPending.delete(coll) && this.initPending.size === 0) {
-        if (this.initGuardTimer) { clearTimeout(this.initGuardTimer); this.initGuardTimer = null; }
-        this.flushPendingReconnect();
-      }
+      this.beklemedenDus(coll);
       this.notify(coll);
+    });
+    // Reddedilen koleksiyonlar için ilk veri gelmez: yalnız beklemeden düşülür; önbellek, `ready` ve dinleyiciler değişmez.
+    es.addEventListener('yetkisiz', ev => {
+      let adlar: unknown;
+      try { adlar = JSON.parse((ev as MessageEvent).data); } catch { return; }
+      if (!Array.isArray(adlar)) return;
+      for (const ad of adlar) if (typeof ad === 'string') this.beklemedenDus(ad);
     });
     es.addEventListener('change', ev => {
       const { coll, type, id, data } = JSON.parse((ev as MessageEvent).data) as { coll: string; type: string; id: string; data?: unknown };
@@ -494,6 +497,14 @@ class StreamManager {
       this.sessionReady = false;
       if (this.es === es) { this.es = null; this.connectedColls = ''; this.retryLater(); }
     };
+  }
+
+  /** Bu koleksiyon için artık ilk veri beklenmiyor. Hepsi tamamlandıysa ertelenen yeniden bağlanmayı işle. */
+  private beklemedenDus(coll: string): void {
+    if (this.initPending.delete(coll) && this.initPending.size === 0) {
+      if (this.initGuardTimer) { clearTimeout(this.initGuardTimer); this.initGuardTimer = null; }
+      this.flushPendingReconnect();
+    }
   }
 
   /** init tamamlandı — bu sırada biriken abonelik değişimi varsa şimdi bağlan. */
