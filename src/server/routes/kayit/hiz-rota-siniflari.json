@@ -158,6 +158,7 @@
   "POST /api/mikro/token :: dis-sistem :: POST /api/mikro/token",
   "POST /api/mikro/yevmiye/kaydet :: dis-sistem :: POST /api/mikro/yevmiye/kaydet",
   "GET /api/muhasebe/esikler :: okuma :: GET /api/muhasebe/esikler",
+  "GET /api/muhasebe/fatura-odeme-durumu :: okuma :: GET /api/muhasebe/fatura-odeme-durumu",
   "GET /api/mutabakat/:leadId :: okuma :: GET /api/mutabakat/:leadId",
   "GET /api/ops/acilis-tani :: sistem :: GET /api/ops/acilis-tani",
   "GET /api/ops/alan-sayimi :: sistem :: GET /api/ops/alan-sayimi",

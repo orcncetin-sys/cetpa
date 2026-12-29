@@ -633,6 +633,8 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
                      // Vade: Tahsilat & Vade Takibi ekranı gecikme hesabı için kullanır.
                      // Yoksa istemci fatura tarihine düşer (uydurma vade YAZILMAZ).
                      'cha_vade_tarihi',
+                     // Ödeme durumu hesabı (utils/muhasebe/faturaOdemeDurumu) cari hesabı olmayan ve dövizli satırı bunlardan tanır.
+                     'cha_cari_cins', 'cha_d_cins',
                      // Fatura altı iskonto tutarları (matrah 2026-09-29): Cari Ekstre'nin fatura detayı matrahı
                      // lib/faturaMatrahi.baslikMatrahi ile cha_aratoplam (BRÜT) − Σcha_ft_iskonto olarak türetir.
                      ...Array.from({ length: 6 }, (_, i) => `cha_ft_iskonto${i + 1}`)],

@@ -100,9 +100,9 @@ export function mikroFaturaSatirlari<F extends MikroFaturaGirdi>(
     // tip, yoksa Mikro'nun işlem türü (`ebelgeTuruCoz`). e-Belge Merkezi giden listesi AYNI yardımcıyı okur (EK7, 08.12.2026).
     //   • e-Arşiv: YALNIZ türü e-Arşiv olarak BİLİNEN fatura. Eskiden bilinmeyen (-1) de gösteriliyordu ve tür yanlış
     //     kolondan okunuyordu — süzgeç e-Arşiv olmayan 68 fatura listeliyordu (kullanıcı 2026-10-02: "bunlar e-arşiv değil").
-    //   • e-Fatura: e-Fatura + türü BİLİNMEYEN. Gelen faturada Mikro türü tutmuyor (hep bilinmiyor); bunları gizlemek
-    //     "e-Fatura" seçilince tüm alış faturalarını kaybettirirdi. Bilinmeyenin e-Fatura olduğu İDDİA EDİLMEZ (e-Fatura
-    //     mükellefi olmayan tedarikçinin e-Arşiv/kâğıt faturası da bu kümede olabilir) — FaturalarTab kaç tanesinin
+    //   • e-Fatura: e-Fatura + türü BİLİNMEYEN. Türü bilinmeyen GELEN fatura `gecerliEbelgeTuru`'da e-Fatura sayılır (karar
+    //     29.12.2026: firma e-Fatura mükellefi; e-Fatura mükellefi olmayan satıcının e-Arşiv / kâğıt faturası da böyle görünür).
+    //     Burada bilinmeyen kalan türü okunamayan GİDEN faturadır; e-Fatura olduğu İDDİA EDİLMEZ — FaturalarTab kaç tanesinin
     //     türünün bilinmediğini listenin üstünde yazar.
     //   • İhracat: Mikro başlığında karşılığı yok → Mikro faturası gösterilmez.
     //   • Faturasız (seri Q) satış e-belge DEĞİLDİR (K3, şartname q-serisi v3 Q9): e-Fatura / e-Arşiv süzgecinde YOK, «Tümü»nde

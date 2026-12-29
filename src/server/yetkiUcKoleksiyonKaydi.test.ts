@@ -165,10 +165,10 @@ describe('yetki kaydı: uç koleksiyon kapısı', () => {
     const evren = evrenOku();
     const { kayitlar, gecisler } = tara();
     const tur = (t: number): Kayit[] => kayitlar.filter(k => k.tur === t);
-    expect(tur(1)).toHaveLength(62);
+    expect(tur(1)).toHaveLength(63);
     expect(tur(2)).toHaveLength(2);
     expect(tur(3)).toHaveLength(13);
-    expect(tur(1).filter(k => k.koleksiyon !== null)).toHaveLength(60);
+    expect(tur(1).filter(k => k.koleksiyon !== null)).toHaveLength(61);
     for (const k of kayitlar) {
       if (k.koleksiyon !== null) {
         expect(evren, k.satir).toContain(k.koleksiyon);
@@ -181,7 +181,7 @@ describe('yetki kaydı: uç koleksiyon kapısı', () => {
     // çağrı dışı geçişlerin sayısı ya da türü değişir. Sınırlar: kapının zincirdeki sırası bu kayıtta yoktur.
     const gecisCagri = gecisler.filter(g => g.cagri);
     expect(gecisCagri, 'kayda giren çağrının çağrılanı = tür 1 + tür 2').toHaveLength(tur(1).length + tur(2).length);
-    expect(gecisCagri).toHaveLength(64);
+    expect(gecisCagri).toHaveLength(65);
     const cagriDisi = gecisler.filter(g => !g.cagri);
     const turSayilari: Record<string, number> = {};
     for (const g of cagriDisi) turSayilari[g.tur] = Object.hasOwn(turSayilari, g.tur) ? turSayilari[g.tur] + 1 : 1;

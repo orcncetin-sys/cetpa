@@ -433,6 +433,19 @@ else
     *)   fail "banka ekstresi geri alma sondası beklenmedik yanıt: $EPKOD (DELETE tünelli $PARTI_PROBE; 200/400/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4d-4) FATURA ÖDEME DURUMU UCU (GET /api/muhasebe/fatura-odeme-durumu)
+  #
+  # Uç rota modülünde kayıtlı (`reportsRoutes(app, …)`), adım 3 onu göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik
+  # kapısı arkasında · 404 = uç deploy'da YOK. Kayıt okumaz.
+  ODEME_PROBE="/api/muhasebe/fatura-odeme-durumu"
+  ODKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$ODEME_PROBE" 2>/dev/null || echo 000)
+  case "$ODKOD" in
+    401) pass "fatura ödeme durumu ucu kayıtlı ve kimlik kapısı arkasında: GET $ODEME_PROBE (kimliksiz -> 401)" ;;
+    404) fail "FATURA ÖDEME DURUMU UCU KAYITLI DEĞİL: GET $ODEME_PROBE -> 404 (server.ts: reportsRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET $ODEME_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "fatura ödeme durumu ucu sondası beklenmedik yanıt: $ODKOD (GET $ODEME_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
   # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)
   #
   # İki uç da rota MODÜLÜNDE kayıtlıdır (`istemciHatasiRoutes(app, …)`); adım 3 yalnız `git diff -- server.ts` içindeki `app.<yöntem>('/api/…',

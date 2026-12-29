@@ -55,6 +55,8 @@ const FIRMA_KIMLIGI_UCU = '/api/firma-kimligi';
 /** Banka ekstresi uçları (kimliksiz 401): içe aktarma ve tünelli geri alma. */
 const EKSTRE_UCU = '/api/banka/ekstre-ice-aktar';
 const EKSTRE_PARTI_UCU = '/api/banka/ekstre-partisi/00000000-0000-4000-8000-000000000000';
+/** Fatura ödeme durumu ucu (GET; kimliksiz 401). */
+const ODEME_DURUMU_UCU = '/api/muhasebe/fatura-odeme-durumu';
 /** Belirteçsiz 401 beklenen bayi sondaları (H19; panel kalıbı). */
 const BAYI_SONDALARI = ['hesap özeti', 'liste', 'oturum', 'çıkış'];
 /** `bildirim-gonder` ucunun sorgu dizeli varyantı (2b): kimliksiz `{}` → 401 (400 = `tur` kapıdan önce ayrıştırılıyor). */
@@ -129,6 +131,7 @@ function saglikli(i: Istek): Yanit {
   // Bayi onay sayfasının firma okuma ucu (ERP kökeni, GET): kimlik kapısı arkasında.
   if (i.yol === BAYI_HESAP_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === FIRMA_KIMLIGI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (i.yol === ODEME_DURUMU_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
   if (i.yol.startsWith('/api/magaza/panel/')) {
     if (!izinli) return json(403, { ok: false });
@@ -258,6 +261,7 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — mağaza
     expect(iceren(k.pass, 'revize bildirimi kimlik kapısı arkasında', `${REVIZE_UCU} (kimliksiz {} -> 401)`)).toHaveLength(1);
     expect(iceren(k.pass, 'istemci derlemesi', ANA_BETIK, '/magaza-panel-baglan')).toHaveLength(1);
     expect(iceren(k.pass, 'istemci derlemesi bayi ekranı onay sayfasının yolunu taşıyor', ANA_BETIK, '/magaza-bayi-baglan')).toHaveLength(1);   // H16
+    expect(iceren(k.pass, 'fatura ödeme durumu ucu kayıtlı', `GET ${ODEME_DURUMU_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
   });
 
   it('sondalar canlıya YAZMAZ: hiçbir mağaza / panel / ERP isteği kimlik, belirteç ya da çerez taşımaz; gövdeler sabittir; istek kümesi kapalıdır', async () => {

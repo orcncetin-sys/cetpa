@@ -65,6 +65,7 @@ import SabitKiymetModule from './SabitKiymetModule';
 // AÇILMAZ indiriyordu — PDF düğmesine hiç basılmasa bile.
 import DocumentDesigner from './DocumentDesigner';
 import { useMikroFaturalar } from '../hooks/useMikroFaturalar';
+import { useFaturaOdemeDurumu } from '../hooks/useFaturaOdemeDurumu';
 import { db, auth } from '../firebase';
 import { 
   pullBankMovementsFromMikro
@@ -288,6 +289,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [ekstrePenceresiAcik, setEkstrePenceresiAcik] = useState(false);
   const bankaVerisiAcik = Boolean(isAuthenticated && userRole);
   const bankaRolu = APP_ROLES.find(r => r === userRole) ?? null;
+  // Faturalar sekmesinin ödeme durumu: sekmeye her girişte sunucudan yeniden istenir (OD15).
+  const odemeDurumu = useFaturaOdemeDurumu(accountingTab === 'faturalar' && isAuthenticated, bankaRolu);
 
   // Journal Entries
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
@@ -1924,6 +1927,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           invoiceTypeFilter={invoiceTypeFilter} setInvoiceTypeFilter={setInvoiceTypeFilter}
           invoiceSort={invoiceSort} setInvoiceSort={setInvoiceSort}
           setFaturaDetay={setFaturaDetay}
+          odemeDurumlari={odemeDurumu.durumlar} odemeDurumuHali={odemeDurumu.hal}
         />
       )}
 

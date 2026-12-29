@@ -44,7 +44,8 @@ export interface MikroFatura {
    *  ölçülmedi). `undefined` = Mikro'da boş / null ya da dokümanda alan yok (şemada kolon yoksa hiç gelmez) → ekranda '—';
    *  sahte değer YAZILMAZ. Kaynak: fatura-listesi importunun `cha.*` seçimi (server/mikro/faturaListesiSorgusu — testte çitli). */
   belgeNo?: string;
-  /** 0 = e-Fatura, 1 = e-Arşiv, -1 = bilinmiyor (gelen faturada hep -1) — `cha_ebelge_Islemturu`'ndan; bkz. utils/muhasebe/ebelgeTuru. */
+  /** 0 = e-Fatura, 1 = e-Arşiv, -1 = bilinmiyor (gelen faturada hep -1) — `cha_ebelge_Islemturu`'ndan; bkz. utils/muhasebe/ebelgeTuru.
+   *  Ekrandaki tür bu alan değil `gecerliEbelgeTuru`'dur: bilinmeyen gelen faturayı e-Fatura sayar (karar 29.12.2026). */
   ebelgeTuru: number;
   /** cha_subeno — şube bazlı P&L eşleşmesi için. **NaN = BİLİNMİYOR** (0 = merkez, meşru değer). */
   subeNo: number;
@@ -55,7 +56,7 @@ export interface MikroFatura {
   gibBelgeAciklama?: string;
   /** GİB'in bu belge için YANIT VERDİĞİ tip (0 e-Fatura, 1 e-Arşiv; `gibDurum.eBelgeTipi`). Yalnız `gibBelgeKodu` varken dolar.
    *  Mikro'nun işlem türünden çıkan `ebelgeTuru` ile ÇELİŞEBİLİR (ölçüm 08.12.2026: evrak 474). `ebelgeTuru` alanı DEĞİŞMEDİ; ekranlar
-   *  türü ikisinden TEK yardımcıyla okur (`utils/muhasebe/ebelgeTuru.gecerliEbelgeTuru`: önce bu alan, yoksa `ebelgeTuru`): Muhasebe →
+   *  türü ikisinden TEK yardımcıyla okur (`utils/muhasebe/ebelgeTuru.gecerliEbelgeTuru`: önce bu alan, sonra yön, yoksa `ebelgeTuru`): Muhasebe →
    *  Faturalar süzgeci / tür çipi ve e-Belge Merkezi giden listesi aynı belgeye aynı türü der (EK7). */
   gibBelgeTipi?: 0 | 1;
 }

@@ -9,7 +9,9 @@
  *     Eski okuma «0 = e-Fatura, 1 = e-Arşiv» bir adet kırılımından ÇIKARSANMIŞTI (HANDOFF tie-out), ölçülmemişti; Faturalar
  *     ekranının "e-arsiv" süzgeci bu yüzden e-Arşiv OLMAYAN 6 satış + onlarca alış faturası gösteriyordu (kullanıcı 2026-10-02).
  *     Kolonun gerçek anlamı ölçülmedi (senaryo olabilir) — adlandırılmaz.
- *   • GELEN faturada `cha_ebelge_Islemturu` hep 0 (315/315): Mikro gelen faturanın türünü bu kolonda tutmuyor → BİLİNMİYOR.
+ *   • GELEN faturada `cha_ebelge_Islemturu` hep 0 (315/315): Mikro gelen faturanın türünü bu kolonda tutmuyor →
+ *     `ebelgeTuruCoz` BİLİNMİYOR döner. Ekrandaki / süzgeçteki tür ayrıdır: `gecerliEbelgeTuru` bilinmeyen gelen faturayı
+ *     e-Fatura sayar (karar 29.12.2026).
  *
  * Dönüş: 0 = e-Fatura, 1 = e-Arşiv, -1 = bilinmiyor. Kolon adı Türkçe harmanlamalı kurulumda büyük 'I' ile gelir
  * (`cha_ebelge_Islemturu`); anahtar harf duyarsız aranır.
@@ -31,7 +33,14 @@ export function ebelgeTuruCoz(x: Readonly<Record<string, unknown>>): number {
  * yoksa Mikro'nun işlem türü (`ebelgeTuru`). İkisi çelişebilir (ölçüm 08.12.2026: evrak 474 Mikro'da e-Arşiv işaretli, GİB'de
  * e-Fatura); çelişkide GİB'in dediği geçerlidir. Muhasebe → Faturalar (tür süzgeci + tür çipi + «türü bilinmiyor» sayacı) ve e-Belge
  * Merkezi giden listesi AYNI yardımcıyı okur: aynı belge iki ekranda iki farklı tür göstermez. `ebelgeTuru` alanının kendisi değişmez.
+ *
+ * GELEN fatura (karar 29.12.2026): firma e-Fatura mükellefi; türü bilinmeyen gelen fatura e-Fatura sayılır. Bunun bedeli:
+ * e-Fatura mükellefi olmayan satıcının e-Arşiv / kâğıt faturası da böyle görünür. Kural YALNIZ türü bilinmeyen (-1, undefined,
+ * null) gelene uygulanır; GİB tipi ondan önce gelir, bilinen ya da tanınmayan başka bir kod olduğu gibi döner.
  * Dönüş: 0 = e-Fatura, 1 = e-Arşiv, başka her değer (-1, undefined) = bilinmiyor.
  */
-export const gecerliEbelgeTuru = (f: { ebelgeTuru?: unknown; gibBelgeTipi?: unknown }): unknown =>
-  (f.gibBelgeTipi === 0 || f.gibBelgeTipi === 1 ? f.gibBelgeTipi : f.ebelgeTuru);
+export const gecerliEbelgeTuru = (f: { ebelgeTuru?: unknown; gibBelgeTipi?: unknown; yon?: unknown }): unknown => {
+  if (f.gibBelgeTipi === 0 || f.gibBelgeTipi === 1) return f.gibBelgeTipi;
+  const bilinmiyor = f.ebelgeTuru === EBELGE_TURU.bilinmiyor || f.ebelgeTuru === undefined || f.ebelgeTuru === null;
+  return f.yon === 'gelen' && bilinmiyor ? EBELGE_TURU.eFatura : f.ebelgeTuru;
+};

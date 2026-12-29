@@ -9,6 +9,7 @@
   "GET /api/mikro/ebelge/ozet :: eBelgeler:read",
   "GET /api/mikro/tablolar :: settings:read",
   "GET /api/muhasebe/esikler :: mikroFaturalar:read",
+  "GET /api/muhasebe/fatura-odeme-durumu :: mikroCariHareketler:read",
   "GET /api/mutabakat/:leadId :: leads:read",
   "GET /api/reports/mikro-cari-alacak :: cariBalances:read",
   "GET /api/reports/stok-maliyet-dokumu :: mikroFaturalar:read",

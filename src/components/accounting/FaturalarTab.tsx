@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion } from 'motion/react';
 import { eslesir } from '../../utils/arama';
 import { confirmAction } from '../../lib/confirm';
@@ -6,6 +7,8 @@ import { doc, deleteDoc } from '../../lib/dbClient';
 import { db } from '../../firebase';
 import { type MikroFaturaDetayVerisi } from '../MikroFaturaDetay';
 import { type MikroFatura } from '../../hooks/useMikroFaturalar';
+import { type OdemeDurumuHali } from '../../hooks/useFaturaOdemeDurumu';
+import { type FaturaOdemeDurumu, type OdemeDurumu } from '../../utils/muhasebe/faturaOdemeDurumu';
 import { SortHeader } from './shared';
 import { faturaTipiEtiketi } from '../../utils/durumEtiketi';
 import { paraYaz } from '../../utils/currency';
@@ -64,6 +67,9 @@ interface FaturalarTabProps {
   invoiceSort: { key: string; direction: 'asc' | 'desc' };
   setInvoiceSort: React.Dispatch<React.SetStateAction<{ key: string; direction: 'asc' | 'desc' }>>;
   setFaturaDetay: (v: MikroFaturaDetayVerisi | null) => void;
+  /** Mikro satırlarının ödeme durumu (`useFaturaOdemeDurumu`); verilmezse Durum «—», süzgeç yok. */
+  odemeDurumlari?: ReadonlyMap<string, FaturaOdemeDurumu>;
+  odemeDurumuHali?: OdemeDurumuHali;
 }
 
 export default function FaturalarTab({
@@ -72,9 +78,32 @@ export default function FaturalarTab({
   faturaKaynak, setFaturaKaynak, faturaYon, setFaturaYon, faturaYil, setFaturaYil,
   mikroFaturalar, mikroFaturaSatirlari, invoices, invoiceSearch, setInvoiceSearch,
   invoiceTypeFilter, setInvoiceTypeFilter, invoiceSort, setInvoiceSort, setFaturaDetay,
+  odemeDurumlari, odemeDurumuHali = 'yok',
 }: FaturalarTabProps) {
+  const [odemeSecimi, setOdemeSecimi] = useState<'tumu' | OdemeDurumu>('tumu');
+  // Çipler çizilmiyorken (hazır değil / kaynak «Cetpa») seçim hiçbir satırı gizlemez (OD17).
+  const odemeSuzgeciAcilir = odemeDurumuHali === 'hazir' && faturaKaynak !== 'cetpa';
+  const etkinOdeme = odemeSuzgeciAcilir ? odemeSecimi : 'tumu';
   // Tablo ile "türü bilinmiyor" notu AYNI kümeyi sayar (arama kutusu dâhil) — not arama öncesi toplamı yazıyordu (hakem 2026-10-02).
-  const mikroGorunen = mikroFaturaSatirlari.filter(f => eslesir(invoiceSearch, f.musteri, f.faturaNo, bilinenSayi(f.tutar) ? f.tutar : null));
+  const aramaKumesi = mikroFaturaSatirlari.filter(f => eslesir(invoiceSearch, f.musteri, f.faturaNo, bilinenSayi(f.tutar) ? f.tutar : null));
+  const mikroGorunen = etkinOdeme === 'tumu' ? aramaKumesi : aramaKumesi.filter(f => odemeDurumlari?.get(f.id)?.durum === etkinOdeme);
+  const durumsuzAdet = etkinOdeme === 'tumu' ? 0 : aramaKumesi.filter(f => !odemeDurumlari?.has(f.id)).length;
+  /** Mikro satırının Durum hücresi: rozet yalnız hâl «hazır» iken ve girişi olan satırda (OD16). */
+  const odemeHucresi = (id: string) => {
+    if (odemeDurumuHali === 'yok') return <span className="text-gray-400">—</span>;
+    if (odemeDurumuHali === 'yukleniyor') return <span className="text-gray-400" title={ac(currentLanguage).odeme_hesaplaniyor}>…</span>;
+    const d = odemeDurumuHali === 'hazir' ? odemeDurumlari?.get(id) : undefined;
+    if (!d) return <span className="text-gray-400" title={ac(currentLanguage).odeme_hesaplanamadi}>—</span>;
+    const [renk, etiket] = d.durum === 'odendi' ? ['bg-green-100 text-green-600', oc(currentLanguage).odendi]
+      : d.durum === 'kismi' ? ['bg-amber-100 text-amber-700', oc(currentLanguage).kismi]
+      : ['bg-red-100 text-red-600', ac(currentLanguage).odenmedi_duz];
+    return (
+      <>
+        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${renk}`}>{etiket}</span>
+        {d.durum === 'kismi' && <p className="text-[10px] text-gray-500 mt-0.5 whitespace-nowrap">{ac(currentLanguage).odeme_acik(paraYaz(d.acik))}</p>}
+      </>
+    );
+  };
   // Faturasız (seri Q) satış e-belge değildir — «türü bilinmiyor» sayılmaz (K3; şartname q-serisi v3 Q9-2).
   // Tür = GEÇERLİ tür (EK7): GİB'in yanıt verdiği tip varsa o, yoksa Mikro işareti; süzgeç (utils/muhasebe/faturalar) aynı yardımcıyı okur.
   const turuBilinmeyen = mikroGorunen.filter(f => gecerliEbelgeTuru(f) === -1 && f.faturasiz !== true).length;
@@ -245,13 +274,14 @@ export default function FaturalarTab({
             </button>
           ))}
         </div>
-        {/* e-Fatura çipi türü BİLİNMEYEN Mikro faturalarını da taşır (gelen faturada Mikro türü tutmuyor) — sessizce "e-Fatura"
-            diye sunulmasın (inceleme 2026-10-02): kaç tanesinin türü bilinmiyor, görünür yazılır. */}
+        {/* e-Fatura çipi türü BİLİNMEYEN Mikro faturalarını da taşır — sessizce "e-Fatura" diye sunulmasın (inceleme
+            2026-10-02): kaç tanesinin türü bilinmiyor, görünür yazılır. Gelen fatura bu sayıma girmez: `gecerliEbelgeTuru`
+            onu e-Fatura sayar (karar 29.12.2026); geriye türü okunamayan giden kalır. */}
         {invoiceTypeFilter === 'e-fatura' && faturaKaynak !== 'cetpa' && turuBilinmeyen > 0 && (
           <p className="order-last basis-full text-[11px] text-gray-500">
             {currentLanguage === 'tr'
-              ? `Bu listedeki ${turuBilinmeyen} Mikro faturasının e-belge türü bilinmiyor (Mikro'da tür kaydı yok; gelen faturalarda hiç tutulmuyor). e-Arşiv olduğu bilinenler yalnız e-Arşiv süzgecinde görünür.`
-              : `${turuBilinmeyen} Mikro invoices in this list have an unknown e-document type (not recorded in Mikro; never recorded for incoming invoices).`}
+              ? `Bu listedeki ${turuBilinmeyen} Mikro faturasının e-belge türü bilinmiyor (Mikro'da tür kaydı yok). e-Arşiv olduğu bilinenler yalnız e-Arşiv süzgecinde görünür.`
+              : `${turuBilinmeyen} Mikro invoices in this list have an unknown e-document type (not recorded in Mikro).`}
           </p>
         )}
         {/* Kaynak seçici — Cetpa'da kesilen faturalar mı, Mikro'dan çekilenler mi.
@@ -282,6 +312,29 @@ export default function FaturalarTab({
             </button>
           ))}
         </div>
+        {/* Ödeme durumu süzgeci ve açıklaması (OD17 / OD18). */}
+        {odemeSuzgeciAcilir && (
+          <>
+            <div data-odeme-suzgeci className="flex items-center gap-1 bg-white border border-gray-200 rounded-2xl p-1">
+              <span className="pl-2 text-xs text-gray-400">{ac(currentLanguage).odeme_etiketi}</span>
+              {([
+                ['tumu', oc(currentLanguage).tumu],
+                ['odenmedi', ac(currentLanguage).odenmedi_duz],
+                ['kismi', oc(currentLanguage).kismi],
+                ['odendi', oc(currentLanguage).odendi],
+              ] as const).map(([k,l]) => (
+                <button key={k} onClick={()=>setOdemeSecimi(k)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${odemeSecimi===k?'bg-teal-600 text-white':'text-gray-500 hover:text-gray-700'}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <p className="order-last basis-full text-[11px] text-gray-500">{ac(currentLanguage).odeme_aciklamasi}</p>
+            {durumsuzAdet > 0 && (
+              <p className="order-last basis-full text-[11px] text-gray-500">{ac(currentLanguage).odeme_durumsuz_not(durumsuzAdet)}</p>
+            )}
+          </>
+        )}
         {/* Yıl filtresi — import tüm yılları çekiyor; varsayılan cari yıl.
             Yıllar mikroFaturalar tarihlerinden türetilir. */}
         {(() => {
@@ -317,7 +370,8 @@ export default function FaturalarTab({
               </tr>
             </thead>
             <tbody>
-              {invoices
+              {/* Cetpa faturasında ödeme durumu yok: ödeme süzgeci açıkken gizlenir. */}
+              {etkinOdeme === 'tumu' && invoices
                 .filter(inv => invoiceTypeFilter==='all' || inv.faturaTipi===invoiceTypeFilter)
                 // Türkçe-duyarlı arama: düz toLowerCase 'IŞIK'ı 'işık' yapıp
                 // 'ışık' aramasını sessizce boş döndürüyordu (bkz. utils/arama.ts).
@@ -389,7 +443,8 @@ export default function FaturalarTab({
                     <span className={`ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${f.yon === 'gelen' ? 'bg-purple-100 text-purple-600' : 'bg-teal-100 text-teal-700'}`}>
                       {f.yon === 'gelen' ? (oc(currentLanguage).gelen) : (oc(currentLanguage).giden)}
                     </span>
-                    {/* Tür süzgeci neye göre süzdüyse satırda o görünür; bilinmeyen tür "e-Fatura" diye sunulmaz.
+                    {/* Tür süzgeci neye göre süzdüyse satırda o görünür; bilinmeyen GİDEN tür "e-Fatura" diye sunulmaz (bilinmeyen
+                        gelen fatura `gecerliEbelgeTuru`'da e-Fatura sayılır, karar 29.12.2026).
                         Faturasız (seri Q) satış e-belge değildir: e-belge çipi yerine «Faturasız (Q)» (K3; Q9-2). */}
                     {f.faturasiz === true ? (
                       <span data-faturasiz-cip={f.id} className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">
@@ -413,11 +468,14 @@ export default function FaturalarTab({
                       gizleniyordu. Hook artık NaN veriyor (2026-09-18) → paraYaz bilinmeyene '—', ₺0'a ₺0,00 basar. */}
                   <td className="px-4 py-3 text-right text-gray-600">{paraYaz(f.matrah)}</td>
                   <td className="px-4 py-3 text-right font-bold text-[#1D1D1F]">{paraYaz(f.tutar)}</td>
-                  <td className="px-4 py-3"><span className="text-[10px] font-bold bg-blue-100 text-blue-600 px-2 py-0.5 rounded-full">{currentLanguage === 'tr' ? 'Mikro' : 'Mikro'}</span></td>
+                  <td className="px-4 py-3" data-odeme-durumu={f.id}>{odemeHucresi(f.id)}</td>
                   {isAuthenticated && <td className="px-4 py-3" />}
                 </tr>
               ))}
-              {invoices.length===0 && (faturaKaynak === 'cetpa' || mikroFaturaSatirlari.length === 0) && (
+              {etkinOdeme !== 'tumu' && mikroGorunen.length === 0 && (
+                <tr><td colSpan={9} className="text-center py-12 text-sm text-gray-400">{ac(currentLanguage).odeme_bos_sonuc}</td></tr>
+              )}
+              {etkinOdeme === 'tumu' && invoices.length===0 && (faturaKaynak === 'cetpa' || mikroFaturaSatirlari.length === 0) && (
                 <tr><td colSpan={9} className="text-center py-12 text-gray-400">
                   <FileText className="w-10 h-10 mx-auto mb-2 opacity-20"/>
                   <p className="text-sm">{ac(currentLanguage).henuz_fatura_kesilmedi}</p>

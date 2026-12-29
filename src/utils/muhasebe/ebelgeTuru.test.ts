@@ -1,6 +1,6 @@
 /** ebelgeTuruCoz — tür `cha_ebelge_Islemturu`'ndan; `cha_ebelge_turu` tür DEĞİL (canlı ölçüm 2026-10-02). */
 import { describe, it, expect } from 'vitest';
-import { ebelgeTuruCoz } from './ebelgeTuru';
+import { ebelgeTuruCoz, gecerliEbelgeTuru } from './ebelgeTuru';
 
 describe('ebelgeTuruCoz', () => {
   it('giden: işlem türü 1 → e-Fatura (0), 2 → e-Arşiv (1) — sayı ya da metin', () => {
@@ -25,5 +25,26 @@ describe('ebelgeTuruCoz', () => {
   });
   it('anahtar harf duyarsız (küçük harfli yazım da okunur)', () => {
     expect(ebelgeTuruCoz({ cha_tip: 0, cha_ebelge_islemturu: 2 })).toBe(1);
+  });
+});
+
+describe('gecerliEbelgeTuru — önce GİB tipi, sonra türü bilinmeyen gelen = e-Fatura, değilse Mikro işareti', () => {
+  it('gelen + tür bilinmiyor (-1 / yok / null) → e-Fatura', () => {
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: -1 })).toBe(0);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: undefined })).toBe(0);
+    expect(gecerliEbelgeTuru({ yon: 'gelen' })).toBe(0);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: null })).toBe(0);
+  });
+  it('gelende BİLİNEN ya da tanınmayan kod olduğu gibi döner; GİB tipi her şeyin önünde', () => {
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: 1 })).toBe(1);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: 0 })).toBe(0);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: 2 })).toBe(2);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: -1, gibBelgeTipi: 1 })).toBe(1);
+    expect(gecerliEbelgeTuru({ yon: 'gelen', ebelgeTuru: 1, gibBelgeTipi: 0 })).toBe(0);
+  });
+  it('giden ya da yönü olmayan belge: bilinmeyen tür bilinmiyor KALIR', () => {
+    expect(gecerliEbelgeTuru({ yon: 'giden', ebelgeTuru: -1 })).toBe(-1);
+    expect(gecerliEbelgeTuru({ ebelgeTuru: -1 })).toBe(-1);
+    expect(gecerliEbelgeTuru({ yon: 'giden' })).toBeUndefined();
   });
 });

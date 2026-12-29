@@ -21,6 +21,7 @@ import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
+import { faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
@@ -90,6 +91,24 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[muhasebe/esikler]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Muhasebe eşikleri okunamadı.' });
+    }
+  });
+
+  /**
+   * GET /api/muhasebe/fatura-odeme-durumu — Faturalar sekmesinin ödeme durumu (şartname «Faturalar: ödeme durumu» OD10, OD11; 2026-12-29).
+   * KAPI: kimlik + `mikroCariHareketler` OKUMA (Yönetici, Müdür, Muhasebe = Faturalar'da Mikro satırını görebilen roller).
+   * SALT OKUMA: çağıranın kiracısının cari hareket aynasından hesaplanır (utils/muhasebe/faturaOdemeDurumu); Mikro'ya istek
+   * ATILMAZ, hiçbir yere YAZILMAZ. `bilinmeyenCari` yalnız teşhis içindir.
+   */
+  app.get('/api/muhasebe/fatura-odeme-durumu', C.requireAuth, C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const hareketler = await C.loadCompanyDocs('mikroCariHareketler', cid);
+      res.json({ success: true, ...faturaOdemeDurumlari(hareketler) });
+    } catch (e) {
+      console.error('[muhasebe/fatura-odeme-durumu]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Ödeme durumu hesaplanamadı.' });
     }
   });
 
