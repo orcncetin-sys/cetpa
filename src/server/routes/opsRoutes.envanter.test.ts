@@ -61,7 +61,7 @@ function havuz(ezme: Partial<Record<Bolum, Satir[] | Error>> = {}) {
 }
 const baglam = (pool: unknown): OpsRouteCtx => ({
   getAdminDb: () => null as never, requireAuth: gecir(), requireMfaVerified: gecir(), requireSuperAdmin: gecir(),
-  getPgPool: () => pool as never,
+  getPgPool: () => pool as never, serverTenantId: async () => 'kiraci-z',
 });
 const yanit = () => {
   const res = { kod: 200, govde: null as unknown, json(b: unknown) { res.govde = b; return res; }, status(n: number) { res.kod = n; return res; } };
@@ -128,7 +128,7 @@ describe('GET /api/ops/envanter — yanıt ve hata', () => {
     const r = await calistir(JETON, baglam(havuz().pool));
     expect(r.kod).toBe(200);
     const g = r.govde as Govde;
-    expect(Object.keys(g)).toEqual(['success', 'uretim', 'kiraci', 'stok', 'yapilandirma', 'ozet']);
+    expect(Object.keys(g)).toEqual(['success', 'uretim', 'kiraci', 'stok', 'yapilandirma', 'ozet', 'firmaKimligi']);
     expect(g.success).toBe(true);
     expect(new Date(g.uretim).toISOString()).toBe(g.uretim);
     expect(g.ozet).toEqual({ bolum: 3, olculen: 3, hatali: [] });

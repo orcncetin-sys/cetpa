@@ -7,8 +7,9 @@
  * için (yalnız bu oturumda yazılan alanları taşır) kayıtlı diğer alanlar — mağaza erişim belirteci, imza, IBAN — sessizce
  * siliniyor, ekranda 'Ayarlar kaydedildi' görünüyordu. Hiçbir alana dokunmadan basmak nesneyi tamamen boşaltıyordu.
  *
- * Nokta-yollu anahtar (`companySettings.signature`) sunucuda yalnız o yaprağı değiştirir. Formu sunucudan DOLDURMAK çözüm
- * değildir: düz metin sırrı istemciye geri taşır.
+ * Nokta-yollu anahtar (`companySettings.signature`) sunucuda yalnız o yaprağı değiştirir. Ayar nesnesinin BÜTÜNÜ istemciye
+ * taşınmaz (düz metin sır alanları var): Şirket Bilgileri formu kayıtlı değerleri ayrı uçtan (`GET /api/firma-kimligi`,
+ * kapalı listede dokuz alan) alır ve onları depoya YAZMAZ; yama yine yalnız kullanıcının dokunduğu alanlardan üretilir.
  */
 export function noktaYolluYama(kok: string, alanlar: Record<string, unknown>): Record<string, unknown> {
   const yama: Record<string, unknown> = {};

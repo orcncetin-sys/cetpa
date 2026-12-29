@@ -22,6 +22,9 @@ import {
 import { disRolDegeriMi, rolMu, yalnizYoneticiMi } from '../lib/rbac';
 import { ERISIM_MATRISI_BOLUMLERI, ERISIM_MATRISI_ROLLERI, erisimDegeri } from '../lib/sekmeYetkileri';
 import { authFetch } from '../services/authFetch';
+import { firmaKimligiOku, type FirmaKimligi, type FirmaKimligiAlani } from '../services/firmaKimligiIstemcisi';
+import { siparisDurumEtiketi } from '../utils/durumEtiketi';
+import { gorunenSiparisNo } from '../utils/siparis';
 import { UserRole, type LucaConfig, type MikroConfig } from '../types';
 import type { Lead, Order, InventoryItem, InventoryMovement, Employee } from '../types';
 import { tlYaz, kisaTutar } from '../utils/currency';
@@ -81,6 +84,8 @@ interface Props {
   toast: (msg: string, type?: string) => void;
   logAuditAction: (action: string, details: string) => Promise<void>;
   setActiveTab: (tab: string) => void;
+  /** «Son Siparişler» satırından sipariş ayrıntısını açar. Yalnız Siparişler'e erişebilene verilir; yoksa tablo tıklanmaz. */
+  onSiparisAc?: (order: Order) => void;
 }
 
 export default function AdminPage({
@@ -91,7 +96,7 @@ export default function AdminPage({
   auditLogs, companySettings, setCompanySettings,
   notifPrefs, toggleNotifPref,
   firestoreUsers, mikroSettings, lucaSettings, setUserRole, openConfirm,
-  toast, logAuditAction, setActiveTab,
+  toast, logAuditAction, setActiveTab, onSiparisAc,
 }: Props) {
   const [inviteEmail, setInviteEmail] = useState('');
   // Manuel kullanıcı ekleme (2026-08-28): hesap HEMEN açılır, davet akışı
@@ -162,6 +167,25 @@ export default function AdminPage({
   useEffect(() => {
     if (adminTab === 'system') void fetchSystemHealth();
   }, [adminTab, fetchSystemHealth]);
+
+  // ── Şirket Bilgileri: kayıtlı değerler ─────────────────────────────────────
+  // Uçtan gelen dokuz alan YALNIZ burada tutulur, `companySettings` deposuna yazılmaz: depo kullanıcının dokunduğu alanları
+  // taşır ve kayıt yaması yalnız ondan üretilir (utils/noktaYolluYama.ts).
+  const [kayitliKimlik, setKayitliKimlik] = useState<FirmaKimligi | null>(null);
+  const [kimlikOkunamadi, setKimlikOkunamadi] = useState(false);
+  useEffect(() => {
+    if (adminTab !== 'company') return;
+    let iptal = false;
+    void firmaKimligiOku().then(sonuc => {
+      if (iptal) return;
+      if (sonuc.ok) setKayitliKimlik(sonuc.kimlik);   // başarısız okuma önceki değeri korur
+      setKimlikOkunamadi(!sonuc.ok);
+    });
+    return () => { iptal = true; };
+  }, [adminTab]);
+  /** Depoda alan VARSA (boş dize dâhil) o, yoksa kayıtlı değer: kullanıcının boşalttığı alan boş kalır. */
+  const sirketAlani = (alan: FirmaKimligiAlani): string =>
+    (companySettings[alan] as string | undefined) ?? kayitliKimlik?.[alan] ?? '';
 
   // Para biçimi TEK KAYNAK: utils/currency.kisaTutar — kur yoksa '—' basar,
   // sembol '—' yolunda eklenmez ("$—" yok), sahte sabit kur uydurulmaz.
@@ -304,11 +328,22 @@ export default function AdminPage({
               </thead>
               <tbody>
                 {orders.slice(0,8).map((o,i) => (
-                  <tr key={i} className="border-b border-gray-50 hover:bg-gray-50">
-                    <td className="py-2.5 px-3 font-medium text-gray-800">{o.customerName||'—'}</td>
+                  // Ad düğmesinin kendi işleyicisi YOK: tıklama / Enter / Boşluk satıra kabarır (tek çağrı).
+                  <tr key={i} className={cn('border-b border-gray-50 hover:bg-gray-50', onSiparisAc && 'cursor-pointer')}
+                    onClick={onSiparisAc ? () => onSiparisAc(o) : undefined}>
+                    <td className="py-2.5 px-3 font-medium text-gray-800">
+                      {onSiparisAc ? (
+                        <button type="button" className="font-medium text-left cursor-pointer"
+                          aria-label={currentLanguage==='tr'
+                            ? `${o.customerName || gorunenSiparisNo(o)} siparişini aç`
+                            : `Open order of ${o.customerName || gorunenSiparisNo(o)}`}>
+                          {o.customerName||'—'}
+                        </button>
+                      ) : (o.customerName||'—')}
+                    </td>
                     <td className="py-2.5 px-3 text-right font-semibold text-brand">{fmtKpi(o.totalPrice,'full',2)}</td>
                     <td className="py-2.5 px-3 text-center hidden sm:table-cell">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${o.status==='Delivered'?'bg-green-100 text-green-600':o.status==='Pending'?'bg-yellow-100 text-yellow-600':'bg-gray-100 text-gray-500'}`}>{o.status||'—'}</span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${o.status==='Delivered'?'bg-green-100 text-green-600':o.status==='Pending'?'bg-yellow-100 text-yellow-600':'bg-gray-100 text-gray-500'}`}>{siparisDurumEtiketi(o.status, currentLanguage) || '—'}</span>
                     </td>
                   </tr>
                 ))}
@@ -1126,8 +1161,13 @@ export default function AdminPage({
         {/* Company Info */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
           <h3 className="font-bold text-gray-800 mb-4">{currentLanguage==='tr'?'Şirket Bilgileri':'Company Information'}</h3>
+          {kimlikOkunamadi && (
+            <p role="alert" className="text-xs text-red-600 mb-3">
+              {currentLanguage==='tr'?'Kayıtlı bilgiler okunamadı':'Could not read saved details'}
+            </p>
+          )}
           <div className="space-y-3">
-            {[
+            {([
               { label: oc(currentLanguage).sirket_adi, key: 'companyName', placeholder: 'CETPA A.Ş.' },
               { label: oc(currentLanguage).vergi_no, key: 'taxNo', placeholder: '1234567890' },
               { label: oc(currentLanguage).vergi_dairesi, key: 'taxOffice', placeholder: 'Kadıköy' },
@@ -1136,12 +1176,12 @@ export default function AdminPage({
               { label: oc(currentLanguage).telefon, key: 'phone', placeholder: '+90 5xx xxx xx xx' },
               { label: currentLanguage==='tr'?'IBAN':'IBAN', key: 'iban', placeholder: 'TR00 0000 0000 0000 0000 0000 00' },
               { label: currentLanguage==='tr'?'Web Sitesi':'Website', key: 'website', placeholder: 'https://cetpa.com.tr' },
-            ].map(f => (
+            ] as const).map(f => (
               <div key={f.key}>
                 <label className="block text-xs font-medium text-gray-600 mb-1">{f.label}</label>
                 <input
                   type="text"
-                  defaultValue={(companySettings[f.key] as string) || ''}
+                  value={sirketAlani(f.key)}
                   onChange={e => setCompanySettings((prev: Record<string, unknown>) => ({...prev, [f.key]: e.target.value}))}
                   placeholder={f.placeholder}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand transition-colors"
@@ -1154,7 +1194,7 @@ export default function AdminPage({
               <label className="block text-xs font-medium text-gray-600 mb-1">{currentLanguage==='tr'?'E-posta/PDF İmzası':'Email/PDF Signature'}</label>
               <textarea
                 rows={3}
-                defaultValue={(companySettings.signature as string) || ''}
+                value={sirketAlani('signature')}
                 onChange={e => setCompanySettings((prev: Record<string, unknown>) => ({...prev, signature: e.target.value}))}
                 placeholder={currentLanguage==='tr'?'CETPA A.Ş.\ninfo@cetpa.com.tr\n+90 5xx xxx xx xx':'CETPA A.Ş.\ninfo@cetpa.com.tr\n+90 5xx xxx xx xx'}
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand transition-colors resize-none font-mono"

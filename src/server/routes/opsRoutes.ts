@@ -29,6 +29,7 @@ import { kartFiyatDurumu, stokFiyatOzeti } from '../stokFiyatTani.js';
 import { geceOzeti, hataSinifi, koleksiyonOlculeri, senkronSatiri, SAATLIK_ISLEM_ADI } from '../acilisTani.js';
 import { alanSayimOzeti, alanSayimSatiriniCevir, alanSayimSorgusu, type KoleksiyonSonucu } from '../alanSayimi.js';
 import { envanterOlc } from '../envanterOlcumu.js';
+import { firmaKimligiOlc } from './firmaKimligiRoutes.js';
 import { EKRAN_ALAN_VARSAYIMI } from '../../lib/ekranAlanVarsayimi.js';
 import { broadcastDocChange } from '../pgShim.js';
 import { smtpYapilandirmasi } from '../smtpPosta.js';
@@ -418,6 +419,8 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
    * GET /api/ops/envanter — SALT OKUNUR envanter ölçümü: koleksiyon × kiracı damgası kırılımı, stok tutarlılığı sayaçları,
    * yapılandırma adlarının varlığı. Damga değeri, kullanıcı / belge kimliği, SKU, miktar, veritabanı adı ve ortam değeri DÖNMEZ.
    * İstekten bağımsız değişken okunmaz (okuma sırası ve hata kuralı: envanterOlcumu.ts). Token: X-Ops-Token (scripts/ops-istek.sh).
+   * `firmaKimligi` bloğu: dokuz alanın üç kaynakta DOLU MU bilgisi (değer ve kiracı kimliği dönmez); bölüm sayımına ve `ozet`e
+   * girmez, okunamayan kaynak `null` olur (routes/firmaKimligiRoutes.ts).
    */
   app.get('/api/ops/envanter', async (req: Request, res: Response) => {
     if (!opsJetonuGecerli(req, res)) return;
@@ -425,7 +428,8 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
     if (!pool) return res.status(503).json({ error: 'pg havuzu yok (lokal Firestore fallback)' });
     const olcum = await envanterOlc(pool);
     if (olcum.ozet.olculen === 0) return res.status(500).json({ success: false, error: 'Ölçüm yapılamadı. Ayrıntı sunucu günlüğünde.' });
-    res.json({ success: true, uretim: new Date().toISOString(), ...olcum });
+    const firmaKimligi = await firmaKimligiOlc(C);
+    res.json({ success: true, uretim: new Date().toISOString(), ...olcum, firmaKimligi });
   });
 
   /** GET /api/ops/summary — SALT-OKUNUR ops özeti, token korumalı (2026-07-28).
@@ -582,7 +586,9 @@ export function opsRoutes(app: Express, C: OpsRouteCtx): void {
     { id: 'finance', label: 'Finans Paneli', file: 'src/components/FinancePanel.tsx', group: 'Muhasebe' },
     { id: 'analytics', label: 'Analitik', file: 'src/components/AnalyticsPanel.tsx', group: 'Rapor' },
   ];
-  const MODULE_STUB_MARKERS = ['todo', 'yakında', 'coming soon', 'henüz bağlı değil', 'placeholder veri', 'mock veri', 'dummy veri', 'not implemented', 'stub veri', 'demo veri'];
+  // Çıplak «yakında» BİLEREK yok: «Yakında Biten SKT» gibi ekran etiketleri çalışan modülü «stub» gösteriyordu. Yalnız henüz
+  // yapılmadığını söyleyen kalıplar aranır.
+  const MODULE_STUB_MARKERS = ['todo', '🚧', 'çok yakında', 'yakında eklenecek', 'yakında gelecek', 'coming soon', 'henüz bağlı değil', 'placeholder veri', 'mock veri', 'dummy veri', 'not implemented', 'stub veri', 'demo veri'];
   function walkSourceFiles(dir: string, out: string[] = []): string[] {
     let entries: fs.Dirent[] = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }

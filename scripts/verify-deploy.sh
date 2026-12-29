@@ -394,6 +394,19 @@ else
     *)   fail "bayi ERP ucu sondası beklenmedik yanıt: $BHKOD (GET $BAYI_HESAP_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4d-2) FİRMA KİMLİĞİ UCU (GET /api/firma-kimligi)
+  #
+  # Uç rota modülünde kayıtlı (`firmaKimligiRoutes(app, …)`), adım 3 onu göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik
+  # kapısı arkasında · 404 = uç deploy'da YOK. Kayıt okumaz.
+  FIRMA_PROBE="/api/firma-kimligi"
+  FKKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$FIRMA_PROBE" 2>/dev/null || echo 000)
+  case "$FKKOD" in
+    401) pass "firma kimliği ucu kayıtlı ve kimlik kapısı arkasında: GET $FIRMA_PROBE (kimliksiz -> 401)" ;;
+    404) fail "FİRMA KİMLİĞİ UCU KAYITLI DEĞİL: GET $FIRMA_PROBE -> 404 (server.ts: firmaKimligiRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET $FIRMA_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "firma kimliği ucu sondası beklenmedik yanıt: $FKKOD (GET $FIRMA_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
   # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)
   #
   # İki uç da rota MODÜLÜNDE kayıtlıdır (`istemciHatasiRoutes(app, …)`); adım 3 yalnız `git diff -- server.ts` içindeki `app.<yöntem>('/api/…',

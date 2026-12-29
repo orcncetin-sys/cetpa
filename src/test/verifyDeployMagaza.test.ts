@@ -50,6 +50,8 @@ const ERP_UCLARI_2B = ERP_UCLARI.slice(4, 7);
 /** Bayi köprüsünün POST ucu ve firma okuma ucu (GET; gövdesiz, POST listelerinde DEĞİL). */
 const BAYI_YETKI_UCU = ERP_UCLARI[7];
 const BAYI_HESAP_UCU = '/api/magaza-bayi/hesap';
+/** Firma kimliği ucu (GET; kimliksiz 401). */
+const FIRMA_KIMLIGI_UCU = '/api/firma-kimligi';
 /** Belirteçsiz 401 beklenen bayi sondaları (H19; panel kalıbı). */
 const BAYI_SONDALARI = ['hesap özeti', 'liste', 'oturum', 'çıkış'];
 /** `bildirim-gonder` ucunun sorgu dizeli varyantı (2b): kimliksiz `{}` → 401 (400 = `tur` kapıdan önce ayrıştırılıyor). */
@@ -123,6 +125,7 @@ function saglikli(i: Istek): Yanit {
   }
   // Bayi onay sayfasının firma okuma ucu (ERP kökeni, GET): kimlik kapısı arkasında.
   if (i.yol === BAYI_HESAP_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (i.yol === FIRMA_KIMLIGI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
   if (i.yol.startsWith('/api/magaza/panel/')) {
     if (!izinli) return json(403, { ok: false });
@@ -974,5 +977,27 @@ describe('verify-deploy.sh — mağaza dilim 2a + 2b sondaları (kaynak çitleri
     expect(kod.filter(s => s === 'else')).toHaveLength(2);
     expect(kod.filter(s => /^\s*MK="\$\{MAGAZA_KOKEN:-https:\/\/www\.cetpa\.com\.tr\}"$/.test(s))).toHaveLength(1);
     expect(kod.filter(s => /^\s*MU="\$BASE_URL\/api\/magaza"$/.test(s))).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — firma kimliği ucu sondası', { timeout: 60_000 }, () => {
+  it('sağlıklı sunucu: PASS; sonda kimlik / çerez taşımaz, tek GET', async () => {
+    const k = await post();
+    expect(iceren(k.pass, 'firma kimliği ucu kayıtlı', `GET ${FIRMA_KIMLIGI_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
+    const sondalar = istekler.filter(i => i.yol === FIRMA_KIMLIGI_UCU);
+    expect(sondalar.map(i => i.yontem)).toEqual(['GET']);
+    expect(sondalar[0].basliklar.authorization).toBeUndefined();
+    expect(sondalar[0].basliklar.cookie).toBeUndefined();
+  });
+
+  it.each([
+    [404, ['FİRMA KİMLİĞİ UCU KAYITLI DEĞİL', '-> 404']],
+    [200, ['firma kimliği ucu sondası beklenmedik yanıt: 200', 'kimlik kapısı zincirde değil']],
+    [429, ['-> 429', 'bekleyip yeniden çalıştırın']],
+  ] as Array<[number, string[]]>)('uç %i dönerse TEK FAIL ve kendi iletisi', async (kod, parcalar) => {
+    const k = await post(i => (i.yol === FIRMA_KIMLIGI_UCU ? json(kod, { error: 'x' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(1);
+    expect(iceren(k.fail, FIRMA_KIMLIGI_UCU, ...parcalar), k.cikti).toHaveLength(1);
   });
 });

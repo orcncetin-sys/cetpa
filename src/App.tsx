@@ -1724,6 +1724,12 @@ function AppContent() {
   const [isScoring, setIsScoring] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  // Sipariş ayrıntısını açar (Online Siparişler ve Yönetim «Son Siparişler»): ayrıntı OrdersPage'in `selectedOrder` görünümünde yaşar.
+  const siparisiAc = (order: Order) => {
+    setSelectedOrder(order);
+    setActiveTab('orders');
+    trackView({ type: 'order', id: order.id, label: `${gorunenSiparisNo(order)} — ${order.customerName}`, tab: 'orders' });
+  };
 
   // Lead quick-note — saved to leads/{id}.quickNote in Firestore
   const [labelItems,         setLabelItems]         = useState<LabelItem[] | null>(null);
@@ -2701,6 +2707,8 @@ function AppContent() {
       setRoleMissing(false);
       setInviteError(null);   // önceki oturumun davet gerekçesi de taşınmaz (aynı sekmede giren başka hesabın ekranında görünmesin)
       setRolDurumu('bekliyor');
+      // Şirket Bilgileri'nde dokunulan alanlar sonraki oturumun formuna ve kayıt yamasına TAŞINMAZ (çıkış ve hesap değişimi).
+      setCompanySettings({});
       if (!u) {
         setUser(null);
         storeSetUser(null);
@@ -6209,6 +6217,7 @@ function AppContent() {
                 toast={toast}
                 logAuditAction={logAuditAction}
                 setActiveTab={setActiveTab}
+                onSiparisAc={canAccess('orders') ? siparisiAc : undefined}
               />
             </React.Suspense>
           )}
@@ -6722,11 +6731,7 @@ function AppContent() {
               <OnlineSiparislerPage
                 orders={orders}
                 currentLanguage={currentLanguage}
-                onSiparisAc={order => {
-                  setSelectedOrder(order);
-                  setActiveTab('orders');
-                  trackView({ type: 'order', id: order.id, label: `${gorunenSiparisNo(order)} — ${order.customerName}`, tab: 'orders' });
-                }}
+                onSiparisAc={siparisiAc}
                 ayarlaraGit={(userRole === 'Admin' || isOwnerAdmin) ? () => setActiveTab('settings') : undefined}
               />
             </React.Suspense>

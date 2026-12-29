@@ -93,7 +93,11 @@ describe(`'${SEKME}' sekmesi — kayıt yerleri`, () => {
     const dal = app.slice(i, app.indexOf('</React.Suspense>', i));
     expect(dal).toContain('<OnlineSiparislerPage');
     expect(dal).toMatch(/orders=\{orders\}/);
-    expect(dal).toMatch(/setSelectedOrder\(order\);\s*setActiveTab\('orders'\);/);
+    // Gövde ortak `siparisiAc` işlevinde (Yönetim «Son Siparişler» de aynı işlevi kullanır): dal o işlevi verir, gövde yerinde sınanır.
+    expect(dal).toContain('onSiparisAc={siparisiAc}');
+    const g = app.indexOf('const siparisiAc = (order: Order) => {');
+    expect(g, 'siparisiAc bulunamadı').toBeGreaterThan(-1);
+    expect(app.slice(g, app.indexOf('\n  };', g))).toMatch(/setSelectedOrder\(order\);\s*setActiveTab\('orders'\);/);
   });
 
   it('(f) "Bağlantıyı kur" yalnız bağlantıyı DÜZENLEYEBİLEN role: Yönetici ya da süper-admin (kart + sunucu kapısıyla aynı kural)', () => {

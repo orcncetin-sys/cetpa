@@ -37,6 +37,7 @@
   "POST /api/email/send :: dis-sistem :: POST /api/email/send",
   "GET /api/email/status :: dis-sistem :: GET /api/email/status",
   "GET /api/exchange-rates/at :: dis-sistem :: GET /api/exchange-rates/at",
+  "GET /api/firma-kimligi :: okuma :: GET /api/firma-kimligi",
   "GET /api/gib/vkn/:vkt :: dis-sistem :: GET /api/gib/vkn/:vkt",
   "GET /api/health :: sistem :: GET /api/health",
   "GET /api/hepsiburada/status :: dis-sistem :: GET /api/hepsiburada/status",

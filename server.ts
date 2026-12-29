@@ -25,6 +25,7 @@ import { epostaRoutes } from "./src/server/routes/epostaRoutes.js";
 import { kanalRoutes } from "./src/server/routes/kanalRoutes.js";
 import { paymentRoutes } from "./src/server/routes/paymentRoutes.js";
 import { reportsRoutes } from "./src/server/routes/reportsRoutes.js";
+import { firmaKimligiRoutes } from "./src/server/routes/firmaKimligiRoutes.js";
 import { erpRoutes } from "./src/server/routes/erpRoutes.js";
 import { aiRoutes } from "./src/server/routes/aiRoutes.js";
 import { ticaretAjaniRoutes } from "./src/server/routes/ticaretAjaniRoutes.js";
@@ -4693,6 +4694,11 @@ async function startServer() {
 
   reportsRoutes(app, {
     getAdminDb: adminDbZorunlu, requireAuth, requireStaff, getUserCompanyId, loadCompanyDocs, requireCollectionAccess,
+  });
+
+  // Firma kimliği (`GET /api/firma-kimligi`): Şirket Bilgileri formunun okuduğu kapalı alan listesi.
+  firmaKimligiRoutes(app, {
+    getAdminDb: adminDbZorunlu, requireAuth, requireMfaVerified, requireCollectionAccess, getUserCompanyId, serverTenantId,
   });
 
   // KONUM: digerleriyle AYNI nokta - express.json + apiLimiter'dan SONRA.

@@ -1,6 +1,7 @@
 [
   "# requireCollectionAccess çağrıları: rota bağımsız değişkeni, gövde içi çağrı, fabrika çağrı yeri.",
   "GET /api/aging :: orders:read",
+  "GET /api/firma-kimligi :: settings:read",
   "GET /api/luca/kontor :: eBelgeler:read",
   "GET /api/mikro/cari-hareket/:cariKod :: mikroCariHareketler:read",
   "GET /api/mikro/cari-hareket/turler :: mikroCariHareketler:read",

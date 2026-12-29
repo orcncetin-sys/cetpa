@@ -116,7 +116,8 @@ export default function ModuleStatusBoard({ currentLanguage, toast }: { currentL
     if (!m.exists) return { icon: <XCircle className="w-3.5 h-3.5" />, label: tr ? 'Dosya yok' : 'File missing', color: 'text-red-500 bg-red-50' };
     if (m.stubMarkers.length > 0) return { icon: <AlertTriangle className="w-3.5 h-3.5" />, label: tr ? `Stub işareti (${m.stubMarkers.length})` : `Stub marker (${m.stubMarkers.length})`, color: 'text-amber-600 bg-amber-50' };
     if (!m.wired) return { icon: <AlertTriangle className="w-3.5 h-3.5" />, label: tr ? 'Başka yerde kullanılmıyor?' : 'Not referenced elsewhere?', color: 'text-amber-600 bg-amber-50' };
-    if (m.lines < 150) return { icon: <AlertTriangle className="w-3.5 h-3.5" />, label: tr ? 'Küçük dosya' : 'Small file', color: 'text-amber-600 bg-amber-50' };
+    // Eşik 80: bağlı ve çalışan küçük bileşenler 80–150 satır aralığında; salt satır sayısı eksiklik göstergesi değil.
+    if (m.lines < 80) return { icon: <AlertTriangle className="w-3.5 h-3.5" />, label: tr ? 'Küçük dosya' : 'Small file', color: 'text-amber-600 bg-amber-50' };
     return { icon: <CheckCircle2 className="w-3.5 h-3.5" />, label: tr ? 'Geliştirilmiş görünüyor' : 'Looks developed', color: 'text-emerald-600 bg-emerald-50' };
   };
 
