@@ -707,10 +707,12 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
       const mevcutBankaIdleri = new Set(bizimBelgeIdleri(await C.tenantSnap('bankAccounts', companyId), companyId));
       const bankaId = C.mikroIdCozucuIds(mevcutBankaIdleri, companyId);
       // Alan adları çalışma anında bulunur — tahmin yok, bulunamazsa bildirilir.
+      // Ad ve hesap numarası TAM sütun adıyla seçilir (BA1 / BA2), gevşek yedek YOK: `ban_.*ad` «vade» içindeki «ad» ile
+      // `ban_vade_fark_yuzde` sütununu banka adı, `iban` deseni de IBAN sütununu hesap numarası sanıyordu. IBAN `accountNo`'ya yazılmaz.
       const ornek = rows[0];
-      const adKey  = findKey(ornek, /ban_(adi|isim|ad)$/i) ?? findKey(ornek, /ban_.*ad/i);
+      const adKey  = findKey(ornek, /^ban_(ismi|isim|adi|ad)$/i);
       const noKey  = findKey(ornek, /ban_no$/i) ?? findKey(ornek, /ban_kod/i);
-      const hspKey = findKey(ornek, /hesap_?no|iban/i);
+      const hspKey = findKey(ornek, /^ban_(hesapno|hesap_no)$/i);
       if (!adKey) return `banka adı alanı bulunamadı — bankAccounts'a yazılmadı`;
       let batch = C.getAdminDb().batch(); let ops = 0, n = 0;
       for (const r of rows) {

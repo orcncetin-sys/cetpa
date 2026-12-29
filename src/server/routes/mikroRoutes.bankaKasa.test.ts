@@ -109,6 +109,82 @@ describe('banka importu (bankAccounts) · bakiye Mikro tanımında YOK: 0 yazıl
   });
 });
 
+// ── Şartname «Mikro banka adı» BA1–BA4: ad ve hesap numarası TAM sütun adıyla seçilir ───────────────────────────────────────────
+// Gevşek `/ban_.*ad/i` yedeği «vade» içindeki «ad» ile vade farkı yüzdesini banka adına yazıyordu; `iban` deseni de IBAN sütununu
+// hesap numarasına. Satırlar `SELECT *` sütun SIRASINI taklit eder (findKey ilk eşleşeni alır); veriler uydurmadır.
+describe('banka importu · ad ve hesap numarası TAM sütun adıyla', () => {
+  const satirKur = (ek: Record<string, unknown> = {}) => ({
+    ban_Guid: 'g-ornek', ban_kod: 'ORNEK-KOD', ban_ismi: 'Örnek Banka', ban_sube: 'Örnek Şube',
+    ban_IBANKodu: 'ORNEK-IBAN', ban_hesapno: 'ORNEK-HESAP', ban_vade_fark_yuzde: 7, ban_adr_cadde: 'Örnek Cadde', ...ek,
+  });
+  const aktar = async (row: Record<string, unknown>) => {
+    mikroSatirlari([row]);
+    const is = await kos('/api/mikro/import/banka', 'mikroImport-banka');
+    return { is, veri: yazim('bankAccounts', 'g-ornek')?.data };
+  };
+
+  it('ad `ban_ismi`, hesap numarası `ban_hesapno` (IBAN değil), kod `ban_kod`', async () => {
+    const { veri } = await aktar(satirKur());
+    expect(veri).toMatchObject({ bankName: 'Örnek Banka', accountNo: 'ORNEK-HESAP', mikroKod: 'ORNEK-KOD' });
+  });
+
+  it('`ban_vade_fark_yuzde` ve `ban_adr_*` sütunları `ban_ismi`den ÖNCE gelse de ad `ban_ismi`den okunur', async () => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_vade_fark_yuzde: 7, ban_adr_cadde: 'Örnek Cadde', ban_ismi: 'Örnek Banka' });
+    expect(veri).toMatchObject({ bankName: 'Örnek Banka' });
+  });
+
+  it.each(['ban_isim', 'ban_adi', 'BAN_AD', 'BAN_ISMI'])('ad sütunu %s de TAM adla kabul edilir', async (sutun) => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_vade_fark_yuzde: 7, [sutun]: 'Örnek Banka' });
+    expect(veri).toMatchObject({ bankName: 'Örnek Banka' });
+  });
+
+  it('`ban_hesap_no` de hesap numarası sütunudur', async () => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_ismi: 'Örnek Banka', ban_IBANKodu: 'ORNEK-IBAN', ban_hesap_no: 'ORNEK-HESAP' });
+    expect(veri).toMatchObject({ accountNo: 'ORNEK-HESAP' });
+  });
+
+  it('TAM eşleşme: adının başında ya da sonunda ek taşıyan sütun ne ad ne hesap numarası sayılır', async () => {
+    const { veri } = await aktar({
+      ban_Guid: 'g-ornek', ornek_ban_ismi: 'Başka Ad', ban_ismi_ornek: 'Başka Ad', ban_ismi: 'Örnek Banka',
+      ornek_ban_hesapno: 'BASKA-HESAP', ban_hesapno_ornek: 'BASKA-HESAP', ban_hesapno: 'ORNEK-HESAP',
+    });
+    expect(veri).toMatchObject({ bankName: 'Örnek Banka', accountNo: 'ORNEK-HESAP' });
+  });
+
+  it('ad sütunu hiç yoksa `bankAccounts`a yazılmaz ve ileti bunu söyler', async () => {
+    const { is, veri } = await aktar({ ban_Guid: 'g-ornek', ban_vade_fark_yuzde: 7, ban_adr_cadde: 'Örnek Cadde' });
+    expect(veri).toBeUndefined();
+    expect(JSON.stringify(is)).toContain('banka adı alanı bulunamadı');
+  });
+
+  it('`ban_hesapno` yok, yalnız IBAN sütunu var: `accountNo` alanı YAZILMAZ', async () => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_ismi: 'Örnek Banka', ban_IBANKodu: 'ORNEK-IBAN' });
+    expect(veri && 'accountNo' in veri).toBe(false);
+  });
+
+  it('yalnız ek taşıyan hesap sütunu varsa `accountNo` YAZILMAZ', async () => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_ismi: 'Örnek Banka', ornek_ban_hesapno: 'BASKA-HESAP', ban_hesapno_ornek: 'BASKA-HESAP' });
+    expect(veri).toBeDefined();
+    expect(veri && 'accountNo' in veri).toBe(false);
+  });
+
+  it('`ban_hesapno` boş: `accountNo` anahtarı konmaz (belgedeki değer ezilmez)', async () => {
+    const { veri } = await aktar(satirKur({ ban_hesapno: '' }));
+    expect(veri).toBeDefined();
+    expect(veri && 'accountNo' in veri).toBe(false);
+  });
+
+  it('`BAN_HESAPNO` büyük harfle de okunur', async () => {
+    const { veri } = await aktar({ ban_Guid: 'g-ornek', ban_ismi: 'Örnek Banka', BAN_HESAPNO: 'ORNEK-HESAP' });
+    expect(veri).toMatchObject({ accountNo: 'ORNEK-HESAP' });
+  });
+
+  it('`ban_ismi` boş: ad `Banka <kod>`', async () => {
+    const { veri } = await aktar(satirKur({ ban_ismi: '' }));
+    expect(veri).toMatchObject({ bankName: 'Banka ORNEK-KOD' });
+  });
+});
+
 describe('kasa importu (kasalar) · aynı kural', () => {
   it('VAR OLAN kasada `bakiye` anahtarı konmaz; YENİ kasa `bakiye: null`', async () => {
     d.snapAyarla('kasalar', { 'k-var': { companyId: 'A', kasaAdi: 'Merkez', bakiye: 3200 } });
