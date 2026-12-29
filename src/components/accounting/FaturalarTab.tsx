@@ -38,6 +38,25 @@ const MIKRO_SORT_KEY: Record<string, keyof MikroFaturaRow> = {
   kdvOran: 'oran', kdvHaric: 'matrah', totalPrice: 'tutar', faturaTipi: 'yon',
 };
 
+/** Durum başlığıyla sıralama (DS1): artan yönde Ödenmedi → Kısmi → Ödendi. */
+const ODEME_SIRASI: Record<OdemeDurumu, number> = { odenmedi: 0, kismi: 1, odendi: 2 };
+
+/** Mikro satırlarını ödeme durumuna göre karşılaştırır. Ödeme durumu satırda değil haritada durur, bu yüzden
+ *  `faturaSatirKarsilastir`'ın alan eşlemesine giremez. Durumu olmayan satır iki yönde de SONDA; aynı durumda tarih
+ *  ('YYYY-AA-GG' metni, boş tarih sonda) iki yönde de yeniden eskiye (DS2). */
+const odemeKarsilastir = (durumlar: ReadonlyMap<string, FaturaOdemeDurumu>, yon: 'asc' | 'desc') =>
+  (a: MikroFaturaRow, b: MikroFaturaRow): number => {
+    const durumA = durumlar.get(a.id)?.durum;
+    const durumB = durumlar.get(b.id)?.durum;
+    if (durumA !== durumB) {
+      if (durumA === undefined) return 1;
+      if (durumB === undefined) return -1;
+      const fark = ODEME_SIRASI[durumA] - ODEME_SIRASI[durumB];
+      return yon === 'asc' ? fark : -fark;
+    }
+    return a.tarih < b.tarih ? 1 : a.tarih > b.tarih ? -1 : 0;
+  };
+
 /** Tür süzgeci çiplerinin etiketi — slug ('e-arsiv') ekrana BASILMAZ (ASCII'leşmiş Türkçe). */
 const TUR_CIPI = { 'e-fatura': { tr: 'e-Fatura', en: 'e-Invoice' }, 'e-arsiv': { tr: 'e-Arşiv', en: 'e-Archive' }, faturasiz: { tr: 'Faturasız (Q)', en: 'Uninvoiced (Q)' } } as const;
 
@@ -88,6 +107,10 @@ export default function FaturalarTab({
   const aramaKumesi = mikroFaturaSatirlari.filter(f => eslesir(invoiceSearch, f.musteri, f.faturaNo, bilinenSayi(f.tutar) ? f.tutar : null));
   const mikroGorunen = etkinOdeme === 'tumu' ? aramaKumesi : aramaKumesi.filter(f => odemeDurumlari?.get(f.id)?.durum === etkinOdeme);
   const durumsuzAdet = etkinOdeme === 'tumu' ? 0 : aramaKumesi.filter(f => !odemeDurumlari?.has(f.id)).length;
+  // Ödeme durumu hazır değilken «status» eşlemede olmadığı için sıra bozulmaz (DS3).
+  const mikroKarsilastir = invoiceSort.key === 'status' && odemeDurumuHali === 'hazir' && odemeDurumlari
+    ? odemeKarsilastir(odemeDurumlari, invoiceSort.direction)
+    : faturaSatirKarsilastir<MikroFaturaRow>(invoiceSort.key, invoiceSort.direction, MIKRO_SORT_KEY);
   /** Mikro satırının Durum hücresi: rozet yalnız hâl «hazır» iken ve girişi olan satırda (OD16). */
   const odemeHucresi = (id: string) => {
     if (odemeDurumuHali === 'yok') return <span className="text-gray-400">—</span>;
@@ -427,7 +450,7 @@ export default function FaturalarTab({
                 // Sıralama tek kaynakta (utils/muhasebe/faturalar.faturaSatirKarsilastir): hook
                 // bilinmeyen tutar/kdv/matrahı NaN veriyor (2026-09-18) ve buradaki ham `<`/`>`
                 // karşılaştırması NaN'ı "her şeye eşit" sayıp BİLİNEN satırların da sırasını bozuyordu.
-                .sort(faturaSatirKarsilastir<MikroFaturaRow>(invoiceSort.key, invoiceSort.direction, MIKRO_SORT_KEY))
+                .sort(mikroKarsilastir)
                 .map(f => (
                 <tr key={`mikro-fat-${f.id}`}
                   onClick={() => setFaturaDetay({ ...f, uuid: f.uuid, belgeNo: f.belgeNo })}

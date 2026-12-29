@@ -14,14 +14,14 @@ import type { AdminDbLike, DocDaralt } from '../adminDbTypes.js';
 import { stokFiyatOzeti, stokFiyatDetay, faturaToplamlari, birimSapmalari, netCozumleri, mikroTutarsizliklari, dogrulanamayanSatirlar } from '../../lib/stokFiyat.js';
 import { bilinenSayi } from '../../utils/para.js';
 import { cariBakiyeToplamlari } from '../../utils/muhasebe/finansalOranlar.js';
-import { sonGuncellemeMs, zamanMs } from '../../utils/zaman.js';
+import { gunAnahtari, sonGuncellemeMs, zamanMs } from '../../utils/zaman.js';
 import { siparisIptalMi } from '../../utils/siparis.js';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
-import { faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
+import { faturaOdemeAyrintisi, faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
@@ -108,6 +108,41 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
       res.json({ success: true, ...faturaOdemeDurumlari(hareketler) });
     } catch (e) {
       console.error('[muhasebe/fatura-odeme-durumu]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Ödeme durumu hesaplanamadı.' });
+    }
+  });
+
+  /**
+   * GET /api/muhasebe/fatura-odeme-ayrinti?fatura=<id> — Fatura Detayı'nın ödeme kalemleri (şartname OK3, 2026-12-30).
+   * KAPI ve kaynak yukarıdaki ödeme durumu ucuyla AYNI; SALT OKUMA (Mikro'ya istek yok, yazma yok). `fatura` = `cha_Guid`.
+   * Her kalemde YALNIZ yedi alan döner: cari kodu, kiracı ve ham belge yanıta konmaz.
+   */
+  app.get('/api/muhasebe/fatura-odeme-ayrinti', C.requireAuth, C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    const { fatura } = req.query;
+    if (typeof fatura !== 'string' || !fatura) return res.status(400).json({ success: false, error: 'Fatura kimliği gerekli.' });
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const hareketler = await C.loadCompanyDocs('mikroCariHareketler', cid);
+      const ayrinti = faturaOdemeAyrintisi(hareketler, fatura);
+      if (!ayrinti) return res.json({ success: true, bulundu: false });
+      const belgeler = new Map(hareketler.map(h => [String(h.id), h]));
+      const sayiYaDaNull = (v: unknown): number | null => (bilinenSayi(v) ? Number(v) : null);
+      const kalemler = ayrinti.kalemler.map(({ id, tutar }) => {
+        const h = belgeler.get(id);
+        return {
+          tarih: gunAnahtari(h?.cha_tarihi) ?? '',
+          evrakTip: sayiYaDaNull(h?.cha_evrak_tip),
+          cinsi: sayiYaDaNull(h?.cha_cinsi),
+          seri: String(h?.cha_evrakno_seri ?? ''),
+          sira: sayiYaDaNull(h?.cha_evrakno_sira),
+          aciklama: String(h?.cha_aciklama ?? ''),
+          tutar,
+        };
+      });
+      res.json({ success: true, bulundu: true, ...ayrinti, kalemler });
+    } catch (e) {
+      console.error('[muhasebe/fatura-odeme-ayrinti]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Ödeme durumu hesaplanamadı.' });
     }
   });

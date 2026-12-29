@@ -139,8 +139,8 @@ describe('katman ve konum', () => {
     expect(modalZ).toBe(100);
     if (modalZ !== null) expect(z).toBeLessThan(modalZ);
 
-    // Altta sabit duran öğeler (`fixed` + `bottom-N`) `z-[60]`…`z-[99]` aralığındaysa şerit onların üstünde (bugün: SabitKiymetModule
-    // bildirimi `z-[60]`). Aralığa yeni bir alt öğe eklenir ve şeridin üstüne çıkarsa burası adıyla kırmızı.
+    // Altta sabit duran öğeler (`fixed` + `bottom-N`) `z-[60]`…`z-[99]` aralığında bugün YOK (bildirim kutuları sağ üstte;
+    // bkz. src/test/sagAltKose.cit.test.ts). Aralığa yeni bir alt öğe eklenirse burası adıyla kırmızı.
     const bulunan = kaynakDosyalari(SRC_KOK)
       .filter(yol => !yol.endsWith('YeniSurumSeridi.tsx') && readFileSync(yol, 'utf-8').includes('bottom-'))
       .flatMap(yol => kodSatirlari(yol)
@@ -153,7 +153,7 @@ describe('katman ve konum', () => {
       expect(bulunan.filter(o => o.dosya === istisna.dosya && o.z === istisna.z).map(o => o.site), istisna.ad).toHaveLength(1);
     }
     const altOgeleri = bulunan.filter(o => !ACILIR_PENCERELER.some(i => i.dosya === o.dosya && i.z === o.z));
-    expect(altOgeleri.length).toBeGreaterThan(0);                  // ölçüm boşa dönmesin (SabitKiymetModule `z-[60]`)
+    expect(altOgeleri).toEqual([]);                                // aralıkta alt öğe yok (taramanın çalıştığını istisna sayımı gösterir)
     expect(altOgeleri.filter(o => o.z >= z)).toEqual([]);
   });
 

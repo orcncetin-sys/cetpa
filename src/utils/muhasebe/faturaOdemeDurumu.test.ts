@@ -3,7 +3,7 @@
  * Veri uydurmadır. `cha_tarihi` saat dilimi eki TAŞIMAZ: sonuç koşucunun saat diliminden bağımsız kalır.
  */
 import { describe, it, expect } from 'vitest';
-import { faturaOdemeDurumlari, odemeleriDagit } from './faturaOdemeDurumu';
+import { faturaOdemeAyrintisi, faturaOdemeDurumlari, odemeleriDagit } from './faturaOdemeDurumu';
 
 type Belge = Record<string, unknown>;
 
@@ -242,5 +242,118 @@ describe('odemeleriDagit — bütün kalemler', () => {
     expect(kalemler.size).toBe(veri.length);
     expect(Object.keys(cikti).sort()).toEqual(['a1', 'a2', 'f1', 'f2', 'f3']);
     for (const [id, d] of Object.entries(cikti)) expect(d.acik).toBe((kalemler.get(id)?.acikKurus ?? NaN) / 100);
+  });
+});
+
+// Fatura Detayı'ndaki ödeme kalemleri (şartname «Faturalar — … ödeme kalemi» § 1.2, OK1–OK2).
+describe('faturaOdemeAyrintisi — faturayı kapatan kayıtlar', () => {
+  const uc = [
+    satis('f1', 100, { cha_tarihi: gun(1) }),
+    satis('f2', 200, { cha_tarihi: gun(2) }),
+    satis('f3', 300, { cha_tarihi: gun(3) }),
+    tahsilat('o1', 150, { cha_tarihi: gun(20) }),
+    tahsilat('o2', 100, { cha_tarihi: gun(21) }),
+  ];
+
+  it('1: üç fatura + iki ödeme → her faturaya düşen kalemler ve paylar, eskiden yeniye', () => {
+    expect(faturaOdemeAyrintisi(uc, 'f1')).toStrictEqual({ durum: 'odendi', tutar: 100, acik: 0, odenen: 100, kalemler: [{ id: 'o1', tutar: 100 }] });
+    expect(faturaOdemeAyrintisi(uc, 'f2')).toStrictEqual({ durum: 'kismi', tutar: 200, acik: 50, odenen: 150, kalemler: [{ id: 'o1', tutar: 50 }, { id: 'o2', tutar: 100 }] });
+    expect(faturaOdemeAyrintisi(uc, 'f3')).toStrictEqual({ durum: 'odenmedi', tutar: 300, acik: 300, odenen: 0, kalemler: [] });
+    // Girdi sırası sonucu değiştirmez.
+    expect(faturaOdemeAyrintisi([...uc].reverse(), 'f2')).toStrictEqual(faturaOdemeAyrintisi(uc, 'f2'));
+  });
+
+  it('2: bir ödeme iki faturaya bölünür', () => {
+    const v = [satis('f1', 60, { cha_tarihi: gun(1) }), satis('f2', 60, { cha_tarihi: gun(2) }), tahsilat('o1', 100, { cha_tarihi: gun(3) })];
+    expect(faturaOdemeAyrintisi(v, 'f1')?.kalemler).toEqual([{ id: 'o1', tutar: 60 }]);
+    expect(faturaOdemeAyrintisi(v, 'f2')?.kalemler).toEqual([{ id: 'o1', tutar: 40 }]);
+  });
+
+  it('3: faturadan önce tarihli ödeme kalem olarak görünür', () => {
+    expect(faturaOdemeAyrintisi([tahsilat('o1', 100, { cha_tarihi: gun(1) }), satis('f1', 100, { cha_tarihi: gun(20) })], 'f1'))
+      .toMatchObject({ durum: 'odendi', kalemler: [{ id: 'o1', tutar: 100 }] });
+  });
+
+  it('4: fatura olmayan eski borç ödemeyi önce tüketir; o ödeme faturanın kalemlerinde görünmez', () => {
+    const v = [
+      satir('d1', { cha_evrak_tip: 29, cha_cinsi: 0, cha_tip: 0, cha_meblag: 80, cha_tarihi: gun(1) }),
+      satis('f1', 100, { cha_tarihi: gun(2) }),
+      tahsilat('o1', 80, { cha_tarihi: gun(3) }),
+      tahsilat('o2', 20, { cha_tarihi: gun(4) }),
+    ];
+    expect(faturaOdemeAyrintisi(v, 'f1')).toStrictEqual({ durum: 'kismi', tutar: 100, acik: 80, odenen: 20, kalemler: [{ id: 'o2', tutar: 20 }] });
+  });
+
+  it('5: alış faturası + tediye', () => {
+    expect(faturaOdemeAyrintisi([alis('a1', 100), tediye('o1', 40)], 'a1'))
+      .toStrictEqual({ durum: 'kismi', tutar: 100, acik: 60, odenen: 40, kalemler: [{ id: 'o1', tutar: 40 }] });
+  });
+
+  it('6: mahsupta karşı yöndeki fatura kalem olarak görünür', () => {
+    const v = [satis('f1', 500), alis('a1', 500)];
+    expect(faturaOdemeAyrintisi(v, 'f1')?.kalemler).toEqual([{ id: 'a1', tutar: 500 }]);
+    expect(faturaOdemeAyrintisi(v, 'a1')?.kalemler).toEqual([{ id: 'f1', tutar: 500 }]);
+  });
+
+  it('7: OK2 — üç carili veri kümesinde HER kalem için eşleştirme açığı = havuz açığı ve Σ pay = tutar − açık', () => {
+    const c2 = { cha_kod: 'ORNEK-CARI-2' };
+    const c3 = { cha_kod: 'ORNEK-CARI-3' };
+    // Her satır fatura evrakıdır (cinsi 6); fatura olmayan yön de sorgulanabilsin diye ayrıca fatura olmayan satırlar var.
+    const veri = [
+      satis('f1', 100.1, { cha_tarihi: gun(1) }), satis('f2', 250, { cha_tarihi: gun(4) }), tahsilat('o1', 75.55, { cha_tarihi: gun(2) }),
+      satir('d1', { cha_evrak_tip: 29, cha_cinsi: 0, cha_tip: 1, cha_meblag: 12.34, cha_tarihi: gun(3) }),
+      tahsilat('o2', 0, { cha_tarihi: gun(1) }), tahsilat('o3', 50.2, { cha_tarihi: gun(9) }),
+      alis('a1', 900, c2), tediye('o4', 1000, c2), satis('f4', 0, c2),
+      satir('m1', { ...c2, cha_evrak_tip: 0, cha_cinsi: 8, cha_tip: 1, cha_meblag: 33.33 }),
+      satis('f3', 500, c3), alis('a2', 120.07, c3),
+      satir('v1', { ...c3, cha_evrak_tip: 57, cha_cinsi: 0, cha_tip: 0, cha_meblag: 0.01 }),
+    ];
+    const kalemler = [...odemeleriDagit(veri).cariler.values()].flat();
+    expect(kalemler).toHaveLength(veri.length);
+    const durumHaritasi = durumlar(veri);
+    let sinanan = 0;
+    for (const k of kalemler) {
+      // Eşleştirme açığı her kalemde ölçülsün diye sorulan satır fatura evrakı yapılır (tutar, yön ve sıra aynı kalır).
+      const faturaYapilmis = veri.map(h => (h.id === k.id ? { ...h, cha_evrak_tip: 63 } : h));
+      const a = faturaOdemeAyrintisi(faturaYapilmis, k.id);
+      expect(a, k.id).not.toBeNull();
+      // Aşağıdaki `a!`: null olmadığı bir üst satırda sınandı.
+      expect(Math.round(a!.acik * 100), k.id).toBe(k.acikKurus);
+      expect(a!.kalemler.reduce((t, x) => t + Math.round(x.tutar * 100), 0), k.id).toBe(k.tutarKurus - k.acikKurus);
+      expect(Math.round(a!.odenen * 100), k.id).toBe(k.tutarKurus - k.acikKurus);
+      expect(a!.kalemler.every(x => x.tutar > 0), k.id).toBe(true);
+      sinanan++;
+    }
+    expect(sinanan).toBe(veri.length);
+    for (const [id, d] of Object.entries(durumHaritasi)) {
+      expect(faturaOdemeAyrintisi(veri, id), id).toMatchObject(d);
+    }
+  });
+
+  it('7b: ayrıntı hesabı dağıtımı ve durumları değiştirmez', () => {
+    const once = { d: odemeleriDagit(uc), s: faturaOdemeDurumlari(uc) };
+    faturaOdemeAyrintisi(uc, 'f2');
+    expect({ d: odemeleriDagit(uc), s: faturaOdemeDurumlari(uc) }).toEqual(once);
+  });
+
+  it('8: bilinmeyen cari, fatura olmayan id, bulunamayan id, cari hesabı olmayan satır → null', () => {
+    expect(faturaOdemeAyrintisi([satis('f1', 100), tahsilat('o1', null)], 'f1')).toBeNull();
+    expect(faturaOdemeAyrintisi(uc, 'o1')).toBeNull();
+    expect(faturaOdemeAyrintisi(uc, 'yok')).toBeNull();
+    expect(faturaOdemeAyrintisi([satis('f1', 100, { cha_cari_cins: 2 }), satis('f2', 100)], 'f1')).toBeNull();
+  });
+
+  it('9: kuruş — paylar tam kuruştan gelir, toplamı tutarı aşmaz', () => {
+    const v = [satis('f1', 0.3), tahsilat('o1', 0.1), tahsilat('o2', 0.1), tahsilat('o3', 0.7)];
+    const a = faturaOdemeAyrintisi(v, 'f1');
+    expect(a).toStrictEqual({ durum: 'odendi', tutar: 0.3, acik: 0, odenen: 0.3, kalemler: [{ id: 'o1', tutar: 0.1 }, { id: 'o2', tutar: 0.1 }, { id: 'o3', tutar: 0.1 }] });
+    // `a!`: null olsaydı yukarıdaki `toStrictEqual` düşerdi.
+    expect(a!.kalemler.reduce((t, x) => t + Math.round(x.tutar * 100), 0)).toBe(30);
+  });
+
+  it('10: sıfır tutarlı fatura → ödendi, kalem yok; sıfır tutarlı kayıtlar döngüyü tıkamaz', () => {
+    const v = [satis('f0', 0, { cha_tarihi: gun(1) }), tahsilat('o0', 0, { cha_tarihi: gun(1) }), satis('f1', 10, { cha_tarihi: gun(2) }), tahsilat('o1', 10, { cha_tarihi: gun(2) })];
+    expect(faturaOdemeAyrintisi(v, 'f0')).toStrictEqual({ durum: 'odendi', tutar: 0, acik: 0, odenen: 0, kalemler: [] });
+    expect(faturaOdemeAyrintisi(v, 'f1')?.kalemler).toEqual([{ id: 'o1', tutar: 10 }]);
   });
 });

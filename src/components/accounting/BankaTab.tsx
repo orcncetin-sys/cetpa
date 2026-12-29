@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, AlertCircle, Landmark } from 'lucide-react';
+import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, Landmark } from 'lucide-react';
 import { type BankAccount, type BankTransaction } from '../../types';
 import { SortHeader, formatTRY, type AccountingT } from './shared';
 import { paraYaz } from '../../utils/currency';
@@ -64,7 +64,7 @@ export default function BankaTab({
   t, currentLanguage, bankAccounts, tryBalance, usdBalance, eurBalance, bakiyeBilinmeyen, setDrillDown,
   handleBankFileImport, openAddBank, bankSearch, setBankSearch, bankImportStatus, setBankImportStatus,
   bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank,
-  mikroEnabled, mikroConnected, bankTxLastPull, pullBankTransactions,
+  bankTxLastPull, pullBankTransactions,
   bankTxPulling, bankTxSearch, setBankTxSearch, bankTxFilter, setBankTxFilter, bankTransactions,
   bankTxSort, setBankTxSort, showBankModal, setShowBankModal, editingBank, bankForm, setBankForm, saveBank,
 }: BankaTabProps) {
@@ -222,16 +222,15 @@ export default function BankaTab({
             <div>
               <h3 className="font-semibold text-gray-800">{ac(currentLanguage).banka_hareketleri_2}</h3>
               <p className="text-xs text-gray-400 mt-0.5">
-                {mikroEnabled && mikroConnected
-                  ? ac(currentLanguage).mikro_erp_uzerinden_otomatik_cekilir
-                  : ac(currentLanguage).mikro_entegrasyonu_etkinlestirilerek_otomatik_ce}
+                {ac(currentLanguage).mikrodan_banka_hareketi_cekilemiyor}
                 {bankTxLastPull && <span className="ml-2 text-gray-300">· {ac(currentLanguage).son_cekim}: {bankTxLastPull}</span>}
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {/* Mikro'dan çekim taslak (`pullBankMovementsFromMikro` istek atmaz): düğme her durumda devre dışı. */}
               <button
                 onClick={pullBankTransactions}
-                disabled={bankTxPulling || !mikroEnabled}
+                disabled
                 className="apple-button-primary py-1.5 px-3 text-xs"
               >
                 <ArrowRightLeft size={12} className={bankTxPulling ? 'animate-spin' : ''} />
@@ -266,15 +265,6 @@ export default function BankaTab({
               ))}
             </div>
           </div>
-
-          {!mikroEnabled && (
-            <div className="flex items-center gap-2 px-4 py-3 bg-orange-50 text-orange-700 text-xs rounded-xl mb-3">
-              <AlertCircle size={14} />
-              {currentLanguage === 'tr'
-                ? 'Otomatik çekim için Entegrasyonlar → Mikro ERP sekmesinden bağlantı kurun.'
-                : 'Connect via Integrations → Mikro ERP tab to enable auto-pull.'}
-            </div>
-          )}
 
           <div className="overflow-x-auto">
             <table className="apple-table">
@@ -324,7 +314,7 @@ export default function BankaTab({
                           <Landmark size={28} className="text-gray-300" />
                           <span>
                             {bankTransactions.length === 0
-                              ? (ac(currentLanguage).simdi_cek_ile_mikro_dan_hareketleri_cekin)
+                              ? (ac(currentLanguage).banka_hareketi_yok_ekstre_yukleyin)
                               : (ac(currentLanguage).arama_veya_filtre_sonucu_yok)}
                           </span>
                         </div>

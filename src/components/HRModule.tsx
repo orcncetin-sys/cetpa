@@ -1469,7 +1469,7 @@ export default function HRModule({ currentLanguage, isAuthenticated, userRole, e
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }}
-            className={`fixed bottom-6 right-6 z-[100] flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === 'success' ? 'bg-green-500' : 'bg-red-500'}`}
+            className={`fixed top-4 right-4 z-[310] flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-sm font-semibold text-white ${toast.type === 'success' ? 'bg-green-500' : 'bg-red-500'}`}
           >
             {toast.type === 'success' ? <CheckCircle size={15} /> : <AlertCircle size={15} />}
             {toast.msg}

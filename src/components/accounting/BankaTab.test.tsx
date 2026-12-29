@@ -20,7 +20,8 @@ const HESAP: BankAccount = {
   currency: 'TRY', balance: Number.NaN, accountType: 'Vadesiz',
 };
 
-function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>, tryBalance: number, modal: { duzenlenen: BankAccount | null } | null = null, hareketler: BankTransaction[] = []) {
+function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>, tryBalance: number, modal: { duzenlenen: BankAccount | null } | null = null, hareketler: BankTransaction[] = [],
+  baglanti: { mikroEnabled: boolean; mikroConnected: boolean; bankTxLastPull: string | null } = { mikroEnabled: false, mikroConnected: false, bankTxLastPull: null }) {
   const bos = vi.fn();
   return render(
     <BankaTab
@@ -29,8 +30,8 @@ function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>
       setDrillDown={bos} handleBankFileImport={bos} openAddBank={bos}
       bankSearch="" setBankSearch={bos} bankImportStatus={null} setBankImportStatus={bos}
       bankSortKey="bankName" bankSortDir="asc" toggleBankSort={bos} displayedAccounts={[HESAP]}
-      openEditBank={bos} deleteBank={bos} mikroEnabled={false} mikroConnected={false}
-      bankTxLastPull={null} pullBankTransactions={bos}
+      openEditBank={bos} deleteBank={bos} mikroEnabled={baglanti.mikroEnabled} mikroConnected={baglanti.mikroConnected}
+      bankTxLastPull={baglanti.bankTxLastPull} pullBankTransactions={bos}
       bankTxPulling={false} bankTxSearch="" setBankTxSearch={bos} bankTxFilter="all" setBankTxFilter={bos}
       bankTransactions={hareketler} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
       showBankModal={modal !== null} setShowBankModal={bos} editingBank={modal?.duzenlenen ?? null}
@@ -115,5 +116,47 @@ describe('BankaTab · hareket tutarı tek işaretle (BE9)', () => {
     expect(tutarHucresi('mutlak-borc')).toBe(`−${paraYaz(250)}`);
     expect(tutarHucresi('alacak')).toBe(`+${paraYaz(250)}`);
     expect(tutarHucresi('tutarsiz')).toBe('—');
+  });
+});
+
+// Şartname «Faturalar sıralama ve ödeme kalemi» SC1: Mikro'dan banka hareketi çekimi taslaktır (hiçbir istek atmaz); düğme
+// her bağlantı durumunda devre dışı, kart ekstre yüklemeyi söyler.
+describe('BankaTab · «Şimdi Çek» devre dışı (SC1)', () => {
+  const METIN = {
+    tr: {
+      aciklama: 'Mikro\'dan banka hareketi çekilemiyor. Hareketler için Banka Hareketleri sekmesinden ekstre yükleyin.',
+      bos: 'Henüz banka hareketi yok. Banka Hareketleri sekmesinden ekstre yükleyin.',
+    },
+    en: {
+      aciklama: 'Bank transactions cannot be pulled from Mikro. Upload a statement on the Bank Movements tab.',
+      bos: 'No bank transactions yet. Upload a statement on the Bank Movements tab.',
+    },
+  };
+  const DURUMLAR = [
+    ['kapalı', false, false], ['etkin, bağlı değil (erişim anahtarı boş)', true, false], ['etkin ve bağlı', true, true],
+  ] as const;
+
+  it.each(DURUMLAR)('%s: düğme devre dışı, tek açıklama, turuncu kutu yok, boş tablo ekstre der', (_ad, mikroEnabled, mikroConnected) => {
+    const { container } = ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0, null, [], { mikroEnabled, mikroConnected, bankTxLastPull: null });
+    expect(screen.getByRole('button', { name: ac('tr').simdi_cek })).toBeDisabled();
+    expect(screen.getByText(METIN.tr.aciklama)).toBeInTheDocument();
+    expect(screen.getByText(METIN.tr.bos)).toBeInTheDocument();
+    expect(screen.queryByText(/bağlantı kurun/)).toBeNull();
+    expect(container.querySelector('.bg-orange-50')).toBeNull();
+    expect(container.textContent).not.toContain(ac('tr').mikro_erp_uzerinden_otomatik_cekilir);
+    expect(container.textContent).not.toContain(ac('tr').mikro_entegrasyonu_etkinlestirilerek_otomatik_ce);
+  });
+
+  it('en: aynı iki metin İngilizce', () => {
+    const { container } = ciz('en', { TRY: 0, USD: 0, EUR: 0 }, 0);
+    expect(screen.getByRole('button', { name: ac('en').simdi_cek })).toBeDisabled();
+    expect(screen.getByText(METIN.en.aciklama)).toBeInTheDocument();
+    expect(screen.getByText(METIN.en.bos)).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Connect via Integrations');
+  });
+
+  it('«Son çekim» eki korunur', () => {
+    ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0, null, [], { mikroEnabled: true, mikroConnected: true, bankTxLastPull: '02.03.2026 10:00' });
+    expect(screen.getByText(`· ${ac('tr').son_cekim}: 02.03.2026 10:00`, { normalizer: s => s.replace(/\s+/g, ' ').trim() })).toBeInTheDocument();
   });
 });

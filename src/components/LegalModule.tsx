@@ -1346,7 +1346,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
             initial={{ opacity: 0, y: 50 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 50 }}
-            className={`fixed bottom-6 right-6 z-[200] flex items-center gap-3 px-6 py-4 rounded-2xl shadow-2xl text-sm font-bold text-white ${
+            className={`fixed top-4 right-4 z-[310] flex items-center gap-3 px-6 py-4 rounded-2xl shadow-2xl text-sm font-bold text-white ${
               toast.type === 'success' ? 'bg-green-600' : toast.type === 'error' ? 'bg-red-600' : 'bg-blue-600'
             }`}
           >

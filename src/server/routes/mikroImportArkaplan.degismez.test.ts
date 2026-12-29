@@ -52,6 +52,7 @@ const PANEL  = join(SRC, 'components', 'MikroSyncPanel.tsx');
 const KANCA  = join(SRC, 'hooks', 'useArkaPlanIsi.ts');
 const KART   = join(SRC, 'components', 'mikro', 'ArkaPlanIsiKarti.tsx');
 const EKSTRE = join(SRC, 'components', 'CariEkstrePanel.tsx');
+const HAREKET_TIPI = join(SRC, 'utils', 'muhasebe', 'hareketTipi.ts');
 const SERVIS = join(SRC, 'services', 'mikroService.ts');
 const SUNUCU_DIZIN = join(SRC, 'server');
 const ROTA_DIZIN   = join(SRC, 'server', 'routes');
@@ -774,13 +775,14 @@ describe('§7 · DEĞİŞMEZ: yardımcı, sözlük, kart ve kanca GERÇEKTEN ba�
 // §8 · Cari Ekstre tip 29 etiketi
 // ---------------------------------------------------------------------------
 
-describe('§8 · DEĞİŞMEZ: CariEkstrePanel.tsx `case 29:` ≥ 1 (Açılış fişi — LUCA dekontları bu tiptir)', () => {
+describe('§8 · DEĞİŞMEZ: utils/muhasebe/hareketTipi.ts `case 29:` ≥ 1 (Açılış fişi — LUCA dekontları bu tiptir)', () => {
   it('`case 29:` kod satırı ≥ 1', () => {
-    expect(say(EKSTRE, /\bcase\s+29\s*:/)).toBeGreaterThanOrEqual(1);
+    expect(say(HAREKET_TIPI, /\bcase\s+29\s*:/)).toBeGreaterThanOrEqual(1);
   });
 
   it("K-D: EN etiketi UYDURULMADI — 'Opening entry' 0 (8 kardeş etiket TR-only; EN Mikro arayüzünden ölçülmedi)", () => {
     expect(say(EKSTRE, /Opening entry/)).toBe(0);
+    expect(say(HAREKET_TIPI, /Opening entry/)).toBe(0);
   });
 });
 

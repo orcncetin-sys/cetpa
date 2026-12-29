@@ -109,3 +109,49 @@ export function faturaOdemeDurumlari(hareketler: readonly CariHareket[]): {
   );
   return { durumlar, bilinmeyenCari };
 }
+
+export interface FaturaOdemeAyrintisi {
+  durum: OdemeDurumu;
+  tutar: number;
+  acik: number;
+  odenen: number;
+  /** Bu faturaya düşen karşı kayıtlar (eskiden yeniye); `tutar` kaydın bu faturaya düşen PAYIDIR. */
+  kalemler: Array<{ id: string; tutar: number }>;
+}
+
+/**
+ * Tek faturanın ödeme ayrıntısı (Fatura Detayı; OK1–OK2, 2026-12-30). Carinin borç ve alacak kuyrukları `odemeleriDagit`'in
+ * sırasıyla dizilir ve en eski borç en eski alacakla kuruş kuruş eşleştirilir: açık tutarlar havuz kuralınınkiyle AYNI çıkar.
+ * Hesaplanamayan cari, hesaba girmeyen satır, fatura olmayan ya da bulunamayan `id` → `null`.
+ */
+export function faturaOdemeAyrintisi(hareketler: readonly CariHareket[], id: string): FaturaOdemeAyrintisi | null {
+  if (!hareketler.some(h => metin(h.id) === id && faturaEvrakiMi(h.cha_evrak_tip, h.cha_cinsi))) return null;
+  const kalemler = [...odemeleriDagit(hareketler).cariler.values()].find(liste => liste.some(k => k.id === id));
+  const fatura = kalemler?.find(k => k.id === id);
+  if (!kalemler || !fatura) return null;
+
+  const kuyruk = (tip: 0 | 1) => kalemler.filter(k => k.tip === tip).map(k => ({ id: k.id, kalan: k.tutarKurus }));
+  const borclar = kuyruk(0);
+  const alacaklar = kuyruk(1);
+  const paylar: FaturaOdemeAyrintisi['kalemler'] = [];
+  // Her adımda en az bir kaydın kalanı 0 olur ve işaretçisi ilerler (kalanı baştan 0 olan kayıt dâhil).
+  for (let b = 0, a = 0; b < borclar.length && a < alacaklar.length;) {
+    const borc = borclar[b];
+    const alacak = alacaklar[a];
+    const pay = Math.min(borc.kalan, alacak.kalan);
+    borc.kalan -= pay;
+    alacak.kalan -= pay;
+    if (pay > 0 && (borc.id === id || alacak.id === id)) {
+      paylar.push({ id: borc.id === id ? alacak.id : borc.id, tutar: pay / 100 });
+    }
+    if (borc.kalan === 0) b++;
+    if (alacak.kalan === 0) a++;
+  }
+  return {
+    durum: durumu(fatura),
+    tutar: fatura.tutarKurus / 100,
+    acik: fatura.acikKurus / 100,
+    odenen: (fatura.tutarKurus - fatura.acikKurus) / 100,
+    kalemler: paylar,
+  };
+}

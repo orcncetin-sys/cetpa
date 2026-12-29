@@ -33,6 +33,9 @@ import { useDataStore } from '../store/dataStore';
 import { cariAdHaritasi } from '../utils/muhasebe/satislar';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
 import { isAllowed } from '../lib/rbac';
+import { faturaTuruEvraktan } from '../lib/faturaEvrakKosulu';
+import { hareketTipiEtiket } from '../utils/muhasebe/hareketTipi';
+import type { OdemeDurumu } from '../utils/muhasebe/faturaOdemeDurumu';
 
 export interface MikroFaturaDetayVerisi {
   id: string;
@@ -74,6 +77,14 @@ interface Props {
 
 const tl = (n: number) => paraYaz(n);
 
+/** `GET /api/muhasebe/fatura-odeme-ayrinti` yanıtının «bulundu» gövdesi (kalem = bu faturaya düşen karşı kayıt payı). */
+interface OdemeAyrintisi {
+  durum: OdemeDurumu;
+  acik: number;
+  odenen: number;
+  kalemler: Array<{ tarih: string; evrakTip: number | null; cinsi: number | null; seri: string; sira: number | null; aciklama: string; tutar: number }>;
+}
+
 export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: Props) {
   const tr = currentLanguage === 'tr';
   const [indiriliyor, setIndiriliyor] = useState<'xml' | 'pdf' | null>(null);
@@ -86,6 +97,28 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
   const xmlIndirebilir = ucKapisindanGecer(rol, 'POST /api/mikro/ebelge/xml');
   // H11: fatura BAŞLIĞI `mikroFaturalar`'dan gelir; okuyamayan rolde başlık «yüklenmemiş» değil, role KAPALIDIR.
   const baslikOkuyabilir = isAllowed(rol, 'mikroFaturalar', 'read');
+
+  // «Ödeme» bölümü (şartname OK5, 2026-12-30). Başlıksız açılışın `id`si Mikro GUID'i değildir — uca gönderilmez.
+  const odemeIstenir = isAllowed(rol, 'mikroCariHareketler', 'read') && !fatura.baslikYok && !!fatura.id;
+  // Sonuç ait olduğu fatura kimliğiyle saklanır: fatura değişince eskisinin tutarları yeni başlığın altında görünmez.
+  // `veri: null` = hesaplanamadı.
+  const [odemeSonucu, setOdemeSonucu] = useState<{ id: string; veri: OdemeAyrintisi | null } | null>(null);
+  useEffect(() => {
+    if (!odemeIstenir) return;
+    let iptal = false;
+    const id = fatura.id;
+    (async () => {
+      let veri: OdemeAyrintisi | null = null;
+      try {
+        const r = await authFetch(`/api/muhasebe/fatura-odeme-ayrinti?fatura=${encodeURIComponent(id)}`);
+        const d = await r.json() as (Partial<OdemeAyrintisi> & { success?: boolean; bulundu?: boolean }) | null;
+        if (r.ok && d?.success === true && d.bulundu === true && Array.isArray(d.kalemler)
+          && (d.durum === 'odendi' || d.durum === 'kismi' || d.durum === 'odenmedi')) veri = d as OdemeAyrintisi;
+      } catch { /* ağ / JSON hatası: veri null → «hesaplanamadı» */ }
+      if (!iptal) setOdemeSonucu({ id, veri });
+    })();
+    return () => { iptal = true; };
+  }, [odemeIstenir, fatura.id]);
 
   // Cari adı PENCEREDE çözülür (CA1, 2026-12-29): stok hareketinden açılan faturada üretici adı bilmez, `musteri`ye cari
   // kodunu ya da '—' koyar. Üreticinin gerçek adı ezilmez; kayıt bulunamazsa değer olduğu gibi kalır (ad uydurulmaz).
@@ -257,6 +290,78 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
     </div>
   );
 
+  const odemeBolumu = () => {
+    const sonuc = odemeSonucu?.id === fatura.id ? odemeSonucu : null;
+    const veri = sonuc?.veri;
+    // Faturalar sekmesindeki AYNI üç rozet (metin ve renk).
+    const rozet: Record<OdemeDurumu, [string, string]> = {
+      odendi: ['bg-green-100 text-green-600', oc(tr).odendi],
+      kismi: ['bg-amber-100 text-amber-700', oc(tr).kismi],
+      odenmedi: ['bg-red-100 text-red-600', tr ? 'Ödenmedi' : 'Unpaid'],
+    };
+    return (
+      <div className="mt-4" data-testid="odeme-bolumu">
+        <span className="text-xs font-bold text-gray-600">{oc(tr).odeme}</span>
+        {!sonuc && (
+          <div className="flex items-center gap-2 text-xs text-gray-400 py-2">
+            <Loader2 size={13} className="animate-spin" />{tr ? 'Ödeme bilgisi yükleniyor…' : 'Loading payment information…'}
+          </div>
+        )}
+        {sonuc && !veri && <p className="text-xs text-gray-400 py-2">{tr ? 'Ödeme durumu hesaplanamadı.' : 'Payment status could not be calculated.'}</p>}
+        {veri && (
+          <>
+            <div className="flex items-center justify-between py-2 border-b border-gray-50">
+              <span className="text-xs text-gray-500">{tr ? 'Ödeme durumu' : 'Payment status'}</span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${rozet[veri.durum][0]}`}>{rozet[veri.durum][1]}</span>
+            </div>
+            {satir(oc(tr).odenen, paraYaz(veri.odenen))}
+            {satir(tr ? 'Açık kalan' : 'Open amount', paraYaz(veri.acik))}
+            <p className="text-[11px] font-semibold text-gray-500 mt-2 mb-1">{tr ? 'Bu faturayı kapatan kayıtlar' : 'Records that close this invoice'}</p>
+            {veri.kalemler.length === 0 ? (
+              <p className="text-xs text-gray-400 py-1">{tr ? 'Bu faturaya düşen ödeme yok.' : 'No payment applies to this invoice.'}</p>
+            ) : (
+              <div className="overflow-x-auto -mx-1">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-gray-400 border-b border-gray-100">
+                      <th className="text-left font-semibold py-1.5 px-1">{oc(tr).tarih}</th>
+                      <th className="text-left font-semibold py-1.5 px-1">{oc(tr).tur}</th>
+                      <th className="text-left font-semibold py-1.5 px-1">{tr ? 'Evrak' : 'Document'}</th>
+                      <th className="text-left font-semibold py-1.5 px-1">{oc(tr).aciklama}</th>
+                      <th className="text-right font-semibold py-1.5 px-1">{oc(tr).tutar}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {veri.kalemler.map((k, i) => {
+                      const faturaTuru = faturaTuruEvraktan(k.evrakTip, k.cinsi);
+                      return (
+                        <tr key={i} className="border-b border-gray-50 last:border-0">
+                          <td className="py-1.5 px-1 text-gray-600 whitespace-nowrap">{faturaTarihMetni(k.tarih)}</td>
+                          <td className="py-1.5 px-1 text-[#1D1D1F]">
+                            {faturaTuru === 'satis' ? (tr ? 'Satış Faturası' : 'Sales Invoice')
+                              : faturaTuru === 'alis' ? (tr ? 'Alış Faturası' : 'Purchase Invoice')
+                              // Bilinmeyen tür `null` gelir: `Number(null)` 0 olurdu («tip 0» uydurulmasın).
+                              : hareketTipiEtiket(k.evrakTip ?? undefined)}
+                          </td>
+                          <td className="py-1.5 px-1 font-mono text-gray-500 whitespace-nowrap">{[k.seri, k.sira].filter(x => x !== null && x !== '').join('-') || '—'}</td>
+                          <td className="py-1.5 px-1 text-gray-500 break-words">{k.aciklama || '—'}</td>
+                          <td className="py-1.5 px-1 text-right tabular-nums font-semibold text-[#1D1D1F] whitespace-nowrap">{paraYaz(k.tutar)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="text-[10px] text-gray-400 mt-1">
+              {tr ? 'Eşleştirme hesaptır: ödemeler en eski borçtan başlanarak düşülür.' : 'The matching is calculated: payments are applied to the oldest debt first.'}
+            </p>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     // z-[60]: bu modal çoğu yerde BAŞKA bir z-50 modalın içinden açılır (Fiyat Karşılaştırma → İşlem Detayı → evrak,
     // cari ekstre, ürün detayı). Aynı z-50'de DOM sırası kazanıyordu ve fatura, onu açan İşlem Detayı'nın ALTINDA
@@ -310,6 +415,7 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
           {/* Toplam Mikro'nunki KALIR (cari borç o rakamla); kayıt KDV ile tutarsızsa KDV ile tutarlı toplam yanında. */}
           {satir(oc(tr).toplam, bilinenSayi(fatura.tutar) ? tl(fatura.tutar) : '—',
             saglama?.mikroKaydiTutarsiz && !ortakAnahtar ? (tr ? `KDV ile tutarlı toplam ${tl(saglama.kalemToplami)}` : `VAT-consistent total ${tl(saglama.kalemToplami)}`) : undefined)}
+          {odemeIstenir && odemeBolumu()}
           {/* H11 (2026-10-11): başlığı OKUYABİLEN rolde bugünkü metin (çekim penceresi); OKUYAMAYAN rolde sebep yetkidir —
               «Faturaları Çek» demek o role yapamayacağı bir işi önerirdi. */}
           {fatura.baslikYok && (

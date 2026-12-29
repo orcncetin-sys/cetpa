@@ -446,6 +446,18 @@ else
     *)   fail "fatura ödeme durumu ucu sondası beklenmedik yanıt: $ODKOD (GET $ODEME_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4d-5) FATURA ÖDEME AYRINTISI UCU (GET /api/muhasebe/fatura-odeme-ayrinti)
+  #
+  # 4d-4 ile aynı gerekçe: rota modülünde kayıtlı. Kimliksiz: 401 = kayıtlı ve kimlik kapısı arkasında · 404 = uç YOK.
+  AYRINTI_PROBE="/api/muhasebe/fatura-odeme-ayrinti"
+  AYKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$AYRINTI_PROBE" 2>/dev/null || echo 000)
+  case "$AYKOD" in
+    401) pass "fatura ödeme ayrıntısı ucu kayıtlı ve kimlik kapısı arkasında: GET $AYRINTI_PROBE (kimliksiz -> 401)" ;;
+    404) fail "FATURA ÖDEME AYRINTISI UCU KAYITLI DEĞİL: GET $AYRINTI_PROBE -> 404 (server.ts: reportsRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET $AYRINTI_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "fatura ödeme ayrıntısı ucu sondası beklenmedik yanıt: $AYKOD (GET $AYRINTI_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
   # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)
   #
   # İki uç da rota MODÜLÜNDE kayıtlıdır (`istemciHatasiRoutes(app, …)`); adım 3 yalnız `git diff -- server.ts` içindeki `app.<yöntem>('/api/…',

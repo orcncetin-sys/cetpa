@@ -897,7 +897,7 @@ export default function CorporateGovernanceModule({ currentLanguage, isAuthentic
 
 
         {toast && (
-          <div className={`fixed bottom-8 right-8 px-6 py-3 rounded-2xl shadow-2xl z-[300] flex items-center gap-3 animate-in slide-in-from-bottom-4 duration-300 ${
+          <div className={`fixed top-4 right-4 px-6 py-3 rounded-2xl shadow-2xl z-[310] flex items-center gap-3 animate-in slide-in-from-bottom-4 duration-300 ${
             toast.type === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'
           }`}>
             {toast.type === 'success' ? <CheckCircle2 size={20} /> : <AlertCircle size={20} />}

@@ -931,7 +931,7 @@ const ProjectModule: React.FC<ProjectModuleProps> = ({ currentLanguage }) => {
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-4 right-4 px-6 py-3 rounded-2xl text-white font-medium shadow-xl z-50 transition-all ${
+        <div className={`fixed top-4 right-4 px-6 py-3 rounded-2xl text-white font-medium shadow-xl z-[310] transition-all ${
           toast.type === 'success' ? 'bg-[#34C759]' : toast.type === 'error' ? 'bg-[#FF3B30]' : 'bg-[#007AFF]'
         }`}>
           {toast.msg}
