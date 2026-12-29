@@ -29,6 +29,8 @@ import { bilinenSayi } from '../utils/para';
 import { faturaTarihMetni } from '../utils/muhasebe/faturaUstBilgisi';
 import { oc } from '../i18n/ortak';
 import { useAppStore } from '../store/appStore';
+import { useDataStore } from '../store/dataStore';
+import { cariAdHaritasi } from '../utils/muhasebe/satislar';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
 import { isAllowed } from '../lib/rbac';
 
@@ -84,6 +86,16 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
   const xmlIndirebilir = ucKapisindanGecer(rol, 'POST /api/mikro/ebelge/xml');
   // H11: fatura BAŞLIĞI `mikroFaturalar`'dan gelir; okuyamayan rolde başlık «yüklenmemiş» değil, role KAPALIDIR.
   const baslikOkuyabilir = isAllowed(rol, 'mikroFaturalar', 'read');
+
+  // Cari adı PENCEREDE çözülür (CA1, 2026-12-29): stok hareketinden açılan faturada üretici adı bilmez, `musteri`ye cari
+  // kodunu ya da '—' koyar. Üreticinin gerçek adı ezilmez; kayıt bulunamazsa değer olduğu gibi kalır (ad uydurulmaz).
+  const cariler = useDataStore(s => s.leads);
+  const adHaritasi = useMemo(() => cariAdHaritasi(cariler), [cariler]);
+  const cariKodu = fatura.cariKod.trim();
+  const verilenAd = fatura.musteri.trim();
+  const musteriAdi = verilenAd && verilenAd !== '—' && verilenAd !== cariKodu
+    ? fatura.musteri
+    : adHaritasi.get(cariKodu) ?? fatura.musteri;
 
   /** Fatura KALEMLERİ (satırları) — Mikro Jump'ta fatura açılınca görülenin karşılığı.
    *  Başlık CARI_HESAP_HAREKETLERI'nde, satırlar STOK_HAREKETLERI'nde durur; sunucu
@@ -275,7 +287,7 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
           {satir(oc(tr).fatura_no, fatura.faturaNo || '—')}
           {satir(oc(tr).belge_no, fatura.belgeNo?.trim() || '—')}
           {satir(oc(tr).tarih, faturaTarihMetni(fatura.tarih))}
-          {satir(tr ? 'Müşteri / Cari' : 'Customer', fatura.musteri)}
+          {satir(tr ? 'Müşteri / Cari' : 'Customer', musteriAdi)}
           {satir(tr ? 'Cari kodu' : 'Account code', fatura.cariKod || '—')}
           {/* `typeof === 'number'` NaN'ı SAYI SANIYORDU: hook grubu (2026-09-18) okunamayan
               tutar/kdv/matrahı NaN yaptığından bu kontrol "biliniyor" deyip `tl(NaN)`e giriyordu.
