@@ -4,7 +4,8 @@
  * Üç eksiği kapatır:
  *  1) Açılış/devir bakiyesi — her hesap için düzenlenebilir (BankAccount.openingBalance).
  *  2) Tarihsel bakiye — seçilen tarihe kadarki hareketlerin kümülatif toplamı
- *     (açılış + o tarihe/dahil kadar bankTransactions).
+ *     (açılış + o tarihe/dahil kadar bankTransactions). Ekstre bakiyeli hesapta
+ *     bu toplam yapılmaz, ekstrenin o tarihteki bakiyesi gösterilir.
  *  3) Döviz kur değerlemesi — USD/EUR hesabın bakiyesini güncel TCMB kuruyla
  *     TRY'ye çevirir (Mikro'nun "Kur hesaplama şekli" karşılığı).
  *
@@ -17,7 +18,8 @@ import { collection, getDocs, doc, updateDoc, addDoc, deleteDoc, serverTimestamp
 import { authFetch } from '../services/authFetch';
 import { logFirestoreError, OperationType } from '../utils/firebase';
 import { paraYaz } from '../utils/currency';
-import { bugunAnahtari } from '../utils/zaman';
+import { bugunAnahtari, tarihYaz } from '../utils/zaman';
+import { isaretliTutar, tarihtekiBakiye, type TarihtekiBakiye } from '../utils/muhasebe/ekstreHareket';
 import type { BankAccount, BankTransaction, BankReportPreset } from '../types';
 import { oc } from '../i18n/ortak';
 
@@ -117,26 +119,52 @@ export default function BankBalanceReport({ currentLanguage, exchangeRates, toas
   const hasHistoricalRate = !!asOfRates && rateSource !== 'fallback' && rateSource !== '';
 
   // Her hesap için: açılış + (asOf tarihine/dahil kadar) hareket toplamı = bakiye.
+  // Ekstre bakiyeli hesapta (bakiyeli en az bir 'import' satırı) bu toplam YAPILMAZ:
+  // eksik dönemli ekstrede bankadaki bakiyeyi vermez; ekstrenin o tarihteki bakiyesi kullanılır.
   // Maliyet merkezi filtresi seçiliyse: açılış hariç (merkez-bağımsız), yalnız o
   // merkezin hareketleri gösterilir (o merkezin banka hareket toplamı).
   const rows = useMemo(() => accounts.map(acc => {
-    const opening = costCenterFilter ? 0 : (Number(acc.openingBalance) || 0);
-    const movement = txns
-      .filter(t => t.accountId === acc.id && (!t.date || t.date <= asOf) && (!acc.openingDate || !t.date || t.date >= acc.openingDate)
-        && (!costCenterFilter || t.costCenterId === costCenterFilter))
-      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    const balance = opening + movement;
+    const ekstreSatirlari = txns.filter(t => t.accountId === acc.id && t.source === 'import');
+    const ekstre: TarihtekiBakiye | null = !costCenterFilter && ekstreSatirlari.some(t => Number.isFinite(t.balance))
+      ? tarihtekiBakiye(ekstreSatirlari, asOf) : null;
+    let opening: number | null = null;
+    let movement: number | null = null;
+    let balance: number | null = null;
+    if (ekstre) {
+      if (ekstre.durum === 'biliniyor') balance = ekstre.bakiye;
+    } else {
+      opening = costCenterFilter ? 0 : (Number(acc.openingBalance) || 0);
+      movement = txns
+        .filter(t => t.accountId === acc.id && (!t.date || t.date <= asOf) && (!acc.openingDate || !t.date || t.date >= acc.openingDate)
+          && (!costCenterFilter || t.costCenterId === costCenterFilter))
+        // Tutarı ya da türü bilinmeyen satır toplama katılmaz.
+        .reduce((s, t) => { const tutar = isaretliTutar(t); return tutar === null ? s : s + tutar; }, 0);
+      balance = opening + movement;
+    }
     const cur = acc.currency || 'TRY';
     const k = rate(cur);
     // Kur yoksa TL karsiligi BILINMIYOR — 0 yazip toplama katmak da, uydurma
     // kurla carpmak da yanlis olurdu. null: hucre '—', toplam disi.
-    const tryValue = k === null ? null : balance * k;
-    return { acc, opening, movement, balance, cur, tryValue };
+    const tryValue = balance === null || k === null ? null : balance * k;
+    return { acc, ekstre, opening, movement, balance, cur, tryValue };
   }), [accounts, txns, asOf, exchangeRates, costCenterFilter]);
 
   const totalTRY = rows.reduce((s, r) => s + (r.tryValue ?? 0), 0);
-  /** TL karsiligi hesaplanamayan hesaplar — toplam EKSIK demektir, yazilmali. */
-  const kurYokSatirlar = rows.filter(r => r.tryValue === null);
+  /** TL karsiligi hesaplanamayan hesaplar — toplam EKSIK demektir, yazilmali. İki küme AYRIKTIR. */
+  const kurYokSatirlar = rows.filter(r => r.balance !== null && r.tryValue === null);
+  const bakiyeBilinmeyen = rows.filter(r => r.balance === null);
+
+  /** Ekstre bakiyeli hesabın bakiye hücresi altındaki not. */
+  const ekstreNotu = (e: TarihtekiBakiye): string => {
+    switch (e.durum) {
+      case 'biliniyor': return tr
+        ? `ekstre bakiyesi, son hareket ${tarihYaz(e.sonHareket)}`
+        : `statement balance, last movement ${tarihYaz(e.sonHareket)}`;
+      case 'oncesi': return tr ? 'bu tarih ekstrenin başlangıcından önce' : 'before the first statement date';
+      case 'eksik-donem': return tr ? 'bu tarih ekstresi olmayan dönemde' : 'no statement for this date';
+      case 'bilinmiyor': return tr ? 'ekstre bakiyesi belirlenemedi' : 'statement balance could not be determined';
+    }
+  };
 
   const saveOpening = async (acc: BankAccount) => {
     const draft = openingDraft[acc.id];
@@ -200,30 +228,35 @@ export default function BankBalanceReport({ currentLanguage, exchangeRates, toas
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {rows.map(({ acc, opening, movement, balance, cur, tryValue }) => (
+              {rows.map(({ acc, ekstre, opening, movement, balance, cur, tryValue }) => (
                 <tr key={acc.id}>
                   <td className="py-2 pr-3">
                     <p className="font-medium text-gray-800">{acc.bankName}</p>
                     <p className="text-[10px] text-gray-400">{cur}{acc.iban ? ` · ${acc.iban.slice(-4)}` : ''}</p>
                   </td>
                   <td className="py-2 pr-3 text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <input
-                        type="number" step="0.01"
-                        value={openingDraft[acc.id] ?? String(opening)}
-                        onChange={e => setOpeningDraft(d => ({ ...d, [acc.id]: e.target.value }))}
-                        className="w-24 bg-gray-50 border-none rounded-lg px-2 py-1 text-xs text-right tabular-nums focus:ring-1 focus:ring-brand"
-                      />
-                      {openingDraft[acc.id] !== undefined && (
-                        <button onClick={() => void saveOpening(acc)} className="p-1 rounded text-emerald-500 hover:bg-emerald-50" title={oc(tr).kaydet}><Save className="w-3.5 h-3.5" /></button>
-                      )}
-                    </div>
+                    {opening === null ? '—' : (
+                      <div className="flex items-center justify-end gap-1">
+                        <input
+                          type="number" step="0.01"
+                          value={openingDraft[acc.id] ?? String(opening)}
+                          onChange={e => setOpeningDraft(d => ({ ...d, [acc.id]: e.target.value }))}
+                          className="w-24 bg-gray-50 border-none rounded-lg px-2 py-1 text-xs text-right tabular-nums focus:ring-1 focus:ring-brand"
+                        />
+                        {openingDraft[acc.id] !== undefined && (
+                          <button onClick={() => void saveOpening(acc)} className="p-1 rounded text-emerald-500 hover:bg-emerald-50" title={oc(tr).kaydet}><Save className="w-3.5 h-3.5" /></button>
+                        )}
+                      </div>
+                    )}
                   </td>
-                  <td className={`py-2 pr-3 text-right tabular-nums ${movement >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fmt(movement, cur)}</td>
-                  <td className="py-2 pr-3 text-right tabular-nums font-bold">{fmt(balance, cur)}</td>
+                  <td className={`py-2 pr-3 text-right tabular-nums ${movement === null ? 'text-gray-400' : movement >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{movement === null ? '—' : fmt(movement, cur)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums font-bold">
+                    {balance === null ? '—' : fmt(balance, cur)}
+                    {ekstre && <span className="block text-[9px] text-gray-400 font-normal">{ekstreNotu(ekstre)}</span>}
+                  </td>
                   <td className="py-2 text-right tabular-nums font-bold text-gray-900">
                     {tryValue === null ? '—' : fmt(tryValue)}
-                    {cur !== 'TRY' && (() => { const k = rate(cur); return (
+                    {cur !== 'TRY' && balance !== null && (() => { const k = rate(cur); return (
                       <span className="block text-[9px] text-gray-400 font-normal">
                         {k === null ? (currentLanguage === 'tr' ? 'kur yok' : 'no rate') : `@ ${k.toFixed(4)}`}
                       </span>
@@ -246,6 +279,16 @@ export default function BankBalanceReport({ currentLanguage, exchangeRates, toas
                 {tr
                   ? `${kurYokSatirlar.length} hesabın (${[...new Set(kurYokSatirlar.map(r => r.cur))].join('/')}) kuru bulunamadı — TL karşılıkları hesaplanamadı ve TOPLAMA DAHİL DEĞİL. Kur geldiğinde otomatik düzelir.`
                   : `Exchange rate missing for ${kurYokSatirlar.length} account(s) (${[...new Set(kurYokSatirlar.map(r => r.cur))].join('/')}) — TRY values unavailable and EXCLUDED from the total. Resolves automatically once rates arrive.`}
+              </p>
+            </div>
+          )}
+          {bakiyeBilinmeyen.length > 0 && (
+            <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 mt-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p className="text-xs leading-relaxed">
+                {tr
+                  ? `${bakiyeBilinmeyen.length} hesabın bakiyesi bilinmiyor, toplama dâhil değil.`
+                  : `Balance unknown for ${bakiyeBilinmeyen.length} account(s); excluded from the total.`}
               </p>
             </div>
           )}

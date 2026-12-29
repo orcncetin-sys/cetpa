@@ -26,6 +26,7 @@ import { paraYaz, tlYaz, kisaTutar, kurFarki } from '../utils/currency';
 import { babsFormu, ciroTemeli, senaryoProjeksiyonu, kdvAnalizi, type BabsFormu } from '../utils/muhasebe/babsKdvAnaliz';
 import { sonAylarKarZarar, karZararOzeti, cubukYuzdeleri, basabas, kurEtiketi } from '../utils/muhasebe/karZarar';
 import { MUHASEBE_MENU } from '../lib/muhasebeMenu';
+import { APP_ROLES, isAllowed } from '../lib/rbac';
 import TahsilatModule from '../components/TahsilatModule';
 import UnauthorizedView from '../components/UnauthorizedView';
 import ReadOnlyBanner from '../components/ReadOnlyBanner';
@@ -283,6 +284,8 @@ export default function MuhasebePage(props: Props) {
 
   // Banka ekstresi CSV içe aktarma modalı
   const [showBankImport, setShowBankImport] = useState(false);
+  // Ekstre yükleme sunucuda `bankTransactions` yazma yetkisi ister: yetkisi olmayana düğme gösterilmez.
+  const ekstreYukleyebilir = isAllowed(APP_ROLES.find(r => r === userRole) ?? null, 'bankTransactions', 'write');
 
   // ── Mikro faturaları (KDV Mutabakat / e-Fatura Takip / Ba-Bs / Finansal Oranlar) ─
   // Bu paneller `orders` (Cetpa) okuyordu; Cetpa siparişi boş → hepsi ₺0/boş.
@@ -785,10 +788,12 @@ export default function MuhasebePage(props: Props) {
                                 <label className="text-xs font-bold text-gray-500">{oc(currentLanguage).donem}:</label>
                                 <input type="month" value={reconMonth} onChange={e => setReconMonth(e.target.value)} className="apple-input text-sm px-3 py-1.5" />
                               </div>
-                              <button onClick={() => setShowBankImport(true)} className="apple-button-secondary text-sm px-4 py-1.5 flex items-center gap-1.5 ml-auto">
-                                <Upload className="w-4 h-4" />
-                                {mc(currentLanguage).csv_ekstre_yukle}
-                              </button>
+                              {ekstreYukleyebilir && (
+                                <button onClick={() => setShowBankImport(true)} className="apple-button-secondary text-sm px-4 py-1.5 flex items-center gap-1.5 ml-auto">
+                                  <Upload className="w-4 h-4" />
+                                  {mc(currentLanguage).csv_ekstre_yukle}
+                                </button>
+                              )}
                             </div>
 
                             {/* Main reconciliation card */}

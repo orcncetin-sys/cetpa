@@ -1,5 +1,6 @@
 [
   "# requireCollectionAccess çağrıları: rota bağımsız değişkeni, gövde içi çağrı, fabrika çağrı yeri.",
+  "DELETE /api/banka/ekstre-partisi/:parti :: bankTransactions:delete",
   "GET /api/aging :: orders:read",
   "GET /api/firma-kimligi :: settings:read",
   "GET /api/luca/kontor :: eBelgeler:read",
@@ -14,6 +15,7 @@
   "GET /api/shopify/baglanti :: orders:read",
   "POST /api/ai/satinalma-ajani :: purchaseOrders:read",
   "POST /api/ai/satis-ajani :: invoices:read",
+  "POST /api/banka/ekstre-ice-aktar :: bankTransactions:write",
   "POST /api/email/order-notification :: orders:read",
   "POST /api/inventory/auto-reorder :: purchaseOrders:write",
   "POST /api/luca/fatura-gonder :: invoices:write",

@@ -1,27 +1,21 @@
 /**
- * BankStatementImportModal.tsx — Türk bankası hesap ekstresi CSV içe aktarma.
+ * BankStatementImportModal.tsx — banka hesap ekstresi (CSV) içe aktarma penceresi.
  *
- * Akış: Hesap seç → CSV yükle → kolon eşleştir (otomatik algılama) → önizleme →
- * içe aktar. Hareketler `bankTransactions` koleksiyonuna source:'import' ile
- * yazılır (AccountingModule banka hareketleri listesi otomatik gösterir).
+ * Akış: hesap seç → CSV seç → önizleme → içe aktar. Dosyayı `utils/muhasebe/ekstreOku` okur (Tarih / işaretli Tutar / Bakiye
+ * sütunları kendiliğinden bulunur); yazma sunucudadır (`services/bankaEkstreIstemcisi`: tek işlem, yinelenebilir).
+ * Okunamayan ya da kuşkulu dosyada (hatalı satır, ters işaret, belirsiz sıra, birim uyuşmazlığı) yükleme KAPALIDIR.
  *
- * Türkiye'ye özgü iki kritik nokta:
- *  - Sayı biçimi "1.234,56" (nokta binlik / virgül ondalık) → parseTRNumber
- *  - Tarih "DD.MM.YYYY" veya "DD/MM/YYYY" → ISO (YYYY-MM-DD)
- *
- * Dedup: aynı hesapta (date + amount + description) birebir eşleşen hareket
- * tekrar eklenmez (aynı ekstre iki kez yüklenirse kopya olmaz).
+ * Kapanınca içerik SÖKÜLÜR: hesap, dosya, okuma ve sonuç bir sonraki açılışa taşınmaz.
  */
-import { useState, useMemo, useEffect } from 'react';
-import { parseTRNumber, parseTRDate } from '../utils/trParse';
-import { ekstreBakiyesi, ekstreBakiyeYamasi } from '../utils/pano/raporVeriKatmani';
-import { paraYaz } from '../utils/currency';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { motion } from 'motion/react';
-import Papa from 'papaparse';
 import { X, Upload, Check, AlertCircle, Landmark } from 'lucide-react';
 import { db } from '../firebase';
-import { collection, addDoc, getDocs, query, where, serverTimestamp } from '../lib/dbClient';
-import { logFirestoreError, OperationType } from '../utils/firebase';
+import { collection, getDocs } from '../lib/dbClient';
+import { ekstreMetni, ekstreOku, metniKes, type EkstreHataNedeni, type EkstreOkuma } from '../utils/muhasebe/ekstreOku';
+import { ekstreIceAktar } from '../services/bankaEkstreIstemcisi';
+import { tutarMetni } from '../utils/muhasebe/ekstreHareket';
+import { tarihYaz } from '../utils/zaman';
 import { oc } from '../i18n/ortak';
 
 interface CostCenter { id: string; kod: string; ad: string }
@@ -33,160 +27,137 @@ interface Props {
   onClose: () => void;
   currentLanguage: 'tr' | 'en';
   bankAccounts: BankAccountLite[];
-  toast: (msg: string, type?: string) => void;
+  toast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type FieldKey = 'date' | 'description' | 'amount' | 'balance' | 'reference';
+/** Tek istekte en çok bu kadar hareket (sunucu şemasıyla aynı). */
+const EN_COK_SATIR = 5000;
 
-// Başlık adı → alan otomatik eşleme sözlüğü (Türk bankaları farklı adlar kullanır).
-const HEADER_HINTS: Record<FieldKey, string[]> = {
-  date: ['tarih', 'işlem tarihi', 'islem tarihi', 'valör', 'valor', 'date'],
-  description: ['açıklama', 'aciklama', 'işlem açıklaması', 'islem aciklamasi', 'detay', 'description'],
-  amount: ['tutar', 'işlem tutarı', 'islem tutari', 'miktar', 'amount', 'borç/alacak', 'borc/alacak'],
-  balance: ['bakiye', 'kalan', 'işlem sonrası bakiye', 'balance'],
-  reference: ['referans', 'fiş no', 'fis no', 'dekont', 'işlem no', 'islem no', 'reference'],
+const NEDEN_EN: Record<EkstreHataNedeni, string> = {
+  'tarih takvimde yok': 'date does not exist',
+  'tutar okunamadı': 'amount could not be read',
+  'bakiye okunamadı': 'balance could not be read',
+  'tarih okunamadı': 'date could not be read',
+  'tırnak işareti kapanmıyor': 'quotation mark is not closed',
 };
 
-// parseTRNumber / parseTRDate artik src/utils/trParse.ts'te — TEK KAYNAK.
-// Buradaki yerel kopyalar disa aktarilmadigi icin AccountingModule'un banka
-// CSV import'u ayni isi düz parseFloat ile yapiyordu ve tutarlari 1000x kucuk
-// yaziyordu (2026-08-22 denetim bulgusu C1).
-
-function autoDetect(headers: string[]): Record<FieldKey, string> {
-  const map = {} as Record<FieldKey, string>;
-  for (const key of Object.keys(HEADER_HINTS) as FieldKey[]) {
-    const hit = headers.find(h => HEADER_HINTS[key].some(hint => h.trim().toLowerCase().includes(hint)));
-    map[key] = hit || '';
-  }
-  return map;
+export default function BankStatementImportModal({ isOpen, ...props }: Props) {
+  return isOpen ? <EkstrePenceresi {...props} /> : null;
 }
 
-export default function BankStatementImportModal({ isOpen, onClose, currentLanguage, bankAccounts, toast }: Props) {
+function EkstrePenceresi({ onClose, currentLanguage, bankAccounts, toast }: Omit<Props, 'isOpen'>) {
   const tr = currentLanguage === 'tr';
   const [accountId, setAccountId] = useState('');
-  const [rows, setRows] = useState<Record<string, string>[]>([]);
-  const [headers, setHeaders] = useState<string[]>([]);
-  const [mapping, setMapping] = useState<Record<FieldKey, string>>({ date: '', description: '', amount: '', balance: '', reference: '' });
-  const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
+  const [dosyaAdi, setDosyaAdi] = useState('');
+  const [okuma, setOkuma] = useState<EkstreOkuma | null>(null);
+  const [okunuyor, setOkunuyor] = useState(false);
+  const [yukleniyor, setYukleniyor] = useState(false);
+  const [sonuc, setSonuc] = useState<{ ok: boolean; metin: string } | null>(null);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCenterId, setCostCenterId] = useState('');
+  /** Dosya okuması eşzamansız: yalnız SON seçilen dosyanın sonucu uygulanır. */
+  const istek = useRef(0);
 
   useEffect(() => {
-    if (!isOpen) return;
     getDocs(collection(db, 'maliyetMerkezleri'))
       .then(s => setCostCenters(s.docs.map(d => ({ id: d.id, ...(d.data() as { kod: string; ad: string }) }))))
       .catch(() => { /* maliyet merkezi opsiyonel */ });
-  }, [isOpen]);
+    // Pencere kapandıktan sonra dönen okuma atılır.
+    return () => { istek.current++; };
+  }, []);
 
   const selectedAccount = bankAccounts.find(a => a.id === accountId);
   const selectedCostCenter = costCenters.find(c => c.id === costCenterId);
+  const birim = selectedAccount?.currency || undefined;
 
-  const handleFile = (file: File | undefined) => {
+  const handleFile = async (file: File | undefined) => {
     if (!file) return;
-    setResult(null);
-    Papa.parse<Record<string, string>>(file, {
-      header: true,
-      skipEmptyLines: true,
-      complete: (res) => {
-        const hdrs = (res.meta.fields || []).filter(Boolean);
-        setHeaders(hdrs);
-        setRows(res.data);
-        setMapping(autoDetect(hdrs));
-      },
-      error: () => toast(tr ? 'CSV okunamadı.' : 'Could not read CSV.', 'error'),
-    });
+    const no = ++istek.current;
+    setSonuc(null);
+    setOkuma(null);
+    setDosyaAdi(file.name);
+    setOkunuyor(true);
+    try {
+      const okunan = ekstreOku(ekstreMetni(await file.arrayBuffer()));
+      if (no !== istek.current) return;
+      setOkuma(okunan);
+    } catch {
+      if (no !== istek.current) return;
+      toast(tr ? 'CSV okunamadı.' : 'Could not read CSV.', 'error');
+    }
+    setOkunuyor(false);
   };
 
-  const preview = useMemo(() => rows.slice(0, 5).map(r => ({
-    date: parseTRDate(r[mapping.date] || ''),
-    description: (r[mapping.description] || '').trim(),
-    amount: parseTRNumber(r[mapping.amount] || ''),
-    // Önizleme ile içe aktarma AYNI "bilinen bakiye" tanımını kullanır (hücre/sıralayıcı kuralı).
-    balance: ekstreBakiyesi(mapping.balance ? r[mapping.balance] : undefined),
-  })), [rows, mapping]);
+  const dosya = okuma && !okuma.taninmadi ? okuma : null;
 
-  const canImport = !!accountId && !!mapping.date && !!mapping.amount && rows.length > 0 && !importing;
+  /** Yüklemeyi kapatan nedenler; her biri kendi iletisiyle. */
+  const engeller: string[] = [];
+  if (selectedAccount && !birim) {
+    engeller.push(tr ? 'Banka hesabının para birimi yok; Banka & Kasa\'dan girin.' : 'This bank account has no currency; enter it under Bank & Cash.');
+  }
+  if (okuma?.taninmadi) {
+    engeller.push(okuma.neden === 'sutun'
+      ? (tr ? 'Bu dosyada Tarih, Tutar ve Bakiye sütunları bulunamadı.' : 'Date, Amount and Balance columns were not found in this file.')
+      : (tr ? 'Borç ve alacağı ayrı sütunda veren ekstre desteklenmiyor; tutarı tek sütunda (eksi / artı) veren dökümü indirin.'
+        : 'Statements with separate debit and credit columns are not supported; download one with a single signed amount column.'));
+  }
+  if (dosya) {
+    if (dosya.isaretSupheli) engeller.push(tr ? 'Tutarların işareti bakiyeyle uyuşmuyor.' : 'Amount signs do not match the balance.');
+    if (dosya.yonBelirsiz) {
+      engeller.push(tr ? 'Gün içi sıra belirlenemiyor; ekstreyi birden çok günü kapsayacak biçimde indirin.'
+        : 'The order within a day cannot be determined; download a statement that covers more than one day.');
+    }
+    if (birim && dosya.birimler.some(b => b !== birim)) {
+      engeller.push(tr ? 'Dosyadaki para birimi hesapla uyuşmuyor.' : 'The currency in the file does not match the account.');
+    }
+    if (dosya.satirlar.length === 0) engeller.push(tr ? 'Dosyada yüklenecek hareket yok.' : 'There are no movements to load in this file.');
+    if (dosya.satirlar.length > EN_COK_SATIR) {
+      engeller.push(tr ? 'En çok 5.000 hareket yüklenir; ekstreyi döneme bölün.' : 'At most 5,000 movements can be loaded; split the statement by period.');
+    }
+  }
+
+  const canImport = !!selectedAccount && !!dosya && engeller.length === 0 && dosya.hatalar.length === 0
+    && !yukleniyor && !sonuc?.ok;
 
   const handleImport = async () => {
-    if (!selectedAccount) return;
-    setImporting(true);
-    try {
-      // Dedup: bu hesabın mevcut hareketlerini çek → (date|amount|desc) anahtar seti.
-      const existingSnap = await getDocs(query(collection(db, 'bankTransactions'), where('accountId', '==', accountId)));
-      const seen = new Set<string>();
-      for (const d of existingSnap.docs) {
-        const x = d.data() as Record<string, unknown>;
-        seen.add(`${x.date}|${x.amount}|${String(x.description || '').trim().slice(0, 60)}`);
-      }
-
-      let added = 0, skipped = 0;
-      for (const r of rows) {
-        const date = parseTRDate(r[mapping.date] || '');
-        const amount = parseTRNumber(r[mapping.amount] || '');
-        const description = (r[mapping.description] || '').trim();
-        if (!date || !amount) { skipped++; continue; }
-        const key = `${date}|${amount}|${description.slice(0, 60)}`;
-        if (seen.has(key)) { skipped++; continue; }
-        seen.add(key);
-        await addDoc(collection(db, 'bankTransactions'), {
-          accountId,
-          accountName: selectedAccount.bankName,
-          date,
-          description,
-          amount,
-          type: amount >= 0 ? 'credit' : 'debit',
-          // YENİ KAYIT kuralı: bakiye bilinmiyorsa alan HİÇ YAZILMAZ. Eskiden bakiye
-          // sütunu eşlenmemiş her ekstrede TÜM hareketlere `balance: 0` yazılıyordu ve
-          // BankBalanceReport bunu "bakiye sıfır" diye okuyordu.
-          ...ekstreBakiyeYamasi(mapping.balance ? r[mapping.balance] : undefined),
-          currency: selectedAccount.currency || 'TRY',
-          reference: mapping.reference ? (r[mapping.reference] || '').trim() : '',
-          costCenterId: costCenterId || '',
-          costCenterName: selectedCostCenter ? `${selectedCostCenter.kod} ${selectedCostCenter.ad}` : '',
-          source: 'import',
-          createdAt: serverTimestamp(),
-        });
-        added++;
-      }
-      setResult({ added, skipped });
-      toast(
-        tr ? `${added} hareket eklendi${skipped ? `, ${skipped} atlandı (kopya/geçersiz)` : ''}.`
-           : `${added} transactions added${skipped ? `, ${skipped} skipped` : ''}.`,
-        'success'
-      );
-    } catch (e) {
-      logFirestoreError(e as Error, OperationType.WRITE, 'bankTransactions');
-      toast(tr ? 'İçe aktarma hatası.' : 'Import error.', 'error');
-    } finally {
-      setImporting(false);
-    }
+    if (!selectedAccount || !dosya || !canImport) return;
+    setYukleniyor(true);
+    setSonuc(null);
+    const yanit = await ekstreIceAktar({
+      accountId,
+      dosyaAdi: metniKes(dosyaAdi, 200),
+      costCenterId,
+      costCenterName: selectedCostCenter ? metniKes(`${selectedCostCenter.kod} ${selectedCostCenter.ad}`, 200) : '',
+      satirlar: dosya.satirlar,
+    }, currentLanguage);
+    const metin = !yanit.ok ? yanit.hata
+      : tr ? `${yanit.eklenen} hareket eklendi, ${yanit.zatenVar} zaten vardı.`
+        : `${yanit.eklenen} movements added, ${yanit.zatenVar} already existed.`;
+    setSonuc({ ok: yanit.ok, metin });
+    setYukleniyor(false);
+    toast(metin, yanit.ok ? 'success' : 'error');
   };
 
-  if (!isOpen) return null;
+  const kapat = () => { if (!yukleniyor) onClose(); };
 
-  const fieldLabels: Record<FieldKey, string> = {
-    date: tr ? 'Tarih *' : 'Date *',
-    amount: oc(tr).tutar_3,
-    description: oc(tr).aciklama,
-    balance: oc(tr).bakiye,
-    reference: tr ? 'Referans' : 'Reference',
-  };
+  const uyari = (metin: ReactNode) => (
+    <p className="text-[11px] text-amber-600 flex items-center gap-1"><AlertCircle className="w-3 h-3 shrink-0" />{metin}</p>
+  );
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={kapat}>
       <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }}
         className="apple-card w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-lg font-bold flex items-center gap-2"><Landmark className="w-5 h-5 text-brand" />{tr ? 'Banka Ekstresi İçe Aktar' : 'Import Bank Statement'}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400"><X className="w-4 h-4" /></button>
+          <button onClick={kapat} disabled={yukleniyor} aria-label={oc(tr).kapat} className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400 disabled:opacity-40"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="space-y-4">
           {/* 1) Hesap */}
           <div>
             <label className="text-[11px] font-bold text-[#86868B] uppercase mb-1.5 block">{tr ? '1. Banka Hesabı' : '1. Bank Account'}</label>
-            <select value={accountId} onChange={e => setAccountId(e.target.value)} className="apple-input w-full">
+            <select value={accountId} disabled={yukleniyor} onChange={e => { setAccountId(e.target.value); setSonuc(null); }} className="apple-input w-full">
               <option value="">{tr ? 'Hesap seçin…' : 'Select account…'}</option>
               {bankAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName}{a.currency ? ` (${a.currency})` : ''}</option>)}
             </select>
@@ -209,63 +180,66 @@ export default function BankStatementImportModal({ isOpen, onClose, currentLangu
             <label className="text-[11px] font-bold text-[#86868B] uppercase mb-1.5 block">{tr ? '2. CSV Dosyası' : '2. CSV File'}</label>
             <label className="flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-gray-200 text-sm font-semibold text-gray-500 hover:border-brand hover:text-brand cursor-pointer transition-colors">
               <Upload className="w-4 h-4" />
-              {rows.length > 0 ? `${rows.length} ${tr ? 'satır yüklendi' : 'rows loaded'}` : (tr ? 'CSV Seç (bankadan indirdiğiniz ekstre)' : 'Choose CSV (bank statement export)')}
-              <input type="file" accept=".csv,text/csv" className="hidden" onChange={e => { handleFile(e.target.files?.[0]); e.target.value = ''; }} />
+              {okunuyor ? (tr ? 'Okunuyor…' : 'Reading…') : dosyaAdi || (tr ? 'CSV Seç (bankadan indirdiğiniz ekstre)' : 'Choose CSV (bank statement export)')}
+              <input type="file" accept=".csv,text/csv" className="hidden" disabled={yukleniyor} onChange={e => { void handleFile(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           </div>
 
-          {/* 3) Kolon eşleştirme */}
-          {headers.length > 0 && (
-            <div>
-              <label className="text-[11px] font-bold text-[#86868B] uppercase mb-1.5 block">{tr ? '3. Kolon Eşleştirme' : '3. Column Mapping'}</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(Object.keys(fieldLabels) as FieldKey[]).map(key => (
-                  <div key={key} className="flex items-center gap-2">
-                    <span className="text-xs text-gray-500 w-24 shrink-0">{fieldLabels[key]}</span>
-                    <select value={mapping[key]} onChange={e => setMapping(m => ({ ...m, [key]: e.target.value }))} className="apple-input flex-1 text-xs py-1.5">
-                      <option value="">—</option>
-                      {headers.map(h => <option key={h} value={h}>{h}</option>)}
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {engeller.map(e => <div key={e}>{uyari(e)}</div>)}
+
+          {/* Okunamayan satırlar: ilk on tanesi */}
+          {dosya && dosya.hatalar.length > 0 && (
+            <ul className="bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-xs text-red-700">
+              {dosya.hatalar.slice(0, 10).map(h => (
+                <li key={h.satirNo}>{tr ? `Satır ${h.satirNo}: ${h.neden}` : `Line ${h.satirNo}: ${NEDEN_EN[h.neden]}`}</li>
+              ))}
+              {dosya.hatalar.length > 10 && (
+                <li>{tr ? `ve ${dosya.hatalar.length - 10} satır daha` : `and ${dosya.hatalar.length - 10} more lines`}</li>
+              )}
+            </ul>
           )}
 
-          {/* 4) Önizleme */}
-          {preview.length > 0 && mapping.date && mapping.amount && (
-            <div>
-              <label className="text-[11px] font-bold text-[#86868B] uppercase mb-1.5 block">{tr ? '4. Önizleme (ilk 5)' : '4. Preview (first 5)'}</label>
+          {/* 3) Önizleme */}
+          {dosya && dosya.satirlar.length > 0 && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#86868B] uppercase mb-1.5 block">{tr ? '3. Önizleme (ilk 5)' : '3. Preview (first 5)'}</label>
+              <p className="text-xs font-bold">{dosya.satirlar.length} {tr ? 'hareket' : 'movements'} · {tarihYaz(dosya.ilkTarih)} – {tarihYaz(dosya.sonTarih)}</p>
+              <p className="text-xs text-gray-500">{oc(tr).giris}: {tutarMetni(dosya.girisToplami, birim)} · {oc(tr).cikis}: {tutarMetni(dosya.cikisToplami, birim)}</p>
+              {birim && <p className="text-xs text-gray-500">{tr ? `Bu dosya ${birim} hesabı olarak yüklenecek.` : `This file will be loaded as a ${birim} account.`}</p>}
+              {dosya.sifirTutarli > 0 && uyari(tr ? `${dosya.sifirTutarli} sıfır tutarlı satır alınmadı` : `${dosya.sifirTutarli} zero-amount row(s) were not taken`)}
+              {dosya.zincirKirigi > 0 && uyari(tr ? `Dosyada bakiye zinciri ${dosya.zincirKirigi} yerde kopuk: arada eksik hareket olabilir.`
+                : `The balance chain is broken in ${dosya.zincirKirigi} place(s): movements may be missing in between.`)}
               <div className="border border-gray-100 rounded-xl overflow-hidden text-xs">
                 <table className="w-full">
                   <thead className="bg-gray-50 text-gray-400"><tr>
                     <th className="px-2 py-1.5 text-left">{oc(tr).tarih}</th>
                     <th className="px-2 py-1.5 text-left">{oc(tr).aciklama}</th>
                     <th className="px-2 py-1.5 text-right">{oc(tr).tutar}</th>
+                    <th className="px-2 py-1.5 text-right">{oc(tr).bakiye}</th>
                   </tr></thead>
                   <tbody className="divide-y divide-gray-50">
-                    {preview.map((p, i) => (
+                    {dosya.satirlar.slice(0, 5).map((p, i) => (
                       <tr key={i}>
-                        <td className="px-2 py-1.5 tabular-nums">{p.date}</td>
-                        <td className="px-2 py-1.5 truncate max-w-[240px]">{p.description}</td>
-                        <td className={`px-2 py-1.5 text-right tabular-nums font-bold ${p.amount >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{paraYaz(p.amount, { birim: selectedAccount?.currency })}</td>
+                        <td className="px-2 py-1.5 tabular-nums">{tarihYaz(p.tarih)}</td>
+                        <td className="px-2 py-1.5 truncate max-w-[240px]">{p.aciklama}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums font-bold ${p.tutar > 0 ? 'text-emerald-600' : 'text-red-600'}`}>{tutarMetni(p.tutar, birim)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{tutarMetni(p.bakiye, birim)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="text-[11px] text-gray-400 mt-1 flex items-center gap-1"><AlertCircle className="w-3 h-3" />{tr ? 'Pozitif tutar = gelen (alacak), negatif = giden (borç). Aynı hareket iki kez eklenmez.' : 'Positive = incoming, negative = outgoing. Duplicates skipped.'}</p>
             </div>
           )}
 
-          {result && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-sm text-emerald-700 flex items-center gap-2">
-              <Check className="w-4 h-4" />{tr ? `${result.added} hareket eklendi, ${result.skipped} atlandı.` : `${result.added} added, ${result.skipped} skipped.`}
+          {sonuc && (
+            <div className={`border rounded-xl px-3 py-2 text-sm flex items-center gap-2 ${sonuc.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-red-50 border-red-200 text-red-700'}`}>
+              {sonuc.ok ? <Check className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}{sonuc.metin}
             </div>
           )}
 
           <button onClick={() => void handleImport()} disabled={!canImport} className="apple-button-primary w-full py-3 flex items-center justify-center gap-2 disabled:opacity-40">
-            {importing ? '…' : <><Check className="w-4 h-4" />{oc(tr).ice_aktar}</>}
+            {yukleniyor ? '…' : <><Check className="w-4 h-4" />{oc(tr).ice_aktar}</>}
           </button>
         </div>
       </motion.div>

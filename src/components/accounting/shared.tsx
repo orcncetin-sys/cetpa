@@ -70,8 +70,6 @@ export const HESAP_PLANI = [
 // Bilinmeyen (null/undefined/NaN) '—' basılır — paraYaz'ın sözleşmesi; tip bunu gizlemesin diye geniş.
 export const formatTRY = (n: number | null | undefined) => paraYaz(n);
 
-export const formatCurrency = (n: number, currency: string = 'TRY') => paraYaz(n, { birim: currency });
-
 export const exportCSV = (filename: string, headers: string[], rows: (string | number)[][]) => {
   const bom = '\uFEFF';
   const csv = bom + [headers, ...rows]

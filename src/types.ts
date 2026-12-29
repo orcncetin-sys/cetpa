@@ -595,6 +595,14 @@ export interface BankTransaction {
   source: 'mikro' | 'manual' | 'import';
   costCenterId?: string;     // maliyet/sorumluluk merkezi (opsiyonel)
   costCenterName?: string;
+  /** İşlem saati (`SS:DD`); ekstre vermediyse anahtar yok. */
+  time?: string;
+  /** Aynı yüklemede, aynı gün içindeki zaman sırası (0'dan). Sunucu yazar. */
+  daySeq?: number;
+  /** Ekstre yükleme partisi kimliği (geri alma buna bakar). Sunucu yazar. */
+  importBatch?: string;
+  /** Yüklenen ekstrenin dosya adı. Sunucu yazar. */
+  importFile?: string;
   companyId?: string | null;
   createdAt?: unknown;
 }

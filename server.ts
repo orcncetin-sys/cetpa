@@ -12,6 +12,7 @@ import { opsRoutes } from "./src/server/routes/opsRoutes.js";
 import { dinlemeAnaMakinesi, dinlemeBilgisiOlustur, type DinlemeBilgisi } from "./src/server/dinlemeAdresi.js";
 // Stok kodu göçü kuru koşusu (şartname «Mikro bağlantı D» D1): kendi gövde ayrıştırıcısı genel ayrıştırıcıdan ÖNCE bağlanır.
 import { STOK_KOD_GOCU_YOLLARI, stokKodGocuGovdeAyristiricisi, stokKodGocuRoutes } from "./src/server/routes/stokKodGocuRoutes.js";
+import { EKSTRE_ICE_AKTAR_YOLU, bankaEkstreGovdeAyristiricisi, bankaEkstreRoutes } from "./src/server/routes/bankaEkstreRoutes.js";
 import { cariKodTaniRoutes } from "./src/server/routes/cariKodTaniRoutes.js";
 import { stokKodGocuAcilisTemizligi } from "./src/server/mikro/stokKodGocuUygula.js";
 import { trafikRoutes } from './src/server/routes/trafikRoutes.js';
@@ -2894,6 +2895,8 @@ async function startServer() {
   // Stok kodu göçü (şartname «Mikro bağlantı D» D1 / DH16): 2.000 satırlık onay listesi 100 KB genel sınırı aşabilir; bozuk JSON
   // 400 (genel yakalayıcı 500 verirdi). Sınırlayıcı yukarıda bağlı; rotalar aşağıda (stokKodGocuRoutes) ayrıştırıcıdan SONRA.
   app.use(STOK_KOD_GOCU_YOLLARI, ...stokKodGocuGovdeAyristiricisi());
+  // Banka ekstresi içe aktarma: 5.000 satırlık gövde 100 KB genel sınırı aşar (yalnız bu yol için 4 MB); bozuk JSON 400.
+  app.use(EKSTRE_ICE_AKTAR_YOLU, ...bankaEkstreGovdeAyristiricisi());
   app.use(express.json({ verify: hamGovdeYakala }));
 
   // ... (keep existing routes)
@@ -4613,6 +4616,12 @@ async function startServer() {
   stokKodGocuRoutes(app, {
     getPgPool: () => pgPool, requireAuth, requireMfaVerified, getUserRole, isSuperAdmin, reqCompanyId, mikroIdCozucuIds,
     writeAuditLog, broadcastDocChange, reqActor,
+  });
+
+  // Banka hareketleri ekstreden: içe aktarma (tek PG işlemi, yinelenebilir) + yükleme partisini geri alma.
+  bankaEkstreRoutes(app, {
+    getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireCollectionAccess, reqCompanyId, reqActor, sahipliDoc,
+    writeAuditLog, broadcastDocChange,
   });
 
   // Aynı VKN'li Mikro carileri ÖLÇÜSÜ (şartname «Mikro bağlantı B» B3-a; SALT OKUMA, ops jetonu): `GET /api/ops/cari-kod-tani`.

@@ -140,6 +140,38 @@ export const EmailSendSchema = z.object({
   replyTo: z.string().email().optional(),
 });
 
+// ── Banka ekstresi içe aktarma (`POST /api/banka/ekstre-ice-aktar`) ────────────────────────────────────────────────────
+// Dış nesne ve satır nesnesi `.strict()`; rota ortak `validate()` yardımcısını KULLANMAZ (gövdeden değer yankılanmasın):
+// `safeParse` + sabit 400 + ilk sorunun yolu.
+
+/** `YYYY-AA-GG`, takvimde var. */
+const ekstreTarihi = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(t => {
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+});
+/** Sonlu, en çok iki ondalıklı, mutlak değeri 1e12'den küçük. Kayan nokta eşiği KULLANILMAZ (büyük geçerli tutarları reddeder). */
+const ekstreParasi = z.number().refine(x => Number.isFinite(x) && Math.abs(x) < 1e12 && Number(x.toFixed(2)) === x);
+
+/** PostgreSQL jsonb NUL ve eşi olmayan vekil saklayamaz (işlem ortasında 500). `u` bayrağıyla tam vekil çifti eşleşmez. */
+const BOZUK_KARAKTER = /[\u0000\uD800-\uDFFF]/u;
+const ekstreMetinAlani = (enCok: number) => z.string().max(enCok).refine(s => !BOZUK_KARAKTER.test(s));
+
+export const EkstreIceAktarGovdesi = z.object({
+  accountId:      z.string().min(1).max(200),
+  dosyaAdi:       ekstreMetinAlani(200).optional(),
+  costCenterId:   ekstreMetinAlani(200).optional(),
+  costCenterName: ekstreMetinAlani(200).optional(),
+  satirlar:       z.array(z.object({
+    tarih:    ekstreTarihi,
+    saat:     z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    // Kuruşu 0 olan tutar ret (utils/muhasebe/ekstreHareket `kurus` kuralı; bu dosya yalnız zod ve yaprak sözleşmeyi içe aktarır).
+    tutar:    ekstreParasi.refine(x => Math.round(x * 100) !== 0),
+    bakiye:   ekstreParasi,
+    aciklama: ekstreMetinAlani(500),
+    referans: ekstreMetinAlani(200).optional(),
+  }).strict()).min(1).max(5000),
+}).strict();
+
 // Mağaza sipariş talebi şeması — KİMLİKSİZ uç `POST /api/magaza/siparis-talebi` (routes/magazaRoutes.ts).
 // Rota ortak `validate()` yardımcısını KULLANMAZ (400'de zod ayrıntısı döndürür); kendi `safeParse` + sabit 400.
 //  • Metinlerde `.max()` YOK: aşım ret değil KIRPMA (üst sınırı 64 KB gövde koyar; mağaza yanıtı okumuyor — ret

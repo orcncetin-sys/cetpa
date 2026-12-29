@@ -52,6 +52,9 @@ const BAYI_YETKI_UCU = ERP_UCLARI[7];
 const BAYI_HESAP_UCU = '/api/magaza-bayi/hesap';
 /** Firma kimliği ucu (GET; kimliksiz 401). */
 const FIRMA_KIMLIGI_UCU = '/api/firma-kimligi';
+/** Banka ekstresi uçları (kimliksiz 401): içe aktarma ve tünelli geri alma. */
+const EKSTRE_UCU = '/api/banka/ekstre-ice-aktar';
+const EKSTRE_PARTI_UCU = '/api/banka/ekstre-partisi/00000000-0000-4000-8000-000000000000';
 /** Belirteçsiz 401 beklenen bayi sondaları (H19; panel kalıbı). */
 const BAYI_SONDALARI = ['hesap özeti', 'liste', 'oturum', 'çıkış'];
 /** `bildirim-gonder` ucunun sorgu dizeli varyantı (2b): kimliksiz `{}` → 401 (400 = `tur` kapıdan önce ayrıştırılıyor). */
@@ -151,6 +154,9 @@ function saglikli(i: Istek): Yanit {
   // ERP kökeni: genel gövde ayrıştırıcı rotadan ÖNCE; kayıtlı rota kimliksiz isteğe 401 verir.
   if (i.yontem === 'POST' && i.yol.startsWith('/api/')) {
     if (!jsonMu(i.govde)) return json(400, { error: 'bozuk JSON' });
+    // Banka ekstresi: içe aktarma kimliksiz 401; geri alma yalnız TÜNELLİ istekte rotaya düşer (POST + X-Cetpa-Method).
+    if (i.yol === EKSTRE_UCU) return json(401, { error: 'Missing Authorization header.' });
+    if (i.yol === EKSTRE_PARTI_UCU && i.basliklar['x-cetpa-method'] === 'DELETE') return json(401, { error: 'Missing Authorization header.' });
     // Kimlik kapısı sorgu dizesinden ÖNCE: `?tur=revize` varyantı da 401.
     if (ERP_UCLARI.includes(i.yol) || i.yol === REVIZE_UCU) return json(401, { error: 'Missing Authorization header.' });
     return json(404, { error: 'yok' });
@@ -999,5 +1005,34 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — firma k
     expect(k.kod).toBe(1);
     expect(k.fail, k.cikti).toHaveLength(1);
     expect(iceren(k.fail, FIRMA_KIMLIGI_UCU, ...parcalar), k.cikti).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — banka ekstresi uçları sondası', { timeout: 60_000 }, () => {
+  const ekstreIstekleri = (): Istek[] => istekler.filter(i => i.yol === EKSTRE_UCU || i.yol === EKSTRE_PARTI_UCU);
+
+  it('sağlıklı sunucu: üç PASS; istek kümesi kapalı (bozuk gövde + `{}` + tünelli geri alma), kimlik / çerez yok', async () => {
+    const k = await post();
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(iceren(k.pass, 'gövde ayrıştırma zincirde', `${EKSTRE_UCU} (bozuk JSON -> 400)`), k.cikti).toHaveLength(1);
+    expect(iceren(k.pass, 'banka ekstresi ucu kayıtlı', `POST ${EKSTRE_UCU} (kimliksiz {} -> 401)`), k.cikti).toHaveLength(1);
+    expect(iceren(k.pass, 'banka ekstresi geri alma ucu kayıtlı', EKSTRE_PARTI_UCU, '(kimliksiz -> 401)'), k.cikti).toHaveLength(1);
+    const m = ekstreIstekleri();
+    for (const i of m) { expect(i.basliklar.authorization, i.yol).toBeUndefined(); expect(i.basliklar.cookie, i.yol).toBeUndefined(); }
+    expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${String(i.basliklar['x-cetpa-method'] ?? '-')} ${i.govde}`))).toEqual(sirali([
+      `POST ${EKSTRE_UCU} - {bozuk`, `POST ${EKSTRE_UCU} - {}`, `POST ${EKSTRE_PARTI_UCU} DELETE {}`,
+    ]));
+  });
+
+  it.each([
+    [404, 'BANKA EKSTRESİ UCU KAYITLI DEĞİL', 'BANKA EKSTRESİ GERİ ALMA UCU KAYITLI DEĞİL'],
+    [200, 'banka ekstresi ucu sondası beklenmedik yanıt: 200', 'banka ekstresi geri alma sondası beklenmedik yanıt: 200'],
+    [429, `POST ${EKSTRE_UCU} -> 429`, `${EKSTRE_PARTI_UCU} -> 429`],
+  ] as Array<[number, string, string]>)('uç %i dönerse (geçerli JSON) her biri kendi iletisiyle FAIL', async (kod, ekstreIletisi, partiIletisi) => {
+    const k = await post(i => ((i.yol === EKSTRE_UCU && jsonMu(i.govde)) || i.yol === EKSTRE_PARTI_UCU ? json(kod, { error: 'x' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(2);
+    expect(iceren(k.fail, ekstreIletisi), k.cikti).toHaveLength(1);
+    expect(iceren(k.fail, partiIletisi), k.cikti).toHaveLength(1);
   });
 });

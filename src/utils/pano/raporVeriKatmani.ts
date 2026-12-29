@@ -22,6 +22,7 @@
  *     142  depreciation: Number(d.data().birikimliAmortisman) || 0
  *   src/components/BankStatementImportModal.tsx
  *     137  balance:      mapping.balance ? parseTRNumber(…) : 0
+ *          (o günkü satır; pencere sonradan yeniden yazıldı, okuma artık `utils/muhasebe/ekstreOku`da)
  *
  * Somut arıza: RaporlarPage Mikro satış faturalarını pseudo-sipariş olarak EKLER
  * (additive birleşim — CLAUDE.md "EKLE, YERİNE KOYMA"; burada o kural DEĞİŞMEDİ) ve

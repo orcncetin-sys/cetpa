@@ -323,7 +323,7 @@ else
   # `xRoutes(app, ...)` cagrisiyla kaydolur ve o cagri zincirde yanlis yere
   # konabilir. 2026-08-24'te kirilan yalniz mikro grubuydu; digerleri dogruydu
   # ve tek sondali kontrol bu farki goremezdi.
-  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu /api/istemci-hatasi}"
+  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu /api/istemci-hatasi /api/banka/ekstre-ice-aktar}"
   for BODY_PROBE in $BODY_PROBES; do
     PCODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
       -X POST -H 'Content-Type: application/json' --data-binary '{bozuk' \
@@ -405,6 +405,32 @@ else
     404) fail "FİRMA KİMLİĞİ UCU KAYITLI DEĞİL: GET $FIRMA_PROBE -> 404 (server.ts: firmaKimligiRoutes(app, …) çağrısı / uç adı)" ;;
     429) fail "GET $FIRMA_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
     *)   fail "firma kimliği ucu sondası beklenmedik yanıt: $FKKOD (GET $FIRMA_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
+  # 4d-3) BANKA EKSTRESİ UÇLARI KAYITLI MI? (içe aktarma + yükleme partisini geri alma)
+  #
+  # İki uç da rota MODÜLÜNDE kayıtlı (`bankaEkstreRoutes(app, …)`), adım 3 onları göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik
+  # kapısı arkasında · 404 = uç deploy'da YOK. Geri alma TÜNELLİ sorulur (POST + X-Cetpa-Method: DELETE; IIS düz DELETE'i keser).
+  # Kayıt yazmaz / silmez (kimlik kapısı veritabanından ÖNCE reddeder).
+  EKSTRE_PROBE="/api/banka/ekstre-ice-aktar"
+  EKKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+    -X POST -H 'Content-Type: application/json' --data-binary '{}' \
+    "$BASE_URL$EKSTRE_PROBE" 2>/dev/null || echo 000)
+  case "$EKKOD" in
+    401) pass "banka ekstresi ucu kayıtlı ve kimlik kapısı arkasında: POST $EKSTRE_PROBE (kimliksiz {} -> 401)" ;;
+    404) fail "BANKA EKSTRESİ UCU KAYITLI DEĞİL: POST $EKSTRE_PROBE -> 404 (server.ts: bankaEkstreRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "POST $EKSTRE_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "banka ekstresi ucu sondası beklenmedik yanıt: $EKKOD (POST $EKSTRE_PROBE; 200/400/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+  PARTI_PROBE="/api/banka/ekstre-partisi/00000000-0000-4000-8000-000000000000"
+  EPKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+    -X POST -H 'X-Cetpa-Method: DELETE' -H 'Content-Type: application/json' --data-binary '{}' \
+    "$BASE_URL$PARTI_PROBE" 2>/dev/null || echo 000)
+  case "$EPKOD" in
+    401) pass "banka ekstresi geri alma ucu kayıtlı ve kimlik kapısı arkasında: DELETE (tünelli) $PARTI_PROBE (kimliksiz -> 401)" ;;
+    404) fail "BANKA EKSTRESİ GERİ ALMA UCU KAYITLI DEĞİL: DELETE (tünelli) $PARTI_PROBE -> 404 (server.ts: bankaEkstreRoutes(app, …) çağrısı / uç adı / yöntem tüneli)" ;;
+    429) fail "DELETE (tünelli) $PARTI_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "banka ekstresi geri alma sondası beklenmedik yanıt: $EPKOD (DELETE tünelli $PARTI_PROBE; 200/400/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
   # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)

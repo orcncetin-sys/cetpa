@@ -12,14 +12,15 @@ import { render, screen } from '@testing-library/react';
 import BankaTab from './BankaTab';
 import { ac } from '../../i18n/accounting';
 import { oc } from '../../i18n/ortak';
-import type { BankAccount } from '../../types';
+import { paraYaz } from '../../utils/currency';
+import type { BankAccount, BankTransaction } from '../../types';
 
 const HESAP: BankAccount = {
   id: 'g-yeni', bankName: 'İŞ BANKASI', branch: '', accountHolder: '', accountNumber: '', iban: '',
   currency: 'TRY', balance: Number.NaN, accountType: 'Vadesiz',
 };
 
-function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>, tryBalance: number, modal: { duzenlenen: BankAccount | null } | null = null) {
+function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>, tryBalance: number, modal: { duzenlenen: BankAccount | null } | null = null, hareketler: BankTransaction[] = []) {
   const bos = vi.fn();
   return render(
     <BankaTab
@@ -31,7 +32,7 @@ function ciz(dil: 'tr' | 'en', bilinmeyen: Record<'TRY' | 'USD' | 'EUR', number>
       openEditBank={bos} deleteBank={bos} mikroEnabled={false} mikroConnected={false}
       bankTxLastPull={null} pullBankTransactions={bos}
       bankTxPulling={false} bankTxSearch="" setBankTxSearch={bos} bankTxFilter="all" setBankTxFilter={bos}
-      bankTransactions={[]} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
+      bankTransactions={hareketler} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
       showBankModal={modal !== null} setShowBankModal={bos} editingBank={modal?.duzenlenen ?? null}
       bankForm={{ bankName: '', branch: '', accountHolder: '', accountNumber: '', iban: '', currency: 'TRY', balance: '', accountType: 'Vadesiz' }}
       setBankForm={bos} saveBank={bos}
@@ -93,5 +94,26 @@ describe('BankaTab · «Oto Sync» düğmesi kalktı (O3-2)', () => {
       e.isDirectory() ? gez(join(d, e.name)) : /\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [join(d, e.name)] : []);
     const bulunan = gez(kok).filter(f => /bankTxAutoSync|setBankTxAutoSync|oto_sync|otomatik_senkronizasyon/.test(readFileSync(f, 'utf8')));
     expect(bulunan).toEqual([]);
+  });
+});
+
+// Şartname «Banka hareketleri ekstreden» BE9: ekstre satırı tutarı İŞARETLİ yazar; işaret `type`'tan, tutar mutlak basılır.
+describe('BankaTab · hareket tutarı tek işaretle (BE9)', () => {
+  const hareket = (id: string, amount: number, type: BankTransaction['type']): BankTransaction => ({
+    id, accountId: 'g-yeni', accountName: 'Örnek Banka', date: '2026-03-02', description: id, amount, type, currency: 'TRY', source: 'import',
+  });
+  const tutarHucresi = (aciklama: string) => screen.getByText(aciklama, { selector: 'td' }).closest('tr')?.querySelectorAll('td')[4]?.textContent;
+
+  it('işaretli borç ve mutlak borç «−₺…» (çift eksi yok); alacak «+₺…»; tutarı bilinmeyen «—»', () => {
+    ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0, null, [
+      hareket('isaretli-borc', -250, 'debit'),
+      hareket('mutlak-borc', 250, 'debit'),
+      hareket('alacak', 250, 'credit'),
+      hareket('tutarsiz', Number.NaN, 'debit'),
+    ]);
+    expect(tutarHucresi('isaretli-borc')).toBe(`−${paraYaz(250)}`);
+    expect(tutarHucresi('mutlak-borc')).toBe(`−${paraYaz(250)}`);
+    expect(tutarHucresi('alacak')).toBe(`+${paraYaz(250)}`);
+    expect(tutarHucresi('tutarsiz')).toBe('—');
   });
 });

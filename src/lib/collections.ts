@@ -216,11 +216,17 @@ export const BAKIYE_TURETILEN_ALANLAR = ['bakiyeKaynagi', 'bakiyeZamani', 'bakiy
  *     (server/mikro/bankaKasaBakiye). 0 → null geçişi ve elle değer koruması (BH2) bu alanlara dayanır; istemci yazabilseydi
  *     korumayı aşardı. Elle açılan hesap bu alanları hiç taşımaz. `balance` / `bakiye` LİSTEYE ALINMAZ: elle hesapta istemcinin
  *     meşru değeridir (Mikro hesabında form kilitler, BH20 bilinçli kabul).
+ *
+ * 2026-12-29 (şartname «banka hareketleri ekstreden» BE1):
+ *   • `bankTransactions.importBatch` / `importFile` / `daySeq`: ekstre yüklemesinin parti izi ve gün içi sırası. Geri alma ucu
+ *     parti kimliğine güvenir; istemci yazabilseydi başka satırları bir partiye katabilirdi. Tek yazıcı / silici doğrudan SQL
+ *     (server/routes/bankaEkstreRoutes).
  */
 export const SUNUCU_TURETILEN_ALANLAR: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
   ['orders', [FATURA_GONDERIM_ALANI, 'ettn', TAKIP_KODU_ALANI, 'lucaSynced', 'lucaFaturaNo', 'lucaSyncedAt', MF_KAYNAKSIZ_ALANI, MF_KAYNAKSIZ_GORULDU_ALANI]],
   ['bankAccounts', BAKIYE_TURETILEN_ALANLAR],
   ['kasalar', BAKIYE_TURETILEN_ALANLAR],
+  ['bankTransactions', ['importBatch', 'importFile', 'daySeq']],
 ]);
 
 /**

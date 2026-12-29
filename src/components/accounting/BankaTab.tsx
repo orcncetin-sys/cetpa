@@ -3,6 +3,7 @@ import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, Al
 import { type BankAccount, type BankTransaction } from '../../types';
 import { SortHeader, formatTRY, type AccountingT } from './shared';
 import { paraYaz } from '../../utils/currency';
+import { isaretliTutar } from '../../utils/muhasebe/ekstreHareket';
 import { bilinenSayi, sayiSirala } from '../../utils/para';
 import { mikroHesabiMi } from '../../utils/muhasebe/bankaHesap';
 import { oc } from '../../i18n/ortak';
@@ -330,7 +331,10 @@ export default function BankaTab({
                       </td>
                     </tr>
                   );
-                  return filtered.map(tx => (
+                  return filtered.map(tx => {
+                    // İşaret `type`'tan, tutar mutlak: ekstre satırı işaretli, Mikro satırı mutlak yazar (çift eksi basılmasın).
+                    const isaretli = isaretliTutar(tx);
+                    return (
                     <tr key={tx.id} className="border-b border-gray-50 hover:bg-gray-50/60 transition-colors">
                       <td className="px-4 py-3 text-sm font-mono text-gray-500 whitespace-nowrap">{tx.date}</td>
                       <td className="px-4 py-3 text-sm text-gray-700">{tx.accountName || '—'}</td>
@@ -342,13 +346,14 @@ export default function BankaTab({
                         </span>
                       </td>
                       <td className={`px-4 py-3 text-sm font-semibold text-right whitespace-nowrap ${tx.type === 'credit' ? 'text-green-600' : 'text-red-500'}`}>
-                        {tx.type === 'debit' ? '−' : '+'}{paraYaz(tx.amount, { birim: tx.currency })}
+                        {isaretli === null ? '—' : `${isaretli < 0 ? '−' : '+'}${paraYaz(Math.abs(isaretli), { birim: tx.currency })}`}
                       </td>
                       <td className="px-4 py-3 text-sm text-right text-gray-600 whitespace-nowrap">
                         {paraYaz(tx.balance, { birim: tx.currency })}
                       </td>
                     </tr>
-                  ));
+                    );
+                  });
                 })()}
               </tbody>
             </table>

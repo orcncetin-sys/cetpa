@@ -16,6 +16,8 @@
   "POST /api/ai/satis-ajani :: dis-sistem :: POST /api/ai/satis-ajani",
   "GET /api/ai/status :: dis-sistem :: GET /api/ai/status",
   "POST /api/ai/test :: dis-sistem :: POST /api/ai/test",
+  "POST /api/banka/ekstre-ice-aktar :: ic-yazma :: POST /api/banka/ekstre-ice-aktar",
+  "DELETE /api/banka/ekstre-partisi/:parti :: ic-yazma :: DELETE /api/banka/ekstre-partisi/:parti",
   "GET /api/db/:coll :: db-okuma :: GET orders",
   "POST /api/db/:coll :: db-yazma :: POST orders",
   "DELETE /api/db/:coll/:id :: db-yazma :: DELETE orders",

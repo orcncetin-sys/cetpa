@@ -28,7 +28,8 @@ describe("broadcastDocChange(…, 'delete', …) etiketsiz çağrılmaz", () => 
       }
     }
     expect(suclu).toEqual([]);
-    // Kahin: tarayıcı gerçekten silme yayınlarını görüyor (pgShim.delete + server.ts DELETE + ops istisnası).
-    expect(silmeYayini).toBe(3);
+    // Kahin: tarayıcı gerçekten silme yayınlarını görüyor (pgShim.delete + server.ts DELETE + ops istisnası + banka ekstresi
+    // yüklemesini geri alma ucu).
+    expect(silmeYayini).toBe(4);
   });
 });

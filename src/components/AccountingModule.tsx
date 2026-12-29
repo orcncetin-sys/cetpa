@@ -24,7 +24,7 @@ import { irsaliyeToplami, irsaliyeToplamYamasi, adediBilinmeyenKalem, depodakiAd
 import { type MuhasebeMenuItem, type MuhasebeTarget } from '../lib/muhasebeMenu';
 import DekontModal from './DekontModal';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
-// SortHeader / formatTRY / formatCurrency / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
+// SortHeader / formatTRY / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
 import { formatTRY, HESAP_PLANI } from './accounting/shared';
 import CeklerTab from './accounting/CeklerTab';
 import CalisanlarTab from './accounting/CalisanlarTab';
@@ -45,6 +45,8 @@ import BankaTab from './accounting/BankaTab';
 import GidenIrsaliyeTab from './accounting/GidenIrsaliyeTab';
 import GelenIrsaliyeTab from './accounting/GelenIrsaliyeTab';
 import BankaHareketleriTab from './accounting/BankaHareketleriTab';
+import BankStatementImportModal from './BankStatementImportModal';
+import { APP_ROLES, isAllowed } from '../lib/rbac';
 import GelirTablosuTab from './accounting/GelirTablosuTab';
 import FaturalarTab from './accounting/FaturalarTab';
 import { motion, AnimatePresence } from 'motion/react';
@@ -279,6 +281,14 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [bankTxPulling, setBankTxPulling] = useState(false);
   const [bankTxLastPull, setBankTxLastPull] = useState<string | null>(null);
 
+  // «Banka Hareketleri» sekmesi: banka verisi yalnız dinleyicilerin açıldığı yetkide vardır; «hazır» = İKİ dinleyicinin de ilk
+  // görüntüsü geldi (gelmeden «hareket yok» / «silinmiş hesap» yazılmaz). Düğme yetkisi tablodan (rbac), rol listesi elle yazılmaz.
+  const [bankaHesaplariGeldi, setBankaHesaplariGeldi] = useState(false);
+  const [bankaHareketleriGeldi, setBankaHareketleriGeldi] = useState(false);
+  const [ekstrePenceresiAcik, setEkstrePenceresiAcik] = useState(false);
+  const bankaVerisiAcik = Boolean(isAuthenticated && userRole);
+  const bankaRolu = APP_ROLES.find(r => r === userRole) ?? null;
+
   // Journal Entries
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [showJournalModal, setShowJournalModal] = useState(false);
@@ -410,10 +420,6 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [waybillType, setWaybillType] = useState<'giden' | 'gelen'>('giden');
 
   // e-Fatura States
-  // Mikro Bank Movements
-  const [mikroBankMovements, setMikroBankMovements] = useState<any[]>([]);
-  const [mikroBankLoading, setMikroBankLoading] = useState(false);
-  const [mikroBankLastSync, setMikroBankLastSync] = useState<string | null>(null);
   const [showErpConfig, setShowErpConfig] = useState(false); // ERP bağlantı ayarları formu (Mikro/Luca kimlik)
   const [erpConfigSaving, setErpConfigSaving] = useState<'mikro' | 'luca' | null>(null);
 
@@ -574,7 +580,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       // 2) CSV BÖLME: `line.split(',')` alıntı içindeki ondalık virgülü de
       //    ayraç sayıp `"1.234,56"` alanını sayının ortasından bölüyordu;
       //    üstelik sonraki tüm kolonlar bir sağa kayıyordu. Artık PapaParse
-      //    (projede zaten var, BankStatementImportModal onu kullanıyor).
+      //    (projede zaten var, utils/muhasebe/ekstreOku onu kullanıyor).
       // 3) ÇİFT TARAFLI KAYIT (C2): fiş tek taraflı yazılıyordu
       //    (borc=X, alacak=0). Elle giriş formu `|borç-alacak| > 0.01` ise
       //    reddediyor — yani import, formun dayattığı muhasebe kuralını
@@ -651,6 +657,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     if (!isAuthenticated || !userRole) return;
     const unsub = onSnapshot(collection(db, 'bankAccounts'), snap => {
       setBankAccounts(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as BankAccount))));
+      setBankaHesaplariGeldi(true);
     }, (error) => logFirestoreError(error, OperationType.LIST, 'bankAccounts'));
     return unsub;
   }, [isAuthenticated, userRole]);
@@ -659,7 +666,10 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     if (!isAuthenticated || !userRole) return;
     const unsub = onSnapshot(
       query(collection(db, 'bankTransactions')),
-      snap => setBankTransactions(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as BankTransaction)))),
+      snap => {
+        setBankTransactions(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as BankTransaction))));
+        setBankaHareketleriGeldi(true);
+      },
       () => {}
     );
     return unsub;
@@ -808,36 +818,6 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     void setDoc(doc(db, 'settings', 'workingCapital'), { ...wcYazilabilir(next), updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
     const tutarsiz = alacak.bilinmeyen + stok.bilinmeyen;
     if (tutarsiz > 0) showToast(currentLanguage === 'tr' ? `${tutarsiz} kayıt tutarsız — ilgili alan ön-doldurulmadı.` : `${tutarsiz} records have unknown amounts — the affected field was not prefilled.`, 'info');
-  };
-
-  const handleSyncMikroBank = async () => {
-    if (!mikroEnabled || !mikroAccessToken) {
-      showToast(ac(currentLanguage).mikro_erp_entegrasyonu_aktif_degil, 'error');
-      return;
-    }
-    setMikroBankLoading(true);
-    try {
-      const config: MikroConfig = {
-        endpoint: mikroEndpoint,
-        accessToken: mikroAccessToken,
-        enabled: mikroEnabled
-      };
-      const res = await pullBankMovementsFromMikro({}, config) as { notImplemented?: boolean; Data?: unknown[] };
-      if (res?.notImplemented) {
-        showToast(ac(currentLanguage).mikro_jumpbulut_api_sinde_banka_hareketi_servisi, 'info');
-      } else if (res?.Data) {
-        setMikroBankMovements(res.Data as never[]);
-        setMikroBankLastSync(new Date().toLocaleString());
-        showToast(ac(currentLanguage).banka_hareketleri_basariyla_cekildi, 'success');
-      } else {
-        showToast(ac(currentLanguage).hareket_bulunamadi, 'info');
-      }
-    } catch (err) {
-      console.error(err);
-      showToast(ac(currentLanguage).mikro_api_hatasi, 'error');
-    } finally {
-      setMikroBankLoading(false);
-    }
   };
 
   const saveMikroConfig = async () => {
@@ -2476,19 +2456,23 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         </motion.div>
       )}
 
-      {/* ── Banka Hareketleri (Mikro) ── */}
+      {/* ── Banka Hareketleri (ekstre + Mikro + elle) ── */}
       {accountingTab === 'banka_hareketleri' && (
         <BankaHareketleriTab
-          t={t} currentLanguage={currentLanguage} mikroBankLastSync={mikroBankLastSync}
+          t={t} currentLanguage={currentLanguage}
+          veriAcik={bankaVerisiAcik} hazir={bankaHesaplariGeldi && bankaHareketleriGeldi}
+          yukleyebilir={bankaVerisiAcik && isAllowed(bankaRolu, 'bankTransactions', 'write')}
+          silebilir={bankaVerisiAcik && isAllowed(bankaRolu, 'bankTransactions', 'delete')}
+          bankAccounts={bankAccounts} bankTransactions={bankTransactions}
+          onEkstreYukle={() => setEkstrePenceresiAcik(true)} toast={showToast}
           showErpConfig={showErpConfig} setShowErpConfig={setShowErpConfig}
-          handleSyncMikroBank={handleSyncMikroBank} mikroBankLoading={mikroBankLoading}
           mikroEnabled={mikroEnabled} setMikroEnabled={setMikroEnabled}
           mikroAccessToken={mikroAccessToken} setMikroAccessToken={setMikroAccessToken}
           mikroEndpoint={mikroEndpoint} setMikroEndpoint={setMikroEndpoint}
           erpConfigSaving={erpConfigSaving} setErpConfigSaving={setErpConfigSaving} saveMikroConfig={saveMikroConfig}
           lucaEnabled={lucaEnabled} setLucaEnabled={setLucaEnabled} lucaApiKey={lucaApiKey} setLucaApiKey={setLucaApiKey}
           lucaCompanyId={lucaCompanyId} setLucaCompanyId={setLucaCompanyId} lucaBaseUrl={lucaBaseUrl} setLucaBaseUrl={setLucaBaseUrl}
-          saveLucaConfig={saveLucaConfig} mikroBankMovements={mikroBankMovements}
+          saveLucaConfig={saveLucaConfig}
         />
       )}
 
@@ -2502,6 +2486,11 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         />
       )}
 
+
+      <BankStatementImportModal
+        isOpen={ekstrePenceresiAcik} onClose={() => setEkstrePenceresiAcik(false)}
+        currentLanguage={currentLanguage} bankAccounts={bankAccounts} toast={showToast}
+      />
 
       {faturaDetay && (
         <MikroFaturaDetay

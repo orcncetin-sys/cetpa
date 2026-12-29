@@ -2,7 +2,7 @@
  * trParse.ts — Türkçe biçimli sayı/tarih/CSV ayrıştırma. TEK KAYNAK.
  *
  * NEDEN AYRI DOSYA (2026-08-22 denetim bulgusu C1): `parseTRNumber` ve
- * `parseTRDate` yalnız `BankStatementImportModal.tsx` içinde, dışa
+ * `parseTRDate` o tarihte yalnız ekstre içe aktarma penceresinin içinde, dışa
  * aktarılmadan duruyordu. Aynı işi yapması gereken ikinci bir yol —
  * AccountingModule'ün banka CSV import'u — düz `parseFloat` kullanıyordu:
  *
@@ -11,8 +11,9 @@
  *
  * Yani bir ekstre satırı 12.500,00 ₺ ise muhasebe fişine 12,5 ₺ yazılıyordu.
  * Para ayrıştırması iki yerde iki farklı şekilde yapıldığı sürece bu hata
- * geri gelir; bu yüzden ayrıştırıcı buraya taşındı ve iki çağıran da bunu
- * kullanıyor.
+ * geri gelir; bu yüzden ayrıştırıcı buraya taşındı. Bugün: ekstre okuyucusu
+ * (`utils/muhasebe/ekstreOku`) sayıyı `raporVeriKatmani.ekstreBakiyesi` üzerinden
+ * buraya verir; `parseTRDate`'i AccountingModule'ün yevmiye yolu kullanır.
  */
 
 /** "1.234,56" → 1234.56 (Türk biçimi). "5.000" → 5000 (binlik), "5,75" → 5.75. */
@@ -52,7 +53,7 @@ export function parseTRDate(raw: string): string {
 
 // NOT: CSV SATIR BÖLME BURADA YOK — bilinçli.
 // Alıntı-farkında bölme için projede zaten `papaparse` var
-// (BankStatementImportModal onu kullanıyor). Elle yazılmış ikinci bir bölücü,
+// (utils/muhasebe/ekstreOku onu kullanıyor). Elle yazılmış ikinci bir bölücü,
 // köşe durumlarında (kaçırılmış alıntı, gömülü satır sonu, BOM, ayraç sezimi)
 // Papa'nın yıllardır çözdüğü işi yeniden çözmek zorunda kalır. AccountingModule'ün
 // banka CSV import'u da bu yüzden Papa'ya bağlandı (2026-08-22, C1 ile aynı blok).
