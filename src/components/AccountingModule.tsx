@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Papa from 'papaparse';
 import { eslesir } from '../utils/arama';
 import { parseTRNumber, parseTRDate } from '../utils/trParse';
-import { tlYaz } from '../utils/currency';
+import { paraYaz, tlYaz } from '../utils/currency';
 import { bilinenSayi, ekranTutari, sayiSirala, tamTutar } from '../utils/para';
 import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari as mikroSatisSatirlariHesapla,
@@ -17,7 +17,7 @@ import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
 import type { KartDokumuDurumu, KartDokumuYaniti } from '../utils/muhasebe/kartDokumu';
 import { authFetch } from '../services/authFetch';
-import { bankaKayitGovdesi, dovizBakiyeleri, gizlemeEngeli, gorunurHesapMi, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
+import { bankaKayitGovdesi, dovizBakiyeleri, gizlemeEngeli, gorunurHesapMi, hareketleriAyikla, mikroHesabiMi } from '../utils/muhasebe/bankaHesap';
 import { gorunenBakiyeler } from '../utils/muhasebe/ekstreHareket';
 import { mikroCarileriAyir, bakiyeliCariKodlari, cariKarsilastirici, cariEslesir, cariKodu, musteridenTedarikci } from '../utils/muhasebe/cariImport';
 // Hesap tek kaynakta (utils/muhasebe/isletmeSermayesi.ts) — ön-doldurmanın alacak süzgeci (odemeTakipli)
@@ -949,6 +949,40 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       variant: 'danger',
     });
     if (!ok) return;
+    try {
+      await deleteDoc(doc(db, 'bankAccounts', id));
+      showToast(t.accountDeleted);
+    } catch (error) {
+      logFirestoreError(error, OperationType.DELETE, `bankAccounts/${id}`);
+      showToast(t.deleteError, 'error');
+    }
+  };
+
+  // Kartı Mikro'dan silinmiş hesabı silme (şartname «Mikro'dan kalkan hesap» MK5). `deleteBank` (elle hesap) ayrıdır.
+  // Onaydan önce ve sonra çağrılır: silinebilirse hesabın güncel kaydını verir.
+  const silinecekKalkanHesap = (id: string): BankAccount | null => {
+    const son = bankaSonVeri.current;
+    const hesap = son.bankAccounts.find(a => a.id === id);
+    if (!hesap || !mikroHesabiMi(hesap) || hesap.mikrodaYok !== true) return null;
+    if (!son.bankaHareketleriGeldi) { showToast(t.banka_silinemez_yukleniyor, 'error'); return null; }
+    if (son.bankTransactions.some(h => h.accountId === id)) { showToast(t.banka_silinemez_hareket, 'error'); return null; }
+    return hesap;
+  };
+
+  const kalkanHesabiSil = async (id: string) => {
+    const hesap = silinecekKalkanHesap(id);
+    if (!hesap) return;
+    // Kayıtlı bakiye silmeye engel değildir (kaynağı kalktı); sıfırdan farklı bilinen değer onayda söylenir.
+    const tutarlar = ([[hesap.balance, t.banka_sil_bakiyesi], [hesap.openingBalance, t.banka_sil_acilis_bakiyesi]] as const)
+      .filter(([deger]) => bilinenSayi(deger) && Number(deger) !== 0)
+      .map(([deger, etiket]) => etiket(paraYaz(deger, { birim: hesap.currency })));
+    const ok = await confirmAction({
+      title: ac(currentLanguage).hesabi_sil,
+      message: [t.confirmDeleteAccount, ...tutarlar].join(' '),
+      confirmLabel: oc(currentLanguage).sil,
+      variant: 'danger',
+    });
+    if (!ok || !silinecekKalkanHesap(id)) return;
     try {
       await deleteDoc(doc(db, 'bankAccounts', id));
       showToast(t.accountDeleted);
@@ -2028,6 +2062,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           displayedAccounts={displayedAccounts} openEditBank={openEditBank} deleteBank={deleteBank}
           gizliHesaplar={gizliHesaplar}
           onGizle={bankaYazabilir ? acc => { void gizleBank(acc); } : undefined}
+          onMikrodaYokSil={bankaVerisiAcik && isAllowed(bankaRolu, 'bankAccounts', 'delete') ? acc => { void kalkanHesabiSil(acc.id); } : undefined}
           onGeriGetir={bankaYazabilir ? id => { void bankaGizliYaz(id, false); } : undefined}
           mikroEnabled={mikroEnabled} mikroConnected={mikroConnected}
           bankTxLastPull={bankTxLastPull}

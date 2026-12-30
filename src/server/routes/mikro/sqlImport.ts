@@ -705,7 +705,8 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
       if (!C.getAdminDb()) return null;
       // Var olan hesaplar BİR KEZ okunur (demirbaş deseni): çözücü aynı id'lerden kurulur (ikinci okuma yok) ve bakiye
       // kararı bunlara bakar (aşağıda). Yabancı kiracının belgesi «var olan» SAYILMAZ (etiketsiz eski kayıt sayılır).
-      const mevcutBankaIdleri = new Set(bizimBelgeIdleri(await C.tenantSnap('bankAccounts', companyId), companyId));
+      const bankaSnap = await C.tenantSnap('bankAccounts', companyId);
+      const mevcutBankaIdleri = new Set(bizimBelgeIdleri(bankaSnap, companyId));
       const bankaId = C.mikroIdCozucuIds(mevcutBankaIdleri, companyId);
       // Alan adları çalışma anında bulunur — tahmin yok, bulunamazsa bildirilir.
       // Ad ve hesap numarası TAM sütun adıyla seçilir (BA1 / BA2), gevşek yedek YOK: `ban_.*ad` «vade» içindeki «ad» ile
@@ -715,12 +716,14 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
       const noKey  = findKey(ornek, /ban_no$/i) ?? findKey(ornek, /ban_kod/i);
       const hspKey = findKey(ornek, /^ban_(hesapno|hesap_no)$/i);
       if (!adKey) return `banka adı alanı bulunamadı — bankAccounts'a yazılmadı`;
-      let batch = C.getAdminDb().batch(); let ops = 0, n = 0;
+      let batch = C.getAdminDb().batch(); let ops = 0, n = 0, kimliksiz = 0;
+      const yazilanIdler = new Set<string>();
       for (const r of rows) {
         const guidKey = findKey(r, /_Guid$/i);
         const id = guidKey && r[guidKey] ? String(r[guidKey]) : null;
-        if (!id) continue;
+        if (!id) { kimliksiz++; continue; }
         const belgeId = bankaId(id);
+        yazilanIdler.add(belgeId);
         batch.set(C.getAdminDb().collection('bankAccounts').doc(belgeId), {
           companyId,
           bankName:      String(r[adKey] ?? '').trim() || `Banka ${noKey ? r[noKey] : ''}`.trim(),
@@ -737,12 +740,31 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
           // Mikro hesap kodu (şartname «Mikro bağlantı B» § 3.4): gece bakiye adımı hareketleri bu kodla eşler. Alan bulunamazsa YAZILMAZ.
           ...mikroKodAlani(noKey ? r[noKey] : undefined),
           source: 'mikro', syncedAt: pgServerTimestamp(),
+          mikrodaYok: false,   // kart Mikro'ya geri geldiyse işaret kalkar
         }, { merge: true });
         n++;
         if (++ops >= 450) { await batch.commit(); batch = C.getAdminDb().batch(); ops = 0; }
       }
+      // Kartı Mikro'dan silinen hesap SİLİNMEZ, işaretlenir (şartname «Mikro'dan kalkan hesap» MK1–MK3). Yalnız BU kiracının
+      // Mikro hesapları (etiketsiz hariç). `update`: arada silinen belge yeniden doğmaz.
+      const mikroHesaplari = bankaSnap.docs.filter(h => h.data().companyId === companyId && h.data().source === 'mikro');
+      const kalkanlar = mikroHesaplari.filter(h => !yazilanIdler.has(String(h.id)));
+      const adaylar = kalkanlar.filter(h => h.data().mikrodaYok !== true);
+      // Liste güvenilir değilse yeni işaret yok: kimliksiz satır, sayfalanmış okuma ya da hiç eşleşmeme (başka veritabanı).
+      const durdu = adaylar.length > 0
+        && (kimliksiz > 0 || rows.length >= 500 || !mikroHesaplari.some(h => yazilanIdler.has(String(h.id))));
+      let isaretli = kalkanlar.length - adaylar.length;
+      for (const h of durdu ? [] : adaylar) {
+        batch.update(C.getAdminDb().collection('bankAccounts').doc(String(h.id)), { mikrodaYok: true, mikrodaYokTarihi: pgServerTimestamp() });
+        isaretli++;
+        if (++ops >= 450) { await batch.commit(); batch = C.getAdminDb().batch(); ops = 0; }
+      }
       if (ops > 0) await batch.commit();
-      return `${n} banka bankAccounts'a yazıldı (${adKey})`;
+      return [
+        `${n} banka bankAccounts'a yazıldı (${adKey})`,
+        ...(isaretli > 0 ? [`${isaretli} hesap Mikro'da artık yok`] : []),
+        ...(durdu ? [`Mikro'da olmayan hesaplar işaretlenmedi: liste güvenilir okunamadı`] : []),
+      ].join(' · ');
     },
   });
   // 5. Kasalar → mikroKasalar (ham) + kasalar (temiz) — bkz. banka gerekçesi

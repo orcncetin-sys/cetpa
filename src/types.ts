@@ -595,6 +595,9 @@ export interface BankAccount {
   mikroKod?: string;
   /** Listelerden gizlendi; yalnız `true` gizli sayılır (utils/muhasebe/bankaHesap.gorunurHesapMi). Gece aktarımı yazmaz. */
   gizli?: boolean;
+  /** Kartı Mikro'dan silinmiş (yalnız banka aktarımı yazar; kart geri gelirse `false`). */
+  mikrodaYok?: boolean;
+  mikrodaYokTarihi?: unknown;
   /** Gece bakiye adımının izi (yalnız sunucu yazar — collections.BAKIYE_TURETILEN_ALANLAR). */
   bakiyeZamani?: unknown;
   bakiyeNotu?: string | null;

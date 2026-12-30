@@ -276,3 +276,97 @@ describe('T-B1-4 · 03:20 banka / kasa adımı · her dalda TAM BİR syncLog sat
     expect(vi.mocked(dc.C.broadcastDocChange).mock.calls.filter(c => c[0] === 'bankAccounts' || c[0] === 'kasalar')).toEqual([]);
   });
 });
+
+// ── Şartname «Mikro'dan kalkan hesap» MK1–MK3: kartı Mikro'dan silinen hesap İŞARETLENİR (silinmez) ─────────────────────────────
+describe("banka importu · Mikro'da artık olmayan hesap işaretlenir", () => {
+  const DURDU = "Mikro'da olmayan hesaplar işaretlenmedi: liste güvenilir okunamadı";
+  const mikro = (ek: Record<string, unknown> = {}) => ({ companyId: 'A', source: 'mikro', bankName: 'Örnek Banka', ...ek });
+  const satir = (guid: string) => ({ ban_Guid: guid, ban_ismi: `Örnek Banka ${guid}` });
+  const aktar = async (belgeler: Record<string, Record<string, unknown>>, rows: Record<string, unknown>[]) => {
+    d.snapAyarla('bankAccounts', belgeler);
+    mikroSatirlari(rows);
+    return JSON.stringify(await kos('/api/mikro/import/banka', 'mikroImport-banka'));
+  };
+  const isaretlenen = () => d.koleksiyon('bankAccounts').filter(y => y.data?.mikrodaYok === true).map(y => y.ref.id);
+  const temel = { kalan: mikro(), kalkan: mikro() };
+
+  it('kalkan hesap `update` ile işaretlenir (`set` yok); yazılan satıra `mikrodaYok: false`; ileti toplamı söyler, ad söylemez', async () => {
+    const is = await aktar(temel, [satir('kalan')]);
+    expect(d.koleksiyon('bankAccounts').filter(y => y.ref.id === 'kalkan'))
+      .toEqual([{ op: 'update', ref: { id: 'kalkan', coll: 'bankAccounts' }, data: { mikrodaYok: true, mikrodaYokTarihi: 'TS' } }]);
+    expect(yazim('bankAccounts', 'kalan')?.data).toMatchObject({ mikrodaYok: false });
+    expect(is).toContain("1 hesap Mikro'da artık yok");
+    expect(is).not.toContain(DURDU);
+    expect(is).not.toContain('Örnek Banka');
+  });
+
+  it('geri gelen kartta işaret kalkar; kalkan yoksa ileti eklenmez', async () => {
+    const is = await aktar({ kalan: mikro({ mikrodaYok: true }) }, [satir('kalan')]);
+    expect(yazim('bankAccounts', 'kalan')?.data).toMatchObject({ mikrodaYok: false });
+    expect(isaretlenen()).toEqual([]);
+    expect(is).not.toContain('artık yok');
+    expect(is).not.toContain(DURDU);
+  });
+
+  it('zaten işaretli hesaba yazılmaz; iletideki sayı işaretlilerin TOPLAMI', async () => {
+    const is = await aktar({ ...temel, eski: mikro({ mikrodaYok: true }) }, [satir('kalan')]);
+    expect(d.koleksiyon('bankAccounts').filter(y => y.ref.id === 'eski')).toEqual([]);
+    expect(isaretlenen()).toEqual(['kalkan']);
+    expect(is).toContain("2 hesap Mikro'da artık yok");
+  });
+
+  it('elle açılan, etiketsiz ve yabancı kiracının hesabı işaretlenmez', async () => {
+    const is = await aktar({
+      ...temel,
+      elle: { companyId: 'A', bankName: 'Elle' },
+      etiketsiz: { source: 'mikro', bankName: 'Etiketsiz' },
+      yabanci: mikro({ companyId: 'B' }),
+    }, [satir('kalan')]);
+    expect(isaretlenen()).toEqual(['kalkan']);
+    expect(is).toContain("1 hesap Mikro'da artık yok");
+  });
+
+  it('«yazılan» küme BELGE kimliğidir (önekli çözücü): yazılan hesap işaretlenmez, yalnız kalkan', async () => {
+    d.C.mikroIdCozucuIds = () => a => `mikro-x-${a}`;
+    const is = await aktar({ 'mikro-x-g1': mikro(), 'mikro-x-g2': mikro() }, [satir('g1')]);
+    expect(isaretlenen()).toEqual(['mikro-x-g2']);
+    expect(yazim('bankAccounts', 'mikro-x-g1')?.data).toMatchObject({ mikrodaYok: false });
+    expect(is).not.toContain(DURDU);
+  });
+
+  const DOLU = Array.from({ length: 499 }, (_, i) => satir(`dolgu-${i}`));
+  it.each([
+    ['`_Guid` okunamayan satır', [satir('kalan'), satir('')], [satir('kalan')]],
+    ['500 satır', [satir('kalan'), ...DOLU], [satir('kalan'), ...DOLU.slice(1)]],
+    ['yazılan kimliklerin hiçbiri var olan Mikro hesabıyla eşleşmiyor', [satir('baska-veritabani')], [satir('kalan')]],
+  ])('%s: yeni işaret YOK ve ileti bunu söyler (koşul kalkınca işaretlenir)', async (_ad, bozuk, saglam) => {
+    const is = await aktar({ ...temel, eski: mikro({ mikrodaYok: true }) }, bozuk);
+    expect(isaretlenen()).toEqual([]);
+    expect(is).toContain(DURDU);
+    expect(is).toContain("1 hesap Mikro'da artık yok");
+    await d.isBitisi('mikroImport-banka');
+    d = duzenekKur();
+    await aktar(temel, saglam);
+    expect(isaretlenen()).toEqual(['kalkan']);
+  });
+
+  it('500 satırda yazılan satırların `mikrodaYok: false`u yine yazılır', async () => {
+    await aktar(temel, [satir('kalan'), ...DOLU]);
+    expect(yazim('bankAccounts', 'kalan')?.data).toMatchObject({ mikrodaYok: false });
+  });
+
+  it.each([
+    ['Mikro hiç kart döndürmezse (boş yanıt arızadan ayırt edilemez)', [] as Record<string, unknown>[]],
+    ['banka adı sütunu yoksa', [{ ban_Guid: 'kalan' }]],
+  ])('%s: `bankAccounts`a hiçbir şey yazılmaz', async (_ad, rows) => {
+    await aktar(temel, rows);
+    expect(d.koleksiyon('bankAccounts')).toEqual([]);
+  });
+
+  it('ilk aktarım (var olan hesap yok), kimliksiz satır olsa da: «işaretlenmedi» iletisi yok', async () => {
+    const is = await aktar({}, [satir('yeni'), satir('')]);
+    expect(yazim('bankAccounts', 'yeni')?.data).toMatchObject({ mikrodaYok: false });
+    expect(is).not.toContain(DURDU);
+    expect(is).not.toContain('artık yok');
+  });
+});

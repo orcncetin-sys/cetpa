@@ -44,6 +44,8 @@ interface BankaTabProps {
   deleteBank: (id: string) => void;
   /** Mikro hesabında «Gizle»; verilmezse (yazma yetkisi yok) düğme çizilmez. */
   onGizle?: (acc: BankAccount) => void;
+  /** Mikro'dan kalkan hesabı silme; yalnız silme yetkisi olana verilir (`onGizle`'den bağımsız). */
+  onMikrodaYokSil?: (acc: BankAccount) => void;
   onGeriGetir?: (id: string) => void;
   /** Gizlenmiş hesaplar (`bankAccounts` ve `displayedAccounts` bunları içermez). */
   gizliHesaplar?: BankAccount[];
@@ -70,7 +72,7 @@ interface BankaTabProps {
 export default function BankaTab({
   t, currentLanguage, bankAccounts, tryBalance, usdBalance, eurBalance, bakiyeBilinmeyen, setDrillDown,
   handleBankFileImport, openAddBank, bankSearch, setBankSearch, bankImportStatus, setBankImportStatus,
-  bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank, onGizle, onGeriGetir, gizliHesaplar = [],
+  bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank, onGizle, onMikrodaYokSil, onGeriGetir, gizliHesaplar = [],
   bankTxLastPull, pullBankTransactions,
   bankTxPulling, bankTxSearch, setBankTxSearch, bankTxFilter, setBankTxFilter, bankTransactions,
   bankTxSort, setBankTxSort, showBankModal, setShowBankModal, editingBank, bankForm, setBankForm, saveBank,
@@ -212,7 +214,12 @@ export default function BankaTab({
                 {displayedAccounts.map(acc => (
                   <tr key={acc.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
                     <td className="py-2.5 px-3">
-                      <div className="font-medium text-gray-800">{acc.bankName}</div>
+                      <div className="font-medium text-gray-800">
+                        {acc.bankName}
+                        {mikroHesabiMi(acc) && acc.mikrodaYok === true && (
+                          <span className="apple-badge ml-2 bg-amber-100 text-amber-700" title={ac(currentLanguage).banka_mikroda_yok_aciklamasi}>{ac(currentLanguage).banka_mikroda_yok}</span>
+                        )}
+                      </div>
                       <div className="text-xs text-gray-400">{acc.accountHolder}</div>
                     </td>
                     <td className="py-2.5 px-3 text-gray-600">{acc.accountType}</td>
@@ -232,6 +239,10 @@ export default function BankaTab({
                         {!mikroHesabiMi(acc)
                           ? <button onClick={() => deleteBank(acc.id)} className="action-btn-delete"><Trash2 size={14} /></button>
                           : onGizle && <button type="button" onClick={() => onGizle(acc)} className="action-btn-edit" title={oc(currentLanguage).gizle} aria-label={oc(currentLanguage).gizle}><EyeOff size={14} /></button>}
+                        {/* Kartı Mikro'dan silinmiş hesap geri gelmez: silinebilir. */}
+                        {onMikrodaYokSil && mikroHesabiMi(acc) && acc.mikrodaYok === true && (
+                          <button type="button" onClick={() => onMikrodaYokSil(acc)} className="action-btn-delete" title={oc(currentLanguage).sil} aria-label={oc(currentLanguage).sil}><Trash2 size={14} /></button>
+                        )}
                       </div>
                     </td>
                   </tr>

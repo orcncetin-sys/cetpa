@@ -245,6 +245,120 @@ describe('AccountingModule · gizli hesabın etkisi (BG4, BG5)', () => {
   });
 });
 
+describe("AccountingModule · Mikro'dan kalkan hesap (MK4–MK6)", () => {
+  const kalkan = (id: string, ek: Record<string, unknown> = {}) => hesap(id, { mikrodaYok: true, ...ek });
+  const silDugmesi = (id: string) => within(tabloSatiri(id)).queryByTitle('Sil');
+  const rozet = (id: string) => within(tabloSatiri(id)).queryByText("Mikro'da yok");
+  const onayMetni = () => screen.queryByText(/Bu hesabı silmek istediğinize emin misiniz/);
+  async function sileBas(id: string) { fireEvent.click(silDugmesi(id) as HTMLElement); await bosalt(); }
+  async function silmeyiOnayla() {
+    const kutu = onayMetni()?.parentElement as HTMLElement;
+    fireEvent.click(within(kutu).getByRole('button', { name: 'Sil' }));
+    await bosalt();
+  }
+  beforeEach(() => { banka.veri = { bankAccounts: [kalkan('A'), hesap('B')], bankTransactions: [] }; });
+
+  it.each(['Admin', 'Manager'])('%s: rozet ve «Sil» var; onayda belge silinir', async (rol) => {
+    await ciz(rol);
+    expect(rozet('A')).toHaveAttribute('title', "Bu hesabın kartı Mikro'dan silinmiş.");
+    await sileBas('A');
+    expect(deleteDoc).not.toHaveBeenCalled();
+    await silmeyiOnayla();
+    expect(deleteDoc).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(deleteDoc).mock.calls[0][0]).toMatchObject({ path: 'bankAccounts/A' });
+  });
+
+  it('Muhasebe: rozet ve «Gizle» var, «Sil» yok', async () => {
+    await ciz('Accounting');
+    expect(rozet('A')).not.toBeNull();
+    expect(gizleDugmesi('A')).not.toBeNull();
+    expect(silDugmesi('A')).toBeNull();
+  });
+
+  it('işaretsiz Mikro hesabında rozet ve «Sil» yok', async () => {
+    await ciz();
+    expect(rozet('B')).toBeNull();
+    expect(silDugmesi('B')).toBeNull();
+    expect(tabloSatiri('B').querySelector('.action-btn-delete')).toBeNull();
+  });
+
+  it('hareketi olan hesap silinmez', async () => {
+    banka.veri.bankTransactions = [hareket('A')];
+    await ciz();
+    await sileBas('A');
+    expect(screen.getByText('Bu hesapta banka hareketi var; silinemez. Ekstreyle yüklenen hareketler Banka Hareketleri > Yüklemeler > Geri al ile kaldırılır.')).toBeInTheDocument();
+    expect(onayMetni()).toBeNull();
+    expect(deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('hareketler yüklenmeden silinmez', async () => {
+    banka.bekleyen.add('bankTransactions');
+    await ciz();
+    await sileBas('A');
+    expect(screen.getByText('Hareketler yükleniyor, birazdan deneyin.')).toBeInTheDocument();
+    expect(onayMetni()).toBeNull();
+    expect(deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('bakiyeli hesap silinir; onay bakiyeyi ve açılış bakiyesini hesabın biriminde söyler', async () => {
+    banka.veri.bankAccounts = [kalkan('A', { currency: 'USD', balance: 500, openingBalance: -7 })];
+    await ciz();
+    await sileBas('A');
+    expect(onayMetni()?.textContent).toContain('Bakiye: $500.00');
+    expect(onayMetni()?.textContent).toContain('Açılış bakiyesi: -$7.00');
+    await silmeyiOnayla();
+    expect(deleteDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('sıfır ve bilinmeyen bakiye onayda yazılmaz', async () => {
+    banka.veri.bankAccounts = [kalkan('A', { balance: 0 })];
+    await ciz();
+    await sileBas('A');
+    expect(onayMetni()?.textContent).not.toMatch(/akiye/);
+  });
+
+  it.each([
+    ['hareket gelirse', 'bankTransactions', [hareket('A')]],
+    ['işaret kalkarsa', 'bankAccounts', [hesap('A', { mikrodaYok: false })]],
+    ['hesap listeden düşerse', 'bankAccounts', [hesap('B')]],
+  ] as [string, string, Satir[]][])('onay açıkken %s silinmez', async (_ad, koleksiyon, satirlar) => {
+    await ciz();
+    await sileBas('A');
+    await yayinla(koleksiyon, satirlar);
+    await silmeyiOnayla();
+    expect(deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('gizli hesap «Geri getir»den sonra silinebilir: gizli listede «Sil» yok', async () => {
+    banka.veri.bankAccounts = [kalkan('G', { gizli: true })];
+    await ciz();
+    fireEvent.click(screen.getByRole('button', { name: 'Göster' }));
+    expect(screen.queryByTitle('Sil')).toBeNull();
+    await yayinla('bankAccounts', [kalkan('G', { gizli: false })]);
+    expect(silDugmesi('G')).not.toBeNull();
+  });
+
+  it('işaret taşıyan ELLE hesapta yalnız kendi «Sil» düğmesi var', async () => {
+    banka.veri.bankAccounts = [kalkan('E', { source: 'manual' }), kalkan('A')];
+    await ciz();
+    expect(rozet('E')).toBeNull();
+    expect(tabloSatiri('E').querySelectorAll('.action-btn-delete')).toHaveLength(1);
+    expect(silDugmesi('E')).toBeNull();
+    expect(silDugmesi('A')).not.toBeNull();
+  });
+
+  it('elle hesap bugünkü gibi: rozet yok, hareketi olsa da onayla silinir (Muhasebe de «Sil» görür)', async () => {
+    banka.veri = { bankAccounts: [kalkan('M', { source: undefined, balance: 5 })], bankTransactions: [hareket('M')] };
+    await ciz('Accounting');
+    expect(rozet('M')).toBeNull();
+    fireEvent.click(tabloSatiri('M').querySelector('.action-btn-delete') as HTMLElement);
+    await bosalt();
+    expect(onayMetni()?.textContent).toBe(ac('tr').confirmDeleteAccount);
+    await silmeyiOnayla();
+    expect(deleteDoc).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('gece banka aktarımı `gizli` alanına dokunmaz (kaynak çiti)', () => {
   it('banka `postProcess` gövdesinde `gizli` yok ve yazım `merge: true`', () => {
     const kaynak = readFileSync(join(process.cwd(), 'src/server/routes/mikro/sqlImport.ts'), 'utf8');
