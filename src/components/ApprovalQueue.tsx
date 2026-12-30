@@ -208,9 +208,9 @@ export default function ApprovalQueue({
         ))}
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
+      {/* Filters: arama ve durum çipleri bir satırda, tür çipleri kendi satırında; çipler sığmayınca alt satıra sarar. */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
+        <div className="relative flex-1 sm:min-w-[16rem]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             value={search}
@@ -219,7 +219,7 @@ export default function ApprovalQueue({
             className="apple-input pl-10 w-full"
           />
         </div>
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="flex flex-wrap gap-2">
           {(['all', 'pending', 'in_review', 'approved', 'rejected'] as const).map(f => (
             <button key={f} onClick={() => setActiveFilter(f)}
               className={cn('px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all',
@@ -228,7 +228,7 @@ export default function ApprovalQueue({
             </button>
           ))}
         </div>
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="flex flex-wrap gap-2 sm:basis-full" data-testid="onay-tur-cipleri">
           <button onClick={() => setTypeFilter('all')}
             className={cn('px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap',
               typeFilter === 'all' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500')}>

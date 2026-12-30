@@ -497,6 +497,16 @@ describe('Cetpa sekmesi: çipler, sayaçlar, sıralama', () => {
     expect(numaralar()).toEqual(['#S-B', '#S-A', '#S-BOS']);
   });
 
+  it('süzgeç satırı: arama daralmaz, durum çipleri sarar (yatay kaydırma yok)', async () => {
+    await ciz();
+    const cipler = cip('Reddedildi').parentElement as HTMLElement;
+    const arama = screen.getByPlaceholderText(/Sipariş no/).parentElement as HTMLElement;
+    expect(cipler.className).toContain('flex-wrap');
+    expect(cipler.className).not.toContain('overflow-x-auto');
+    for (const sinif of ['flex-1', 'sm:min-w-[16rem]']) expect(arama.className).toContain(sinif);
+    for (const sinif of ['sm:flex-row', 'sm:flex-wrap']) expect(arama.parentElement?.className).toContain(sinif);
+  });
+
   it('damga ve ISO karışık listede tarih sıralaması', async () => {
     await ciz();
     const tarihli = (no: string, createdAt: unknown) => kayit(no, 'Taslak', undefined, { createdAt });

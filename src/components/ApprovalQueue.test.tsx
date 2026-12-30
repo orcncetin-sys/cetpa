@@ -337,6 +337,22 @@ describe('EK5 — Türkçe duyarlı arama', () => {
   });
 });
 
+describe('süzgeç şeridi', () => {
+  it('çip kümeleri sarar; tür çipleri kendi satırındadır (yatay kaydırma ve kırpma yok)', async () => {
+    await ciz('Admin');
+    const turler = screen.getByTestId('onay-tur-cipleri');
+    const durumlar = screen.getByRole('button', { name: 'Reddedildi' }).parentElement as HTMLElement;
+    const arama = screen.getByPlaceholderText('Talep veya kullanıcı ara…').parentElement as HTMLElement;
+    for (const kume of [turler, durumlar]) {
+      expect(kume.className).toContain('flex-wrap');
+      expect(kume.className).not.toContain('overflow-x-auto');
+    }
+    expect(turler.className).toContain('sm:basis-full');
+    for (const sinif of ['sm:flex-row', 'sm:flex-wrap']) expect(turler.parentElement?.className).toContain(sinif);
+    for (const sinif of ['flex-1', 'sm:min-w-[16rem]']) expect(arama.className).toContain(sinif);
+  });
+});
+
 describe('EK6 — rozet sayacı', () => {
   it.each(['Admin', 'Manager'])('%s: bekleyen + incelemede sayılır', rol => {
     const { result } = renderHook(() => ekran.usePendingApprovalCount(rol));

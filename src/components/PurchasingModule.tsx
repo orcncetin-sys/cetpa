@@ -944,9 +944,9 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
         );
       })()}
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
-        <div className="relative flex-1">
+      {/* Filters: arama daralmaz; durum çipleri sığmayınca alt satıra sarar. */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap gap-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+        <div className="relative flex-1 sm:min-w-[16rem]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
@@ -956,7 +956,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
             className="apple-input w-full pl-10"
           />
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-2 sm:pb-0">
+        <div className="flex flex-wrap gap-2">
           {(['All', 'taslak', 'onayBekliyor', 'onaylandi', 'siparisEdildi', 'teslimAlindi', 'reddedildi', 'iptal'] as const).map((status) => (
             <button
               key={status}

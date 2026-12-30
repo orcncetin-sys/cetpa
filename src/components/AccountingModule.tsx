@@ -1316,10 +1316,10 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     try {
       if (editingCheck) {
         await updateDoc(doc(db, 'checks', editingCheck.id), { ...cekKayitGovdesi(checkForm, true), updatedAt: serverTimestamp() });
-        showToast(t.accountUpdated);
+        showToast(t.cek_guncellendi);
       } else {
         await addDoc(collection(db, 'checks'), { ...cekKayitGovdesi(checkForm, false), createdAt: serverTimestamp() });
-        showToast(t.accountAdded);
+        showToast(t.cek_eklendi);
       }
       setShowCheckModal(false);
       setCheckForm(bosCekFormu());
@@ -1329,7 +1329,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   const deleteCheck = async (id: string) => {
     const ok = await confirmAction({
-      title: t.confirmDeleteAccount,
+      title: t.cek_sil_baslik,
       message: t.confirmDeleteEntry,
       confirmLabel: oc(currentLanguage).sil,
       variant: 'danger',
@@ -1337,7 +1337,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     if (!ok) return;
     try {
       await deleteDoc(doc(db, 'checks', id));
-      showToast(t.accountDeleted);
+      showToast(t.cek_silindi);
     } catch (error) {
       logFirestoreError(error, OperationType.DELETE, `checks/${id}`);
       showToast(t.deleteError, 'error');

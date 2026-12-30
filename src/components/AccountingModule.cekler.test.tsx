@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import AccountingModule from './AccountingModule';
+import GlobalConfirm from './GlobalConfirm';
 import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 import { addDoc, updateDoc } from '../lib/dbClient';
 
@@ -106,6 +107,30 @@ describe('kayıt gövdesi', () => {
     await kaydet();
     expect(updateDoc).not.toHaveBeenCalled();
     expect(govde(addDoc).checkNo).toBe('ORN-2');
+  });
+});
+
+describe('bildirim metinleri', () => {
+  it('yeni kayıt ve güncelleme bildirimi çek / senet der («hesap» demez)', async () => {
+    await ciz([TEMEL]);
+    ekle(); numaraYaz('ORN-9'); tutarYaz('50');
+    await kaydet();
+    expect(await screen.findByText('Çek / senet kaydedildi.')).toBeInTheDocument();
+    duzenle(1);
+    await kaydet();
+    expect(await screen.findByText('Çek / senet güncellendi.')).toBeInTheDocument();
+    expect(screen.queryByText(/Hesap (eklendi|güncellendi)/)).toBeNull();
+  });
+});
+
+describe('silme metinleri', () => {
+  it('onay başlığı ve bildirim çek / senet der', async () => {
+    await ciz([TEMEL]);
+    render(<GlobalConfirm />);
+    duzenle(2);
+    expect(await screen.findByText('Çek / senet kaydını sil')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sil' })); });
+    expect(await screen.findByText('Çek / senet silindi.')).toBeInTheDocument();
   });
 });
 
