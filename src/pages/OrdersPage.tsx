@@ -1,7 +1,7 @@
 import { kartMaliyetiTL } from '../utils/cost';
 const CanliSevkiyatPanel = React.lazy(() => import('../components/CanliSevkiyatPanel'));
 import { eslesir } from '../utils/arama';
-import { alanMetni, metinSirala } from '../utils/eksikAlan';
+import { alanMetni, metinSirala, sutunSirala } from '../utils/eksikAlan';
 import { gorunenSiparisNo, siparisTarih, siparisTarihMs, odemeTakipli } from '../utils/siparis';
 import { irsaliyeIstegi, irsaliyeNedenMetni } from '../utils/siparisler/irsaliyeGonder';
 import { faturaKesilebilir, faturaSonucuCozulebilir, mikroFaturaDurumMetni, mikroFaturasiKesilmisOlabilir, mikroyaFaturaGonderilebilir } from '../utils/siparisler/faturaDurumu';
@@ -550,10 +550,9 @@ export default function OrdersPage({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Siralama anahtarini karsilastirilabilir tek bir ilkel degere indirger:
-  // Firestore Timestamp -> ms, metin -> kucuk harf, null/undefined -> ''.
-  // (Once `let av: unknown` idi; strictNullChecks altinda '<' / '>' unknown'a uygulanamiyor.)
+  // Firestore Timestamp -> ms, metin -> kendisi (harf sirasi `sutunSirala`da), null/undefined -> ''.
   const sortKeyOf = (raw: unknown): string | number => {
-    if (typeof raw === 'string') return raw.toLowerCase();
+    if (typeof raw === 'string') return raw;
     if (typeof raw === 'number') return raw;
     if (raw == null) return '';
     // Timestamp / {seconds} / {_seconds} / Date -> ms (tek kaynak: utils/zaman)
@@ -564,12 +563,8 @@ export default function OrdersPage({
   };
 
   const sortData = <T,>(arr: T[], key: string, dir: 'asc' | 'desc'): T[] =>
-    [...arr].sort((a: T, b: T) => {
-      const av = sortKeyOf((a as Record<string, unknown>)[key]);
-      const bv = sortKeyOf((b as Record<string, unknown>)[key]);
-      if (dir === 'asc') return av < bv ? -1 : av > bv ? 1 : 0;
-      return av > bv ? -1 : av < bv ? 1 : 0;
-    });
+    [...arr].sort((a: T, b: T) =>
+      sutunSirala(sortKeyOf((a as Record<string, unknown>)[key]), sortKeyOf((b as Record<string, unknown>)[key]), dir === 'desc'));
 
   /** Siparişe özel sıralama: 'syncedAt' anahtarı istendiğinde GÖSTERİLEN tarihi
    *  (siparisTarih: syncedAt→createdAt→orderDate) kullanır. Aksi halde mikro-fatura

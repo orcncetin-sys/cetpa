@@ -208,13 +208,15 @@ describe('faturaSatirKarsilastir — tablo sıralaması (FaturalarTab 288-352)',
     expect(idler(sirala(rows, 'kdvOran', 'asc', MAP))).toEqual(['c', 'd', 'a', 'b']);
     expect(idler(sirala(rows, 'kdvOran', 'desc', MAP))).toEqual(['a', 'd', 'c', 'b']);
   });
-  it('METİN kolonu: eski ham `<`/`>` sırası AYNEN korunur (sayfa paritesi), eksik alan "" sayılır', () => {
-    const rows = [{ id: 'a', musteri: 'Çelik Yapı' }, { id: 'b', musteri: 'Şirin İnşaat' }, { id: 'c', musteri: '—' }];
-    const beklenen = [...rows].sort((x, y) => (x.musteri < y.musteri ? -1 : x.musteri > y.musteri ? 1 : 0));
-    expect(idler(sirala(rows, 'customerName', 'asc', MAP))).toEqual(idler(beklenen));
-    expect(idler(sirala(rows, 'customerName', 'desc', MAP))).toEqual(idler([...beklenen].reverse()));
-    const eksik = [{ id: 'x', musteri: 'Şirin İnşaat' }, { id: 'y' }];
-    expect(idler(sirala(eksik, 'customerName', 'asc', MAP))).toEqual(['y', 'x']);
+  it('fatura no sayı gibi sıralanır: 1, 1, 2, 10, 100 (metin sırası 1, 1, 10, 100, 2 veriyordu); numarasız fatura sonda', () => {
+    const rows = ['1', '100', '', '10', 'ORN2026000000007', '2', '1'].map((faturaNo, i) => ({ id: `r${i}`, faturaNo }));
+    expect(sirala(rows, 'faturaNo', 'asc', MAP).map(r => r.faturaNo)).toEqual(['1', '1', '2', '10', '100', 'ORN2026000000007', '']);
+    expect(sirala(rows, 'faturaNo', 'desc', MAP).map(r => r.faturaNo)).toEqual(['ORN2026000000007', '100', '10', '2', '1', '1', '']);
+  });
+  it('müşteri adı Türk alfabesiyle: Ç ile başlayan ad Z\'den sonra değil; adı olmayan satır iki yönde sonda', () => {
+    const rows = [{ id: 'z', musteri: 'Zeki Yapı' }, { id: 's', musteri: 'Şirin İnşaat' }, { id: 'y' }, { id: 'c', musteri: 'Çelik Yapı' }, { id: 'd', musteri: 'Demir A.Ş.' }];
+    expect(idler(sirala(rows, 'customerName', 'asc', MAP))).toEqual(['c', 'd', 's', 'z', 'y']);
+    expect(idler(sirala(rows, 'customerName', 'desc', MAP))).toEqual(['z', 's', 'd', 'c', 'y']);
   });
   it('tablo eşlemesinde OLMAYAN kolon (Mikro satırında "status" yok) → sıra bozulmaz', () => {
     const rows = [{ id: 'a', tutar: 1 }, { id: 'b', tutar: 2 }];

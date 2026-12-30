@@ -82,9 +82,9 @@ describe('Durum başlığıyla sıralama', () => {
     ciz({ siralama: { key: 'status', direction: 'asc' } });
     expect(sira()).toEqual(GIRDI);
   });
-  it('başka anahtar (tarih) ödeme durumundan etkilenmez', () => {
+  it('başka anahtar (tarih) ödeme durumundan etkilenmez; tarihi olmayan fatura (F8) sonda', () => {
     ciz(hazir('asc', 'date'));
-    expect(sira()).toEqual(['F8', 'F1', 'F3', 'F4', 'F5', 'F7', 'F2', 'F9', 'F6']);
+    expect(sira()).toEqual(['F1', 'F3', 'F4', 'F5', 'F7', 'F2', 'F9', 'F6', 'F8']);
   });
   it('ödeme süzgeci ile birlikte: yalnız süzülen satırlar, tarih yeniden eskiye', () => {
     ciz(hazir('asc'));

@@ -97,6 +97,17 @@ describe('Banka hesapları araması (#3) — bugünkü davranış', () => {
   });
 });
 
+describe('Banka hesapları sıralaması (30.12.2026)', () => {
+  it('banka adındaki sayı, sayı gibi sıralanır; adı olmayan hesap iki yönde de sonda', async () => {
+    kayitlar('bankAccounts', ['Örnek 10', '', 'Örnek 9', 'Örnek 100'].map((bankName, i) => ({ bankName, accountHolder: 'Örnek A', iban: `TR0${i}`, accountType: 'Vadesiz', currency: 'TRY', balance: i })));
+    await ciz('banka');
+    const adlar = () => hucreler(0).map(m => m.match(/Örnek \d+/)?.[0] ?? '');
+    expect(adlar()).toEqual(['Örnek 9', 'Örnek 10', 'Örnek 100', '']);
+    basligaBas('Banka');
+    expect(adlar()).toEqual(['Örnek 100', 'Örnek 10', 'Örnek 9', '']);
+  });
+});
+
 // ── Yevmiye (#4) ─────────────────────────────────────────────────────────────────────────────────
 describe('Yevmiye araması (#4) — bugünkü davranış', () => {
   const FISLER = [
@@ -106,6 +117,14 @@ describe('Yevmiye araması (#4) — bugünkü davranış', () => {
     { aciklama: 'İpek avansı', 'fiş': 'FS-4', debitHesap: '195', alacakHesap: '100', kategori: 'Avans', borc: 11, alacak: 11, date: '2026-12-04' },
   ];
   const ARA = 'Kayıt ara...';
+  it('fiş no sayı gibi sıralanır (FŞ-2, FŞ-9, FŞ-10), numarasız kayıt iki yönde de sonda', async () => {
+    kayitlar('journalEntries', ['FŞ-10', '', 'FŞ-9', 'FŞ-2'].map((no, i) => ({ ...FISLER[i], 'fiş': no })));
+    await ciz('yevmiye');
+    basligaBas('Fiş');
+    expect(hucreler(1).map(m => m.trim())).toEqual(['FŞ-10', 'FŞ-9', 'FŞ-2', '']);
+    basligaBas('Fiş');
+    expect(hucreler(1).map(m => m.trim())).toEqual(['FŞ-2', 'FŞ-9', 'FŞ-10', '']);
+  });
   it('süzgeçsiz: tarihe göre azalan (varsayılan)', async () => {
     kayitlar('journalEntries', FISLER); await ciz('yevmiye');
     expect(hucreler(2)).toEqual(['İpek avansı', 'Satış geliri', 'Işık faturası', 'Kira bedeli']);
@@ -179,6 +198,13 @@ describe('Hizmet ve Ürünler araması (#7) — bugünkü davranış', () => {
     { name: 'Ali Tel', code: 'AT-3', unitPrice: 7, vatRate: 10 },
     { name: 'Ilgaz Çivi', code: 'ÇC-4', unitPrice: 8, vatRate: 20 },
   ];
+  it('kod sayı gibi sıralanır: VD-2, VD-10, VD-100', async () => {
+    kayitlar('services', ['VD-10', 'VD-100', 'VD-2'].map((code, i) => ({ ...URUNLER[i], code }))); await ciz('urunler');
+    basligaBas('Kod');
+    expect(hucreler(0)).toEqual(['VD-2', 'VD-10', 'VD-100']);
+    basligaBas('Kod');
+    expect(hucreler(0)).toEqual(['VD-100', 'VD-10', 'VD-2']);
+  });
   it('süzgeçsiz: ada göre artan (tr)', async () => {
     kayitlar('services', URUNLER); await ciz('urunler');
     expect(hucreler(1)).toEqual(['Ali Tel', 'Ilgaz Çivi', 'Işık Vida', 'İpek Bant']);
@@ -208,6 +234,22 @@ describe('Hizmet ve Ürünler araması (#7) — bugünkü davranış', () => {
     expect(hucreler(1)).toEqual(['Işık Vida']);
     yaz('Ad...', 'ışık');
     expect(hucreler(1)).toEqual([]);
+  });
+});
+
+// ── Depo stokları (30.12.2026) ───────────────────────────────────────────────────────────────────
+describe('Depo stokları sıralaması', () => {
+  it('SKU ve ürün adındaki sayı, sayı gibi sıralanır; adı / kodu olmayan satır iki yönde de sonda', async () => {
+    kayitlar('warehouseItems', [
+      { sku: 'VD-10', productName: 'Vida 10 mm', quantity: 1 }, { productName: 'Vida 9 mm', quantity: 2 },
+      { sku: 'VD-9', productName: 'Vida 100 mm', quantity: 3 }, { sku: 'VD-2', quantity: 4 },
+    ]);
+    await ciz('depo');
+    expect(hucreler(2)).toEqual(['2', '1', '3', '4']);   // varsayılan: ad artan; adsız satır sonda
+    basligaBas('SKU');
+    expect(hucreler(1)).toEqual(['VD-2', 'VD-9', 'VD-10', '—']);
+    basligaBas('SKU');
+    expect(hucreler(1)).toEqual(['VD-10', 'VD-9', 'VD-2', '—']);
   });
 });
 
@@ -299,12 +341,12 @@ describe('Çek araması ve sıralaması (#10, #11) — bugünkü davranış', ()
     basligaBas('Çek Türü');
     expect(cekNolari()).toEqual(['B-1', 'Ç-2', 'A-10', 'A-9']);
   });
-  it('çek no: artan (A-10, A-9, B-1, Ç-2), sonra azalan', async () => {
+  it('çek no: sayı kısmı sayı gibi, artan (A-9, A-10, B-1, Ç-2), sonra azalan', async () => {
     kayitlar('checks', CEKLER); await ciz('cekler');
     basligaBas('Çek No');
-    expect(cekNolari()).toEqual(['A-10', 'A-9', 'B-1', 'Ç-2']);
+    expect(cekNolari()).toEqual(['A-9', 'A-10', 'B-1', 'Ç-2']);
     basligaBas('Çek No');
-    expect(cekNolari()).toEqual(['Ç-2', 'B-1', 'A-9', 'A-10']);
+    expect(cekNolari()).toEqual(['Ç-2', 'B-1', 'A-10', 'A-9']);
   });
   it('arama: çek no («a-9», «B-1» büyük harfli) ve keşideci; «İPEK» bulur, «ipek» / «ışık» bulamaz, «IŞıK» bulur, «IŞIK» bulamaz', async () => {
     kayitlar('checks', CEKLER); await ciz('cekler');
@@ -358,6 +400,13 @@ describe('İrsaliye araması ve sıralaması (#13, #14) — bugünkü davranış
     expect(numaralar()).toEqual(['IR-A', 'IR-C', 'IR-B', 'IR-D']);
     basligaBas('Tarih');
     expect(numaralar()).toEqual(['IR-D', 'IR-B', 'IR-C', 'IR-A']);
+  });
+  it('giden: irsaliye no sayı gibi sıralanır (IR-2, IR-9, IR-10)', async () => {
+    kayitlar('waybills', ['IR-10', 'IR-9', 'IR-2'].map((waybillNo, i) => ({ ...IRSALIYELER[i], waybillNo }))); await ciz('giden_irsaliye');
+    basligaBas('İrsaliye');
+    expect(numaralar()).toEqual(['IR-2', 'IR-9', 'IR-10']);
+    basligaBas('İrsaliye');
+    expect(numaralar()).toEqual(['IR-10', 'IR-9', 'IR-2']);
   });
   it('giden: durum artan / azalan', async () => {
     kayitlar('waybills', IRSALIYELER); await ciz('giden_irsaliye');

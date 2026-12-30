@@ -56,7 +56,7 @@ import { oncelikEtiketi } from '../utils/durumEtiketi';
 import { oc } from '../i18n/ortak';
 import { kampanyaSonucu, type KampanyaSonucu } from '../lib/kampanyaSonucu';
 import { KAMPANYA_ALICI_TAVANI } from '../lib/postaNedeni';
-import { alanMetni, metinSirala } from '../utils/eksikAlan';
+import { alanMetni, metinSirala, sutunSirala } from '../utils/eksikAlan';
 import { bilinenSayi, toplaBilinen, ekranTutari } from '../utils/para';
 import type {
   Lead, Order, Employee, InventoryItem,
@@ -284,11 +284,11 @@ export default function CRMPage({
 
   // ── Local utilities ──────────────────────────────────────────────────────────
   // Sıralama anahtarını karşılaştırılabilir bir ilkel değere indirger.
-  // Davranış eskisiyle aynı: Timestamp/Date -> ms, metin -> küçük harf,
+  // Timestamp/Date -> ms, metin -> kendisi (harf sırası `sutunSirala`da),
   // yok/null -> '' (yalnızca sıralama içindir, sayısal alana 0 yazılmaz).
   const sortKeyValue = (raw: unknown): string | number => {
     if (raw instanceof Date || (raw && typeof (raw as { toDate?: unknown }).toDate === 'function')) return zamanMs(raw) ?? '';
-    if (typeof raw === 'string') return raw.toLowerCase();
+    if (typeof raw === 'string') return raw;
     if (typeof raw === 'number') return raw;
     if (raw === undefined || raw === null) return '';
     if (typeof raw === 'boolean') return Number(raw);
@@ -296,12 +296,8 @@ export default function CRMPage({
     return String(raw);
   };
   const sortData = <T,>(arr: T[], key: string, dir: 'asc' | 'desc'): T[] =>
-    [...arr].sort((a: T, b: T) => {
-      const av = sortKeyValue((a as Record<string, unknown>)[key]);
-      const bv = sortKeyValue((b as Record<string, unknown>)[key]);
-      if (dir === 'asc') return av < bv ? -1 : av > bv ? 1 : 0;
-      return av > bv ? -1 : av < bv ? 1 : 0;
-    });
+    [...arr].sort((a: T, b: T) =>
+      sutunSirala(sortKeyValue((a as Record<string, unknown>)[key]), sortKeyValue((b as Record<string, unknown>)[key]), dir === 'desc'));
 
   // «İlişkili Siparişler» kartı ve sipariş tablosu aynı tarih tanımını okur (`siparisTarih`): Mikro faturasından türeyen
   // siparişte `syncedAt` yoktur, fatura günü `createdAt` / `orderDate` alanındadır.

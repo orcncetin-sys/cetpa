@@ -18,7 +18,7 @@ import { gunBasi, gunFarki, tarihYaz, bugunAnahtari } from '../utils/zaman';
 import { useMikroTahsilat } from '../hooks/useMikroTahsilat';
 import { useCariAdMap } from '../hooks/useMikroFaturalar';
 import { paraYaz } from '../utils/currency';
-import { alanMetni } from '../utils/eksikAlan';
+import { alanMetni, sutunSirala } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -531,12 +531,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
         const vb = calcFaiz(b.toplamTutar - b.tahsilEdilen, b.faizOrani, b.vadeTarihi);
         return sort.dir === 'asc' ? va - vb : vb - va;
       }
-      const va: string | number = (a as unknown as Record<string, unknown>)[sort.key] as string | number ?? '';
-      const vb: string | number = (b as unknown as Record<string, unknown>)[sort.key] as string | number ?? '';
-      if (typeof va === 'string' && typeof vb === 'string') {
-        return sort.dir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
-      }
-      return sort.dir === 'asc' ? (va as number) - (vb as number) : (vb as number) - (va as number);
+      return sutunSirala((a as unknown as Record<string, unknown>)[sort.key], (b as unknown as Record<string, unknown>)[sort.key], sort.dir === 'desc');
     });
 
   // ── Sort handler ─────────────────────────────────────────────────────────────

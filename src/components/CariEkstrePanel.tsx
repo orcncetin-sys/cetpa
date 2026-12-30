@@ -22,6 +22,7 @@ import { baslikMatrahi } from '../lib/faturaMatrahi';
 import { faturaEvrakiMi, faturaTuruEvraktan } from '../lib/faturaEvrakKosulu';
 import { belgeNoOku } from '../hooks/useMikroFaturalar';
 import { tarihYaz, zamanDate } from '../utils/zaman';
+import { sutunSirala } from '../utils/eksikAlan';
 import { FileText, AlertTriangle, CheckCircle2, Clock, TrendingUp, Download } from 'lucide-react';
 import { type Order } from '../types';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
@@ -385,11 +386,7 @@ export default function CariEkstrePanel({
 
   const displayed = [...rows]
     .filter(r => filter === 'all' || (r.ageD > 30 && !kapali(r)))
-    .sort((a, b) => {
-      const va = a[sortCol]; const vb = b[sortCol];
-      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir;
-      return String(va).localeCompare(String(vb)) * sortDir;
-    });
+    .sort((a, b) => sutunSirala(a[sortCol], b[sortCol], sortDir === -1));
 
   const handleSort = (col: typeof sortCol) => {
     if (sortCol === col) setSortDir(d => d === 1 ? -1 : 1);

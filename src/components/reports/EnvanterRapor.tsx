@@ -53,6 +53,7 @@ import { stokSeviyesi, stokEsigi } from '../../utils/pano/finansKpi';
 import { adetYaz } from '../../utils/muhasebe/depoDeger';
 import { ekranTutari, sayiSirala, satirTutari, toplaBilinen } from '../../utils/para';
 import { kartPerakendeDegeri } from '../../utils/rapor/stokDeger';
+import { sutunSirala } from '../../utils/eksikAlan';
 // `itemCostTRY`nin DÜRÜST ikizi: çevrilemeyen / girilmemiş maliyete 0 değil `null` döner.
 import { kartMaliyetiTL } from '../../utils/cost';
 
@@ -164,11 +165,7 @@ export default function EnvanterRapor(ctx: ReportsCtx) {
                     if (invSummarySort.key === 'value') {
                       return sayiSirala(kartPerakendeDegeri(a), kartPerakendeDegeri(b), invSummarySort.dir === 'desc');
                     }
-                    const av = (a as Record<string,unknown>)[invSummarySort.key] as string|number ?? '';
-                    const bv = (b as Record<string,unknown>)[invSummarySort.key] as string|number ?? '';
-                    if (av < bv) return invSummarySort.dir === 'asc' ? -1 : 1;
-                    if (av > bv) return invSummarySort.dir === 'asc' ? 1 : -1;
-                    return 0;
+                    return sutunSirala((a as Record<string,unknown>)[invSummarySort.key], (b as Record<string,unknown>)[invSummarySort.key], invSummarySort.dir === 'desc');
                   }).slice(0,10).map((item, i) => {
                     // Rozet de KPI/panel ile AYNI zincirden (delta 2026-09-22). Seviyesi ya da
                     // eşiği okunamayan kart artık 'Normal' YEŞİLİ almaz: karar verilemiyorsa

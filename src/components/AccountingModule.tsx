@@ -105,7 +105,7 @@ import { sortByCreatedAt } from '../utils/fsSort';
 import { oc } from '../i18n/ortak';
 import { sunucuHataMetni } from '../utils/sunucuHatasi';
 import { adresYamasi } from '../utils/adresYamasi';
-import { alanMetni, metinSirala } from '../utils/eksikAlan';
+import { alanMetni, metinSirala, sutunSirala } from '../utils/eksikAlan';
 import { ac, type AccountingT } from '../i18n/accounting';
 
 // Luca / Mikro ayar formunun varsayılan bağlantı adresleri — durum başlangıcı, dinleyici ve "kullanıcı adresi değiştirdi mi"
@@ -1576,10 +1576,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     .sort((a, b) => {
       // Bakiye: görünen değer; bilinmeyen her iki yönde de SONDA (para.sayiSirala).
       if (bankSortKey === 'balance') return sayiSirala(gorunenBakiye.get(a.id)?.bakiye, gorunenBakiye.get(b.id)?.bakiye, bankSortDir === 'desc');
-      const av = a[bankSortKey] ?? '';
-      const bv = b[bankSortKey] ?? '';
-      const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'tr');
-      return bankSortDir === 'asc' ? cmp : -cmp;
+      return sutunSirala(a[bankSortKey], b[bankSortKey], bankSortDir === 'desc');
     });
 
   const toggleJournalSort = (key: keyof JournalEntry) => {
@@ -1594,14 +1591,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     .sort((a, b) => {
       // Sayısal sütunlar: bilinmeyen (DB null/NaN) 0 sayılmaz, listenin SONUNA gider (para.ts sayiSirala) — yönü `-cmp` ile çevirme
       if (journalSortKey === 'borc' || journalSortKey === 'alacak' || journalSortKey === 'kdvOran') return sayiSirala(a[journalSortKey], b[journalSortKey], journalSortDir === 'desc');
-      let cmp = 0;
-      if (journalSortKey === 'date') cmp = (a.date || '').localeCompare(b.date || '');
-      else if (journalSortKey === 'kategori') cmp = (a.kategori || '').localeCompare(b.kategori || '', 'tr');
-      else if (journalSortKey === 'fiş') cmp = (a.fiş || '').localeCompare(b.fiş || '', 'tr');
-      else if (journalSortKey === 'aciklama') cmp = (a.aciklama || '').localeCompare(b.aciklama || '', 'tr');
-      else if (journalSortKey === 'debitHesap') cmp = (a.debitHesap || '').localeCompare(b.debitHesap || '', 'tr');
-      else if (journalSortKey === 'alacakHesap') cmp = (a.alacakHesap || '').localeCompare(b.alacakHesap || '', 'tr');
-      return journalSortDir === 'asc' ? cmp : -cmp;
+      return sutunSirala(a[journalSortKey], b[journalSortKey], journalSortDir === 'desc');
     });
 
   // Mizan computation — hesap tek kaynakta (utils/muhasebe/mizan.mikroMizanSatirlari + mizanHesapla);
@@ -1769,13 +1759,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // Hizmet & Ürünler computed
   const displayedServisler = services
     .filter(s => !serviceSearch || alanMetni(s.name).toLowerCase().includes(serviceSearch.toLowerCase()) || alanMetni(s.code).toLowerCase().includes(serviceSearch.toLowerCase()))
-    .sort((a, b) => {
-      let cmp: number;
-      if (servisSortKey === 'unitPrice') cmp = a.unitPrice - b.unitPrice;
-      else if (servisSortKey === 'vatRate') cmp = a.vatRate - b.vatRate;
-      else cmp = (a[servisSortKey] || '').localeCompare(b[servisSortKey] || '', 'tr');
-      return servisSortDir === 'asc' ? cmp : -cmp;
-    });
+    .sort((a, b) => sutunSirala(a[servisSortKey], b[servisSortKey], servisSortDir === 'desc'));
 
   const toggleServisSort = (key: typeof servisSortKey) => {
     if (servisSortKey === key) setServisSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -1786,20 +1770,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const displayedDepo = warehouseItems
     // Adsız / SKU'suz belge olabilir (gece stok işi eskiden `productName` yazmıyordu); ortak Türkçe arama ad VE SKU'da bakar.
     .filter(w => eslesir(warehouseSearch, w.productName, w.sku))
-    .sort((a, b) => {
-      let cmp: number;
-      if (depoSortKey === 'quantity') cmp = a.quantity - b.quantity;
-      else if (depoSortKey === 'sku') cmp = (a.sku || '').localeCompare(b.sku || '', 'tr');
-      else if (depoSortKey === 'category') cmp = (a.category || '').localeCompare(b.category || '', 'tr');
-      else {
-        const aAd = a.productName || '';
-        const bAd = b.productName || '';
-        // Adı olmayan satır her yönde adlıların SONUNA gider (bilinmeyen değer listenin başını işgal etmez).
-        if (!aAd || !bAd) return aAd === bAd ? 0 : aAd ? -1 : 1;
-        cmp = aAd.localeCompare(bAd, 'tr');
-      }
-      return depoSortDir === 'asc' ? cmp : -cmp;
-    });
+    // Adı / SKU'su olmayan satır her yönde SONDA (bilinmeyen değer listenin başını işgal etmez): `sutunSirala`.
+    .sort((a, b) => sutunSirala(a[depoSortKey], b[depoSortKey], depoSortDir === 'desc'));
 
   const toggleDepoSort = (key: typeof depoSortKey) => {
     if (depoSortKey === key) setDepoSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -1878,7 +1850,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       if (cekSortKey === 'type') return metinSirala(a.type, b.type, desc, 'tr');
       if (cekSortKey === 'bankName') return metinSirala(a.bankName, b.bankName, desc, 'tr');
       if (cekSortKey === 'drawer') return metinSirala(a.drawer, b.drawer, desc, 'tr');
-      return metinSirala(a.checkNo, b.checkNo, desc);
+      return sutunSirala(a.checkNo, b.checkNo, desc);
     });
 
   const toggleCekSort = (key: typeof cekSortKey) => {
@@ -1916,7 +1888,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         if (irsaliyeSortKey === 'date') return metinSirala(a.date, b.date, desc);
         if (irsaliyeSortKey === 'status') return metinSirala(a.status, b.status, desc, 'tr');
         if (irsaliyeSortKey === 'party') return metinSirala(a.party, b.party, desc, 'tr');
-        return metinSirala(a.waybillNo, b.waybillNo, desc);
+        return sutunSirala(a.waybillNo, b.waybillNo, desc);
       });
 
   const toggleIrsaliyeSort = (key: typeof irsaliyeSortKey) => {

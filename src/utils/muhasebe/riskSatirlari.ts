@@ -11,6 +11,7 @@
  *   • bilinen 0 + limitsiz cari bugünkü gibi düşer.
  */
 import { bilinenSayi } from '../para';
+import { sutunSirala } from '../eksikAlan';
 
 export interface RiskCarisi {
   cariKod: string;
@@ -74,7 +75,7 @@ export function riskSiralaKarsilastir(anahtar: string, yon: 'asc' | 'desc') {
   return (a: RiskSatiri | Record<string, unknown>, b: RiskSatiri | Record<string, unknown>): number => {
     const ab = !bakiyesiBilinir(a as RiskSatiri), bb = !bakiyesiBilinir(b as RiskSatiri);
     if (ab !== bb) return ab ? 1 : -1;
-    if (anahtar === 'customerName') return String(a.customerName ?? '').localeCompare(String(b.customerName ?? '')) * c;
+    if (anahtar === 'customerName') return sutunSirala(a.customerName, b.customerName, yon === 'desc');
     return (sayiAnahtar(a[anahtar]) - sayiAnahtar(b[anahtar])) * c;
   };
 }

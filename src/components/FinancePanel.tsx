@@ -5,6 +5,7 @@ import { useMikroFaturalar } from '../hooks/useMikroFaturalar';
 import { zamanMs, tarihYaz } from '../utils/zaman';
 import { odemeTakipli, gorunenSiparisNo } from '../utils/siparis';
 import { tlYaz } from '../utils/currency';
+import { sutunSirala } from '../utils/eksikAlan';
 import { toplaBilinen, tahsilatOrani, tutarBirlestir, ekranTutari, tamTutar } from '../utils/para';
 import { mikroFaturaSuz, mikroCiroMaliyet, nativeCiroMaliyet, birlesikKar, finansSiparisSayaclari } from '../utils/muhasebe/mikroCiro';
 import { mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
@@ -110,11 +111,9 @@ const FinancePanel: React.FC<FinancePanelProps> = ({ orders = [], currentLanguag
         if (av === null || bv === null) return av === bv ? 0 : av === null ? 1 : -1;
         return sort.dir === 'asc' ? av - bv : bv - av;
       }
-      const av = (a as Record<string, unknown>)[sort.key] as string | number ?? '';
-      const bv = (b as Record<string, unknown>)[sort.key] as string | number ?? '';
-      if (av < bv) return sort.dir === 'asc' ? -1 : 1;
-      if (av > bv) return sort.dir === 'asc' ? 1 : -1;
-      return 0;
+      // «Sipariş No» GÖRÜNEN numarayla sıralanır: yerel ve Mikro türevi siparişte numara `orderNumber`dadır.
+      if (sort.key === 'shopifyOrderId') return sutunSirala(gorunenSiparisNo(a), gorunenSiparisNo(b), sort.dir === 'desc');
+      return sutunSirala((a as Record<string, unknown>)[sort.key], (b as Record<string, unknown>)[sort.key], sort.dir === 'desc');
     })
     .slice(0, 10);
 

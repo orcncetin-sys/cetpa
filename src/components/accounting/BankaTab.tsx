@@ -10,7 +10,7 @@ import { bilinenSayi, sayiSirala } from '../../utils/para';
 import { mikroHesabiMi } from '../../utils/muhasebe/bankaHesap';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
-import { alanMetni } from '../../utils/eksikAlan';
+import { alanMetni, sutunSirala } from '../../utils/eksikAlan';
 
 type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
 type BankForm = {
@@ -351,10 +351,7 @@ export default function BankaTab({
                       // Sayısal sütunlarda bilinmeyen (bakiyesi olmayan hareket) 0 sayılmaz, her iki yönde de
                       // sona gider (utils/para.ts sayiSirala); eski `?? ''` artan sıralamada başa diziyordu.
                       if (bankTxSort.key === 'amount' || bankTxSort.key === 'balance') return sayiSirala(a[bankTxSort.key], b[bankTxSort.key], bankTxSort.dir === 'desc');
-                      const av = a[bankTxSort.key] ?? '';
-                      const bv = b[bankTxSort.key] ?? '';
-                      const cmp = av < bv ? -1 : av > bv ? 1 : 0;
-                      return bankTxSort.dir === 'asc' ? cmp : -cmp;
+                      return sutunSirala(a[bankTxSort.key], b[bankTxSort.key], bankTxSort.dir === 'desc');
                     });
                   if (filtered.length === 0) return (
                     <tr>

@@ -4,7 +4,7 @@
  * bakiyeli cari listede «Bakiye bilinmiyor» rozetiyle görünür, kartta «N carinin bakiyesi bilinmiyor» ve «son bakiye çekimi» damgası.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import RiskPanel from './RiskPanel';
 import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 
@@ -67,5 +67,19 @@ describe('RiskPanel · bakiyesi bilinmeyen cari düşmez (A4) + son bakiye çeki
     expect(await screen.findByText(/ · 48 saatten eski$/)).toBeInTheDocument();
     expect(document.querySelector('[data-bakiye-damgasi]')?.getAttribute('data-bakiye-damgasi')).toBe('bayat');
     expect(screen.queryByText(/carinin bakiyesi bilinmiyor/)).toBeNull();
+  });
+});
+
+describe('Vadesi geçen siparişler tablosu', () => {
+  it('sipariş no sütunu GÖSTERİLEN numarayla sıralanır (numarası olmayan siparişte kayıt kimliği)', async () => {
+    const siparis = (id: string, shopifyOrderId?: string) =>
+      ({ id, shopifyOrderId, customerName: 'Örnek', status: 'Pending', totalPrice: 10, dueDate: '2020-01-01', createdAt: '2020-01-01' });
+    render(<RiskPanel orders={[siparis('30'), siparis('x', '100'), siparis('y', '9')]} leads={[]} currentLanguage="tr" userRole="Admin" />);
+    const baslik = (await screen.findAllByRole('columnheader')).find(th => /Sipariş/.test(th.textContent ?? ''));
+    if (!baslik) throw new Error('sipariş no başlığı yok');
+    const tablo = baslik.closest('table');
+    const numaralar = () => [...(tablo?.querySelectorAll('tbody tr') ?? [])].map(tr => tr.querySelector('td')?.textContent);
+    fireEvent.click(baslik);
+    expect(numaralar()).toEqual(['9', '30', '100']);
   });
 });

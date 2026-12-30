@@ -10,6 +10,7 @@ import { db } from '../firebase';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { logFirestoreError, OperationType } from '../utils/firebase';
 import { tlYaz } from '../utils/currency';
+import { sutunSirala } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 
 interface CustomerRisk {
@@ -214,13 +215,12 @@ const RiskPanel: React.FC<RiskPanelProps> = ({ orders = [], leads = [], currentL
     return [...base].sort(riskSiralaKarsilastir(riskSort.key, riskSort.dir));
   }, [effectiveRisks, activeFilter, riskSort]);
 
-  const sortedOverdue = useMemo(() => [...overdueOrders].sort((a, b) => {
-    const av = (a as Record<string, unknown>)[overdueSort.key] as string | number ?? '';
-    const bv = (b as Record<string, unknown>)[overdueSort.key] as string | number ?? '';
-    if (av < bv) return overdueSort.dir === 'asc' ? -1 : 1;
-    if (av > bv) return overdueSort.dir === 'asc' ? 1 : -1;
-    return 0;
-  }), [overdueOrders, overdueSort]);
+  const sortedOverdue = useMemo(() => {
+    // Sipariş no sütunu hücrede basılan değerle sıralanır (numara yoksa kayıt kimliği).
+    const deger = (o: (typeof overdueOrders)[number]): unknown =>
+      overdueSort.key === 'shopifyOrderId' ? o.shopifyOrderId || o.id : (o as Record<string, unknown>)[overdueSort.key];
+    return [...overdueOrders].sort((a, b) => sutunSirala(deger(a), deger(b), overdueSort.dir === 'desc'));
+  }, [overdueOrders, overdueSort]);
 
   const totalPages = Math.ceil(sortedOverdue.length / ordersPerPage);
   const currentOverdueOrders = sortedOverdue.slice((currentPage - 1) * ordersPerPage, currentPage * ordersPerPage);

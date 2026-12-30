@@ -52,6 +52,7 @@ import { type LabelItem } from './LabelSheetModal';
 import { type InventoryItem, type InventoryMovement, type Warehouse, type Consignment, type StockDiscrepancy } from '../types';
 import { oc } from '../i18n/ortak';
 import { eslesir } from '../utils/arama';
+import { sutunSirala } from '../utils/eksikAlan';
 import { normalizeHareket as normalizeHareketSaf, urunHaritasi } from '../lib/stokHareket';
 import { useAppStore } from '../store/appStore';
 import { entegrasyonUcKapisindanGecer } from '../lib/entegrasyonUcKapilari';
@@ -280,11 +281,8 @@ const InventoryView: React.FC<InventoryViewProps> = ({
         const diff = depoEtiketi(a).localeCompare(depoEtiketi(b), 'tr');
         return sortConfig.direction === 'asc' ? diff : -diff;
       }
-      const aValue = (a as unknown as Record<string, unknown>)[sortConfig.key] ?? '';
-      const bValue = (b as unknown as Record<string, unknown>)[sortConfig.key] ?? '';
-      if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
-      if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
-      return 0;
+      const deger = (item: InventoryItem) => (item as unknown as Record<string, unknown>)[sortConfig.key];
+      return sutunSirala(deger(a), deger(b), sortConfig.direction === 'desc');
     });
 
   // ── Duplicate SKU tespiti ───────────────────────────────────────────────────

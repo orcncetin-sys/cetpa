@@ -28,6 +28,7 @@ import { ayAnahtari, gunBasi, zamanMs } from '../utils/zaman';
 import { kurCevir, paraYaz } from '../utils/currency';
 import { toplaBilinen, ekranTutari, sayiSirala } from '../utils/para';
 import { basHarf } from '../utils/buyukHarf';
+import { sutunSirala } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
 import { satinAlmaDurumAdlari, satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI } from '../utils/durumEtiketi';
 
@@ -715,17 +716,6 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
     return matchesSearch && matchesStatus;
   });
 
-  /**
-   * Iki siralama degerini karsilastirir. Siralanabilir alanlar string (orderNumber,
-   * supplier, status) ya da number (expectedDate ms). Tur cifti eslesmezse 0 doner:
-   * `<` ve `>` ikisi de false verdiginde eski kod da 0 donuyordu, yani sira UYDURULMAZ.
-   */
-  const karsilastir = (x: unknown, y: unknown): number => {
-    if (typeof x === 'number' && typeof y === 'number') return x < y ? -1 : x > y ? 1 : 0;
-    if (typeof x === 'string' && typeof y === 'string') return x < y ? -1 : x > y ? 1 : 0;
-    return 0;
-  };
-
   const sortedOrders = [...filteredOrders].sort((a, b) => {
     if (!sortConfig) return 0;
     const { key, direction } = sortConfig;
@@ -734,8 +724,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
 
     // TUTAR SÜTUNU — `sayiSirala` (para.ts, testli): bilinmeyen tutar HER İKİ yönde de sonda.
     // 2026-09-19 delta bulgusu: Mikro aynasında `sip_tutar` NULL gelince `totalAmount` alanı
-    // artık HİÇ yazılmıyor (`?: number`). Aşağıdaki `karsilastir` `undefined` ile sayıyı
-    // kıyaslayınca 0 döndürüyor, karşılaştırıcı geçişsiz oluyor ve [₺50, —, ₺100] azalan
+    // artık HİÇ yazılmıyor (`?: number`). O günkü karşılaştırıcı `undefined` ile sayıyı
+    // kıyaslayınca 0 döndürüyor, geçişsiz oluyor ve [₺50, —, ₺100] azalan
     // sıralandığında ₺100 en altta kalıyordu. Sonucu `-fark` ile ÇEVİRME: bilinmeyen başa gelir.
     if (key === 'totalAmount') return sayiSirala(a.totalAmount, b.totalAmount, direction === 'desc');
 
@@ -759,8 +749,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
       bVal = toEtaTime(b.expectedDate);
     }
 
-    const fark = karsilastir(aVal, bVal);
-    return direction === 'asc' ? fark : -fark;
+    return sutunSirala(aVal, bVal, direction === 'desc');
   });
 
   const t = {

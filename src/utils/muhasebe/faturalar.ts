@@ -35,6 +35,7 @@
 import { bilinenSayi, kdvAyristir, sayiSirala, toplaBilinen, tutarBirlestir, type Tutar } from '../para';
 import { faturasizDisiSay, faturasizMi, type FaturasizDisi } from './faturasizDisi';
 import { gecerliEbelgeTuru } from './ebelgeTuru';
+import { sutunSirala } from '../eksikAlan';
 
 export type { Tutar };
 
@@ -162,9 +163,9 @@ export { cetpaEvrakNolari, cariAdHaritasi } from './satislar';
  * Eski Cetpa faturalarında `kdvOran`/`kdvHaric` hiç yok (FaturalarTab 313 bu yüzden '%undefined' yerine
  * '—' basıyor) — orada da bilinmeyen 0 sayılıp başa dizilmemeli.
  *
- * SAYFA PARİTESİ: METİN kolonlarında eski ham `<`/`>` karşılaştırması AYNEN korunur (eksik alan `''`),
- * yani BİLİNEN değerlerin sırası değişmez. Tek fark sayısal kolonlarda: bilinmeyen 0 sayılmaz, her iki
- * yönde de SONA gider (`para.sayiSirala`).
+ * METİN kolonları `sutunSirala`dan geçer (30.12.2026, kullanıcı bildirdi): ham `<`/`>` fatura no'yu 1, 10, 100, 2
+ * diye, «Ç / İ / Ş» ile başlayan müşteriyi Z'den sonra diziyordu. Sayısal kolonlarda bilinmeyen 0 sayılmaz, her iki
+ * yönde de SONA gider (`para.sayiSirala`); metinde de eksik alan sondadır.
  */
 const SAYISAL_KOLONLAR: ReadonlySet<string> = new Set(['kdvOran', 'kdvHaric', 'totalPrice']);
 
@@ -184,12 +185,7 @@ export function faturaSatirKarsilastir<R>(
   if (!alan) return () => 0;
   const azalan = yon === 'desc';
   if (SAYISAL_KOLONLAR.has(kolon)) return (a, b) => sayiSirala(alanOku(a, alan), alanOku(b, alan), azalan);
-  const isaret = azalan ? -1 : 1;
-  return (a, b) => {
-    const av = (alanOku(a, alan) as string | number) ?? '';
-    const bv = (alanOku(b, alan) as string | number) ?? '';
-    return av < bv ? -isaret : av > bv ? isaret : 0;
-  };
+  return (a, b) => sutunSirala(alanOku(a, alan), alanOku(b, alan), azalan);
 }
 
 // ── KPI kartları (FaturalarTab 140-165) ────────────────────────────────────────────────────────

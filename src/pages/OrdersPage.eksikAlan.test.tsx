@@ -3,7 +3,7 @@
  * (şartname `.wf/SARTNAME-eksik-alan-cokmeleri.md` K1; kapsam tablosu #20, #21). GERÇEK `OrdersPage` çizilir. Örnek veri uydurmadır.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import OrdersPage from './OrdersPage';
 import { translations } from '../translations';
@@ -92,6 +92,21 @@ describe('Sipariş durum etiketi: durumu olmayan sipariş (#20, #21)', () => {
     await bekle();
     const etiket = (await screen.findByText('Örnek A')).closest('div')?.querySelector('span')?.textContent;
     expect(etiket).toBe('—');
+  });
+});
+
+describe('Siparişler tablosu: müşteri sütunu', () => {
+  it('Türk alfabesiyle sıralanır (I, ı, İ ayrı harf); adı olmayan sipariş iki yönde de sonda', async () => {
+    const { container } = ciz(['Irmak', '—', 'İnci', 'Zeki', 'Ilgaz', 'Çelik'].map((ad, i) => siparis(`o${i}`, ad, 'Pending')), { activeTab: 'orders' });
+    await bekle();
+    const baslik = Array.from(container.querySelectorAll('th')).find(th => (th.textContent ?? '').startsWith(translations.tr.customer));
+    if (!baslik) throw new Error('müşteri başlığı yok');
+    const adlar = () => Array.from(baslik.closest('table')?.querySelectorAll('tbody tr') ?? [])
+      .map(tr => ['Irmak', '—', 'İnci', 'Zeki', 'Ilgaz', 'Çelik'].find(ad => Array.from(tr.querySelectorAll('td')).slice(2, 3).some(td => (td.textContent ?? '').includes(ad))));
+    fireEvent.click(baslik);
+    expect(adlar()).toEqual(['Çelik', 'Ilgaz', 'Irmak', 'İnci', 'Zeki', '—']);
+    fireEvent.click(baslik);
+    expect(adlar()).toEqual(['Zeki', 'İnci', 'Irmak', 'Ilgaz', 'Çelik', '—']);
   });
 });
 
