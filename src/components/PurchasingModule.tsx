@@ -29,6 +29,7 @@ import { kurCevir, paraYaz } from '../utils/currency';
 import { toplaBilinen, ekranTutari, sayiSirala } from '../utils/para';
 import { basHarf } from '../utils/buyukHarf';
 import { oc } from '../i18n/ortak';
+import { satinAlmaDurumAdlari, satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI } from '../utils/durumEtiketi';
 
 const SortHeader: React.FC<{ label: string; sortKey: string; currentSort: { key: string; direction: 'asc' | 'desc' } | null; onSort: (key: string) => void }> = ({ label, sortKey, currentSort, onSort }) => (
   <th 
@@ -91,18 +92,6 @@ const SAYFA = 50;
 
 /** Bir siparişin taşıyabileceği en çok kalem (sunucu şemasıyla aynı). */
 const KALEM_SINIRI = 200;
-
-const DURUM_RENGI: Record<GorunenDurum, string> = {
-  taslak: 'bg-gray-100 text-gray-600',
-  onayBekliyor: 'bg-orange-100 text-orange-600',
-  incelemede: 'bg-amber-100 text-amber-700',
-  onaylandi: 'bg-emerald-100 text-emerald-700',
-  siparisEdildi: 'bg-blue-100 text-blue-600',
-  teslimAlindi: 'bg-green-100 text-green-600',
-  reddedildi: 'bg-red-100 text-red-600',
-  iptal: 'bg-red-100 text-red-600',
-  diger: 'bg-gray-100 text-gray-600',
-};
 
 /** Ürün ızgarasından eklenen kalemin başlangıç alış fiyatı. */
 const alisFiyati = (urun: { price?: number; prices?: Record<string, number> }): number =>
@@ -714,22 +703,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
     const a = durumAnahtari(o);
     return a === 'incelemede' ? 'onayBekliyor' : a;
   };
-  const sozluk = oc(currentLanguage);
-  const DURUM_ADI: Record<Exclude<GorunenDurum, 'diger'>, string> = {
-    taslak: sozluk.taslak,
-    onayBekliyor: sozluk.onay_bekliyor,
-    incelemede: sozluk.incelemede,
-    onaylandi: sozluk.onaylandi,
-    siparisEdildi: sozluk.siparis_edildi,
-    teslimAlindi: sozluk.teslim_alindi,
-    reddedildi: sozluk.reddedildi,
-    iptal: sozluk.iptal_edildi,
-  };
-  const durumMetni = (o: PurchaseOrder): string => {
-    const a = durumAnahtari(o);
-    // Tanınmayan durumda saklanan metin; alan yoksa boş (sıralama ve belge hep metin alır).
-    return a === 'diger' ? (typeof o.status === 'string' ? o.status : '') : DURUM_ADI[a];
-  };
+  const DURUM_ADI = satinAlmaDurumAdlari(currentLanguage);
+  const durumMetni = (o: PurchaseOrder): string => satinAlmaDurumMetni(durumAnahtari(o), o.status, currentLanguage);
 
   const filteredOrders = activePurchaseOrders.filter(order => {
     // Türkçe-duyarlı + null-korumalı arama (2026-08-30 canlı çökme +
@@ -1066,7 +1041,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider", DURUM_RENGI[durumAnahtari(order)])}>
+                    <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider", SATIN_ALMA_DURUM_RENGI[durumAnahtari(order)])}>
                       {durumMetni(order)}
                     </span>
                     {order.gecmis && (

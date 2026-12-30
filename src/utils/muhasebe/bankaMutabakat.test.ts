@@ -28,10 +28,10 @@ const siparisler: MutabakatSiparisi[] = [
   { totalPrice: 4000,   paid: false, status: 'Pending',   source: 'cetpa',   createdAt: '2026-09-10T09:00:00Z' }, // ödenmemiş
 ];
 const alisSiparisleri: MutabakatAlisSiparisi[] = [
-  { totalAmount: 800,  status: 'Onaylandı',    createdAt: '2026-09-05' },
+  { totalAmount: 800,  status: 'Sipariş Edildi',    createdAt: '2026-09-05' },
   { totalAmount: 300,  status: 'Teslim Alındı', createdAt: '2026-09-06' }, // kapanmış → dışarıda
   { totalAmount: 500,  status: 'İptal Edildi',  createdAt: '2026-09-07' }, // iptal → dışarıda
-  { totalAmount: 700,  status: 'Onaylandı',    createdAt: '2026-08-15' }, // önceki ay
+  { totalAmount: 700,  status: 'Sipariş Edildi',    createdAt: '2026-08-15' }, // önceki ay
 ];
 
 describe('bankaMutabakati — Phase 118 Banka Mutabakatı', () => {
@@ -49,7 +49,7 @@ describe('bankaMutabakati — Phase 118 Banka Mutabakatı', () => {
   it('|fark| < eşik (varsayılan 1000) ise mutabık', () => {
     const r = bankaMutabakati({
       siparisler: [{ totalPrice: 600, paid: true, source: 'cetpa', createdAt: '2026-09-02' }],
-      alisSiparisleri: [{ totalAmount: 100, status: 'Onaylandı', createdAt: '2026-09-02' }],
+      alisSiparisleri: [{ totalAmount: 100, status: 'Sipariş Edildi', createdAt: '2026-09-02' }],
       donem: DONEM, bankaBakiyesi: 5000,
     });
     expect(r.fark).toBe(-500);
@@ -68,7 +68,7 @@ describe('bankaMutabakati — Phase 118 Banka Mutabakatı', () => {
     ];
     const r = bankaMutabakati({
       siparisler: bozuk,
-      alisSiparisleri: [{ totalAmount: undefined, status: 'Onaylandı', createdAt: '2026-09-02' }, { totalAmount: 200, status: 'Onaylandı', createdAt: '2026-09-03' }],
+      alisSiparisleri: [{ totalAmount: undefined, status: 'Sipariş Edildi', createdAt: '2026-09-02' }, { totalAmount: 200, status: 'Sipariş Edildi', createdAt: '2026-09-03' }],
       donem: DONEM, bankaBakiyesi: 10000,
     });
     expect(r.tahsilat).toEqual({ toplam: 1000, bilinen: 1, bilinmeyen: 5 });
@@ -82,7 +82,7 @@ describe('bankaMutabakati — Phase 118 Banka Mutabakatı', () => {
   it("sayısal string kabul (DB'den '1250.5' gelebilir)", () => {
     const r = bankaMutabakati({
       siparisler: [{ totalPrice: '1250.5', paid: true, source: 'cetpa', createdAt: '2026-09-02' }],
-      alisSiparisleri: [{ totalAmount: '99.5', status: 'Onaylandı', createdAt: '2026-09-02' }],
+      alisSiparisleri: [{ totalAmount: '99.5', status: 'Sipariş Edildi', createdAt: '2026-09-02' }],
       donem: DONEM, bankaBakiyesi: 0,
     });
     expect(r.tahsilat.toplam).toBe(1250.5);
@@ -109,7 +109,7 @@ describe('bankaMutabakati — Phase 118 Banka Mutabakatı', () => {
         { totalPrice: 300, paid: true, source: 'cetpa', createdAt: 'dün' },
         { totalPrice: 400, paid: true, source: 'cetpa', createdAt: new Date('2026-09-12T12:00:00Z') },
       ],
-      alisSiparisleri: [{ totalAmount: 50, status: 'Onaylandı' }],
+      alisSiparisleri: [{ totalAmount: 50, status: 'Sipariş Edildi' }],
       donem: DONEM, bankaBakiyesi: 0,
     });
     expect(r.tahsilat.toplam).toBe(500);
@@ -264,5 +264,20 @@ describe('tutariBilinmeyenFaturaSayisi — "N faturanın tutarı bilinmiyor" not
     expect(tutariBilinmeyenFaturaSayisi(veri)).toBe(2);
     expect(tutariBilinmeyenFaturaSayisi(veri)).toBe(odemeEslestir(veri).bilinmeyen);
     expect(tutariBilinmeyenFaturaSayisi([])).toBe(0);
+  });
+});
+
+describe('bankaMutabakati — açık alış yalnız tedarikçiye geçilmiş, teslim alınmamış sipariştir (SS8)', () => {
+  it.each(['Taslak', 'Beklemede', 'Bilinmeyen Durum', 'Onaylandı', undefined])('durum %s açık alışa girmez; tarihsizse de sayılmaz', status => {
+    const r = bankaMutabakati({
+      siparisler: [], donem: DONEM, bankaBakiyesi: 0,
+      alisSiparisleri: [
+        { totalAmount: 900, status, createdAt: '2026-09-05' },
+        { totalAmount: 900, status },
+        { totalAmount: 40, status: 'Sipariş Edildi', createdAt: '2026-09-06' },
+      ],
+    });
+    expect(r.acikAlis).toEqual({ toplam: 40, bilinen: 1, bilinmeyen: 0 });
+    expect(r.tarihsiz).toBe(0);
   });
 });

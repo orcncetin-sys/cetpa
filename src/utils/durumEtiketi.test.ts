@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   siparisDurumEtiketi, sevkiyatDurumEtiketi, faturaTipiEtiketi, oncelikEtiketi, odemeDurumuEtiketi, kargoDurumuEtiketi,
+  satinAlmaDurumAdlari, satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI,
   magazaTalepDurumEtiketi, magazaTalepDurumRengi, magazaKalemTeslimEtiketi, magazaKalemTeslimRengi, MAGAZA_ASAMA_RENGI,
 } from './durumEtiketi';
 import { MAGAZA_TALEP_ASAMALARI } from '../lib/magazaTalep';
@@ -155,5 +156,28 @@ describe('magazaTalepDurumEtiketi / renk tablosu / kalem teslim etiketi', () => 
     expect(magazaKalemTeslimRengi(true)).toContain('bg-green-50');
     expect(magazaKalemTeslimRengi(false)).toBe(MAGAZA_ASAMA_RENGI.iptal);
     expect(magazaKalemTeslimRengi(false)).toContain('bg-gray-100');
+  });
+});
+
+describe('satın alma siparişi: görünen durumun adı ve rengi (SS10)', () => {
+  it('TR ve EN adlar sözlükten', () => {
+    expect(satinAlmaDurumAdlari('tr')).toEqual({
+      taslak: 'Taslak', onayBekliyor: 'Onay Bekliyor', incelemede: 'İncelemede', onaylandi: 'Onaylandı',
+      siparisEdildi: 'Sipariş Edildi', teslimAlindi: 'Teslim Alındı', reddedildi: 'Reddedildi', iptal: 'İptal Edildi',
+    });
+    expect(satinAlmaDurumMetni('onayBekliyor', 'Taslak', 'en')).toBe('Awaiting Approval');
+    expect(satinAlmaDurumMetni('siparisEdildi', 'Sipariş Edildi', 'en')).toBe('Ordered');
+    expect(satinAlmaDurumMetni('reddedildi', 'İptal Edildi', 'tr')).toBe('Reddedildi');
+  });
+  it('diger: metinse saklanan değer, değilse boş', () => {
+    expect(satinAlmaDurumMetni('diger', 'Yolda Kaldı', 'en')).toBe('Yolda Kaldı');
+    for (const v of [undefined, null, 5, {}]) expect(satinAlmaDurumMetni('diger', v, 'tr')).toBe('');
+  });
+  it('renk tablosu', () => {
+    expect(SATIN_ALMA_DURUM_RENGI).toEqual({
+      taslak: 'bg-gray-100 text-gray-600', onayBekliyor: 'bg-orange-100 text-orange-600', incelemede: 'bg-amber-100 text-amber-700',
+      onaylandi: 'bg-emerald-100 text-emerald-700', siparisEdildi: 'bg-blue-100 text-blue-600', teslimAlindi: 'bg-green-100 text-green-600',
+      reddedildi: 'bg-red-100 text-red-600', iptal: 'bg-red-100 text-red-600', diger: 'bg-gray-100 text-gray-600',
+    });
   });
 });

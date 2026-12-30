@@ -36,6 +36,7 @@ import { ayAnahtari } from '../zaman';
 import { tlyeCevir } from '../currency';
 import { faturasizDisiSay, faturasizMi, mfKaynaksizSay, type FaturasizDisi, type MfKaynaksizDisi } from './faturasizDisi';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
+import { acikTaahhut } from '../../lib/satinAlmaDurumu';
 
 /** kdvAylik `Tutar` ile aynı şekil (toplam + bilinen + bilinmeyen) — dışarıya bu adla açık kalır. */
 export type Toplam = Tutar;
@@ -200,11 +201,9 @@ export function duranVarlik(kiymetler: readonly SabitKiymet[]): Toplam {
 }
 
 export interface AlisSiparisi { totalAmount?: unknown; status?: string }
-const KAPALI_ALIS_DURUMLARI: ReadonlySet<string> = new Set(['Teslim Alındı', 'İptal Edildi']);
-
-/** Ticari borçlar: kapanmamış alış siparişleri + Mikro cari borç toplamı (null/NaN ise bilinmeyen +1). */
+/** Ticari borçlar: açık taahhüt olan alış siparişleri (`acikTaahhut`) + Mikro cari borç toplamı (null/NaN ise bilinmeyen +1). */
 export function ticariBorc(alislar: readonly AlisSiparisi[], mikroAp: unknown): Toplam {
-  const acik = alislar.filter(po => !KAPALI_ALIS_DURUMLARI.has(po.status ?? ''));
+  const acik = alislar.filter(acikTaahhut);
   return disToplamEkle(toplaBilinen(acik, po => po.totalAmount), mikroAp);
 }
 

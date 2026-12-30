@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, oncekiDurum, onayliMi, sonrakiDurum,
+  SIPARIS_ACAN_ROLLER, acikTaahhut, tedarikciyeGecildi, duzenlenebilir, gorunenDurum, iptalEdilebilir, oncekiDurum, onayliMi, sonrakiDurum,
 } from './satinAlmaDurumu';
 
 const DURUMLAR = ['Taslak', 'Beklemede', 'Sipariş Edildi', 'Teslim Alındı', 'İptal Edildi'] as const;
@@ -138,5 +138,24 @@ describe('oncekiDurum — bir adım geri (GA1)', () => {
   it('öbür durumlar ve bozuk kayıt: null, fırlatmaz', () => {
     for (const d of ['Taslak', 'Beklemede', 'İptal Edildi'] as const) expect(oncekiDurum(siparis(d, 'approved')), d).toBeNull();
     for (const ham of BOZUK) expect(oncekiDurum(ham as Parameters<typeof oncekiDurum>[0])).toBeNull();
+  });
+});
+
+describe('tedarikciyeGecildi / acikTaahhut — yalnız saklanan durum (SS1, SS2)', () => {
+  it.each<[unknown, boolean, boolean]>([
+    ['Taslak', false, false], ['Beklemede', false, false], ['Sipariş Edildi', true, true], ['Teslim Alındı', true, false],
+    ['İptal Edildi', false, false], ['Onaylandı', false, false], ['Bilinmeyen', false, false], [undefined, false, false],
+  ])('%s: geçildi=%s, açık=%s (onay bağı sonucu değiştirmez)', (status, gecildi, acik) => {
+    for (const bag of BAGLAR) {
+      const s = { status, ...(bag ? { onay: { talepId: 't-1', durum: bag } } : {}) };
+      expect(tedarikciyeGecildi(s)).toBe(gecildi);
+      expect(acikTaahhut(s)).toBe(acik);
+    }
+  });
+  it('alan yok ya da kayıt yok: ikisi de yanlış, fırlatmaz', () => {
+    for (const s of [undefined, null, {}]) {
+      expect(tedarikciyeGecildi(s)).toBe(false);
+      expect(acikTaahhut(s)).toBe(false);
+    }
   });
 });

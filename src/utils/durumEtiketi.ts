@@ -23,7 +23,9 @@ import type { Order, Shipment } from '../types';
 import type { MagazaTalepAsamasi } from '../lib/magazaTalep';
 import { MF_KAYNAGI } from '../lib/mfKaynagi';
 import { faturasizSeriMi } from '../lib/faturasizSeri';
+import type { GorunenDurum } from '../lib/satinAlmaDurumu';
 import { op } from '../i18n/orders';
+import { oc } from '../i18n/ortak';
 
 const SIPARIS_TR: Record<Order['status'], string> = {
   Pending: 'Bekliyor',
@@ -244,3 +246,38 @@ export function faturasizEtiketi(o: FaturasizEtiketGirdisi, dil: string): string
   if (o.source === MF_KAYNAGI) return faturasizSeriMi(o.mikroEvrak?.seri) ? s.faturasiz_mikro_q : null;
   return o.faturali ? null : s.faturasiz;
 }
+
+/**
+ * ── SATIN ALMA SİPARİŞİ: GÖRÜNEN DURUMUN ADI VE RENGİ (şartname satın alma sayıları SS10) ──
+ * Anahtar `lib/satinAlmaDurumu.ts` `gorunenDurum`'dan gelir; ad `i18n/ortak` sözlüğünden.
+ */
+export function satinAlmaDurumAdlari(dil: string): Record<Exclude<GorunenDurum, 'diger'>, string> {
+  const sozluk = oc(dil);
+  return {
+    taslak: sozluk.taslak,
+    onayBekliyor: sozluk.onay_bekliyor,
+    incelemede: sozluk.incelemede,
+    onaylandi: sozluk.onaylandi,
+    siparisEdildi: sozluk.siparis_edildi,
+    teslimAlindi: sozluk.teslim_alindi,
+    reddedildi: sozluk.reddedildi,
+    iptal: sozluk.iptal_edildi,
+  };
+}
+
+export function satinAlmaDurumMetni(anahtar: GorunenDurum, hamStatus: unknown, dil: string): string {
+  // Tanınmayan durumda saklanan metin; alan yoksa boş (sıralama ve belge hep metin alır).
+  return anahtar === 'diger' ? (typeof hamStatus === 'string' ? hamStatus : '') : satinAlmaDurumAdlari(dil)[anahtar];
+}
+
+export const SATIN_ALMA_DURUM_RENGI: Record<GorunenDurum, string> = {
+  taslak: 'bg-gray-100 text-gray-600',
+  onayBekliyor: 'bg-orange-100 text-orange-600',
+  incelemede: 'bg-amber-100 text-amber-700',
+  onaylandi: 'bg-emerald-100 text-emerald-700',
+  siparisEdildi: 'bg-blue-100 text-blue-600',
+  teslimAlindi: 'bg-green-100 text-green-600',
+  reddedildi: 'bg-red-100 text-red-600',
+  iptal: 'bg-red-100 text-red-600',
+  diger: 'bg-gray-100 text-gray-600',
+};

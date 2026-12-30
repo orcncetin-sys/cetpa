@@ -219,10 +219,10 @@ describe('duranVarlik — sabit kıymet net (maliyet − birikmiş amortisman, t
 
 describe('ticariBorc — açık alış siparişleri + Mikro cari borç', () => {
   const alislar = [
-    { supplier: 'Akçansa', totalAmount: 10000, status: 'Onay Bekliyor' },
+    { supplier: 'Akçansa', totalAmount: 10000, status: 'Sipariş Edildi' },
     { supplier: 'İçdaş', totalAmount: 5000, status: 'Teslim Alındı' },          // kapanmış → dışarıda
     { supplier: 'Kale', totalAmount: 7000, status: 'İptal Edildi' },            // iptal → dışarıda
-    { supplier: 'Şişecam', totalAmount: undefined, status: 'Sipariş Verildi' }, // bilinmeyen
+    { supplier: 'Şişecam', totalAmount: undefined, status: 'Sipariş Edildi' }, // bilinmeyen
   ];
   it('10.000 + Mikro 2.500; 1 bilinmeyen', () => {
     expect(ticariBorc(alislar, 2500)).toEqual({ toplam: 12500, bilinen: 2, bilinmeyen: 1 });
@@ -310,5 +310,12 @@ describe('bilanco — Aktif / Pasif / Özkaynak; bilinen/bilinmeyen sayaçları 
     expect(r.ozkaynak).toBe(396600);                       // cari sayacı özkaynak türetmesini KAPATMAZ (satıra girmez)
     expect(bilanco({ ...g, cariBilinmeyen: 0 }).bilinmeyen).toBe(3);
     expect(bilanco({ ...g, cariBilinmeyen: undefined }).bilinmeyen).toBe(3);
+  });
+});
+
+describe('ticariBorc — tedarikçiye geçilmemiş sipariş borç değildir (SS8)', () => {
+  it.each(['Taslak', 'Beklemede', 'Bilinmeyen Durum', 'Onaylandı', undefined])('durum %s borca girmez', status => {
+    expect(ticariBorc([{ totalAmount: 900, status }, { totalAmount: 40, status: 'Sipariş Edildi' }], 2500))
+      .toEqual({ toplam: 2540, bilinen: 2, bilinmeyen: 0 });
   });
 });

@@ -646,6 +646,7 @@ export const ORTAK = {
   teslim_alindi: 'Teslim Alındı',
   iptal_edildi: 'İptal Edildi',
   iptal_et: 'İptal Et',
+  tedarikciye_gecilmis_siparis_yok: 'Tedarikçiye geçilmiş sipariş yok.',
   },
   en: {
   iptal: 'Cancel',
@@ -1278,6 +1279,7 @@ export const ORTAK = {
   teslim_alindi: 'Received',
   iptal_edildi: 'Cancelled',
   iptal_et: 'Cancel Order',
+  tedarikciye_gecilmis_siparis_yok: 'No orders placed with suppliers yet.',
   },
 } as const;
 

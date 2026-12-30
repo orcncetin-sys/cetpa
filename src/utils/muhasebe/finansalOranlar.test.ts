@@ -126,7 +126,7 @@ describe('cetpaAlacak — ödenmemiş, iptal olmayan, ödemesi Cetpa\'da izlenen
 describe('cetpaBorc — açık satın alma siparişleri', () => {
   it("'Teslim Alındı' ve 'İptal Edildi' dışlanır", () => {
     const r = cetpaBorc([
-      { supplier: 'Şahin İnşaat Malzemeleri', totalAmount: 30_000, status: 'Onaylandı' },
+      { supplier: 'Şahin İnşaat Malzemeleri', totalAmount: 30_000, status: 'Sipariş Edildi' },
       { supplier: 'Işık Çimento', totalAmount: 999, status: 'Teslim Alındı' },
       { supplier: 'Güneş Demir', totalAmount: 999, status: 'İptal Edildi' },
     ]);
@@ -134,7 +134,7 @@ describe('cetpaBorc — açık satın alma siparişleri', () => {
   });
   it('bilinmeyen totalAmount sayılır', () => {
     for (const v of BILINMEYENLER) {
-      expect(cetpaBorc([{ totalAmount: v, status: 'Bekliyor' }])).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 1 });
+      expect(cetpaBorc([{ totalAmount: v, status: 'Sipariş Edildi' }])).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 1 });
     }
   });
   it('boş liste', () => {
@@ -200,7 +200,7 @@ describe('finansalOranlar — bileşik (sayfadaki formüller birebir)', () => {
       { totalPrice: 5_000, status: 'Delivered', source: 'mikro-fatura', lineItems: [{ costPrice: 100, quantity: 5 }] },
     ],
     satinAlmaSiparisleri: [
-      { totalAmount: 30_000, status: 'Onaylandı' },
+      { totalAmount: 30_000, status: 'Sipariş Edildi' },
       { totalAmount: 999, status: 'Teslim Alındı' },
       { totalAmount: 999, status: 'İptal Edildi' },
     ],
@@ -258,7 +258,7 @@ describe('finansalOranlar — bileşik (sayfadaki formüller birebir)', () => {
       ...girdi,
       siparisler: [...girdi.siparisler, { totalPrice: null, paid: false, status: 'Delivered', lineItems: [{ costPrice: null, quantity: 2 }] }],
       envanter: [...girdi.envanter, { stockLevel: 3 }],
-      satinAlmaSiparisleri: [...girdi.satinAlmaSiparisleri, { totalAmount: '', status: 'Bekliyor' }],
+      satinAlmaSiparisleri: [...girdi.satinAlmaSiparisleri, { totalAmount: '', status: 'Sipariş Edildi' }],
       cariBakiye: { ar: 60_000, ap: 20_000, bilinmeyen: 1 },
     });
     expect(r.ciro.bilinmeyen).toBe(1);      // totalPrice null
@@ -273,5 +273,16 @@ describe('finansalOranlar — bileşik (sayfadaki formüller birebir)', () => {
     expect(r.oranlar.stokDevirHizi.bilinmeyen).toBe(2);  // cogs + stok
     // bilinen kısımdan hesap yine yapılır — '—' kararı ekranındır
     expect(r.oranlar.brutKarMarji.deger).toBe(93.75);
+  });
+});
+
+describe('cetpaBorc ve cari oran — tedarikçiye geçilmemiş sipariş borç değildir (SS8)', () => {
+  it.each(['Taslak', 'Beklemede', 'Bilinmeyen Durum', 'Onaylandı', undefined])('durum %s borca ve cari orana girmez', status => {
+    const alislar = [{ totalAmount: 900, status }, { totalAmount: 40, status: 'Sipariş Edildi' }];
+    expect(cetpaBorc(alislar)).toEqual({ toplam: 40, bilinen: 1, bilinmeyen: 0 });
+    const r = finansalOranlar({
+      mikroFaturalar: [], siparisler: [], satinAlmaSiparisleri: alislar, envanter: [], cariBakiye: { ar: 120, ap: 20 },
+    });
+    expect(r.oranlar.cariOran).toEqual({ deger: 2, bilinmeyen: 0 });   // 120 / (20 + 40)
   });
 });

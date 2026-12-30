@@ -20,6 +20,10 @@ import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { Order, InventoryItem, Supplier, Lead } from '../types';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
 import { gecmisAlislar } from '../utils/satinAlma/gecmisAlislar';
+import type { AlisSiparisiSatiri } from '../utils/satinAlma/alisSiparisiSatiri';
+import { skorkart, tedarikciHarcamasi, teslimSureleri, portalOzeti } from '../utils/satinAlma/tedarikciOzeti';
+import { acikTaahhut, tedarikciyeGecildi, gorunenDurum } from '../lib/satinAlmaDurumu';
+import { satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI } from '../utils/durumEtiketi';
 import { APP_ROLES, isAllowed } from '../lib/rbac';
 import { useMikroTedarikciler } from '../hooks/useMikroTedarikciler';
 import { paraYaz, tlYaz } from '../utils/currency';
@@ -59,7 +63,7 @@ interface Props {
   purchasingSubTab: PurchasingSubTab;
   setPurchasingSubTab: React.Dispatch<React.SetStateAction<PurchasingSubTab>>;
 
-  apPurchaseOrders: Array<{ id: string; orderNumber: string; supplier: string; totalAmount: number; status: string; expectedDate?: unknown; createdAt?: unknown }>;
+  apPurchaseOrders: AlisSiparisiSatiri[];
 
   addingSupplier: boolean;
   setAddingSupplier: React.Dispatch<React.SetStateAction<boolean>>;
@@ -284,7 +288,7 @@ export default function SatinAlmaPage(props: Props) {
                       {/* ── Phase 126: 3-Way Match Indicator ── */}
                       {apPurchaseOrders.length > 0 && (() => {
                         type MatchRow = { po: typeof apPurchaseOrders[number]; hasReceipt: boolean; hasInvoice: boolean; matched: boolean };
-                        const rows: MatchRow[] = apPurchaseOrders.slice(0, 10).map(po => {
+                        const rows: MatchRow[] = apPurchaseOrders.filter(tedarikciyeGecildi).slice(0, 10).map(po => {
                           const hasReceipt = po.status === 'Teslim Alındı';
                           const hasInvoice = !!(po as Record<string, unknown>).invoiceNo || !!(po as Record<string, unknown>).invoiceDate;
                           return { po, hasReceipt, hasInvoice, matched: hasReceipt && hasInvoice };
@@ -298,12 +302,15 @@ export default function SatinAlmaPage(props: Props) {
                                 <span className="text-base">🔗</span>
                                 <h3 className="font-bold text-gray-800">{currentLanguage === 'tr' ? '3-Yönlü Eşleştirme (SAS→Teslimat→Fatura)' : '3-Way Match (PO→Receipt→Invoice)'}</h3>
                               </div>
-                              <div className="flex items-center gap-2 text-xs">
-                                <span className="text-emerald-600 font-bold">{matchedCount} ✓</span>
-                                <span className="text-gray-300">·</span>
-                                <span className="text-amber-600 font-bold">{unmatchedCount} ⚠️</span>
-                              </div>
+                              {rows.length > 0 && (
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="text-emerald-600 font-bold">{matchedCount} ✓</span>
+                                  <span className="text-gray-300">·</span>
+                                  <span className="text-amber-600 font-bold">{unmatchedCount} ⚠️</span>
+                                </div>
+                              )}
                             </div>
+                            {rows.length === 0 && <p className="px-5 py-4 text-sm text-gray-400">{oc(currentLanguage).tedarikciye_gecilmis_siparis_yok}</p>}
                             <div className="divide-y divide-gray-50">
                               {rows.map(({ po, hasReceipt, hasInvoice, matched }) => (
                                 <div key={po.id} className="flex items-center gap-3 px-5 py-3">
@@ -561,32 +568,12 @@ export default function SatinAlmaPage(props: Props) {
 
                   {/* ── Phase 120: Supplier Performance Scorecard ── */}
                   {purchasingSubTab === 'scorecard' && (() => {
-                    // Build per-supplier stats from apPurchaseOrders
-                    type SupScore = {
-                      name: string; totalPOs: number; delivered: number; pending: number;
-                      cancelled: number; totalSpend: number; onTimeRate: number; score: number;
-                    };
-                    const scoremap: Record<string, SupScore> = {};
-                    for (const po of apPurchaseOrders) {
-                      const name = po.supplier || '—';
-                      if (!scoremap[name]) scoremap[name] = { name, totalPOs: 0, delivered: 0, pending: 0, cancelled: 0, totalSpend: 0, onTimeRate: 0, score: 0 };
-                      scoremap[name].totalPOs++;
-                      scoremap[name].totalSpend += po.totalAmount;
-                      if (po.status === 'Teslim Alındı') scoremap[name].delivered++;
-                      else if (po.status === 'İptal Edildi') scoremap[name].cancelled++;
-                      else scoremap[name].pending++;
-                    }
-                    const scores: SupScore[] = Object.values(scoremap).map(s => {
-                      const deliveryRate = s.totalPOs > 0 ? (s.delivered / s.totalPOs) * 100 : 0;
-                      const cancelRate   = s.totalPOs > 0 ? (s.cancelled / s.totalPOs) * 100 : 0;
-                      const score = Math.round(Math.max(0, deliveryRate - cancelRate * 0.5));
-                      return { ...s, onTimeRate: Math.round(deliveryRate), score };
-                    }).sort((a, b) => b.score - a.score);
+                    const scores = skorkart(apPurchaseOrders);
 
                     if (scores.length === 0) return (
                       <div className="text-center py-16 bg-white border border-gray-100 rounded-2xl">
                         <Award size={40} className="mx-auto mb-3 text-gray-200" />
-                        <p className="text-sm text-gray-400">{currentLanguage === 'tr' ? 'Tedarikçi siparişi bulunmuyor.' : 'No supplier purchase orders found.'}</p>
+                        <p className="text-sm text-gray-400">{oc(currentLanguage).tedarikciye_gecilmis_siparis_yok}</p>
                       </div>
                     );
 
@@ -599,43 +586,41 @@ export default function SatinAlmaPage(props: Props) {
                           </div>
                           <div className="divide-y divide-gray-50">
                             {scores.map((s, i) => (
-                              <div key={s.name} className="px-5 py-4">
+                              <div key={s.tedarikci} className="px-5 py-4">
                                 <div className="flex items-center justify-between mb-2">
                                   <div className="flex items-center gap-3">
                                     <span className={`text-sm font-black w-6 ${i === 0 ? 'text-amber-500' : i === 1 ? 'text-gray-400' : i === 2 ? 'text-orange-600' : 'text-gray-300'}`}>
                                       {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}
                                     </span>
-                                    <p className="text-sm font-bold text-gray-800">{s.name}</p>
+                                    <p className="text-sm font-bold text-gray-800">{s.tedarikci}</p>
                                   </div>
                                   <div className="flex items-center gap-4 text-[10px] text-gray-500">
-                                    <span>{s.totalPOs} {currentLanguage === 'tr' ? 'sipariş' : 'POs'}</span>
-                                    <span>{fmtKpi(s.totalSpend,'full',0)}</span>
-                                    <span className={`font-black text-sm ${s.score >= 80 ? 'text-emerald-600' : s.score >= 50 ? 'text-amber-600' : 'text-red-500'}`}>
-                                      {s.score}
+                                    <span>{s.siparis} {currentLanguage === 'tr' ? 'sipariş' : 'POs'}</span>
+                                    <span>{fmtKpi(s.harcama,'full',0)}</span>
+                                    <span className={`font-black text-sm ${s.skor >= 80 ? 'text-emerald-600' : s.skor >= 50 ? 'text-amber-600' : 'text-red-500'}`}>
+                                      {s.skor}
                                     </span>
                                   </div>
                                 </div>
                                 {/* Score bar */}
                                 <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden mb-1.5">
                                   <div
-                                    className={`h-2 rounded-full transition-all duration-700 ${s.score >= 80 ? 'bg-emerald-400' : s.score >= 50 ? 'bg-amber-400' : 'bg-red-400'}`}
-                                    style={{ width: `${s.score}%` }}
+                                    className={`h-2 rounded-full transition-all duration-700 ${s.skor >= 80 ? 'bg-emerald-400' : s.skor >= 50 ? 'bg-amber-400' : 'bg-red-400'}`}
+                                    style={{ width: `${s.skor}%` }}
                                   />
                                 </div>
                                 {/* Mini stats row */}
                                 <div className="flex gap-4 text-[10px]">
-                                  <span className="text-emerald-600 font-semibold">{s.delivered} {oc(currentLanguage).teslim_2}</span>
-                                  <span className="text-amber-600 font-semibold">{s.pending} {oc(currentLanguage).bekliyor_3}</span>
-                                  {s.cancelled > 0 && <span className="text-red-500 font-semibold">{s.cancelled} {currentLanguage === 'tr' ? 'iptal' : 'cancelled'}</span>}
-                                  <span className="text-gray-400 ml-auto">{s.onTimeRate}% {currentLanguage === 'tr' ? 'teslimat oranı' : 'delivery rate'}</span>
+                                  <span className="text-emerald-600 font-semibold">{s.teslim} {oc(currentLanguage).teslim_2}</span>
+                                  <span className="text-amber-600 font-semibold">{s.bekleyen} {oc(currentLanguage).bekliyor_3}</span>
                                 </div>
                               </div>
                             ))}
                           </div>
                           <div className="px-5 py-2.5 bg-gray-50 border-t border-gray-100 text-[10px] text-gray-400">
                             {currentLanguage === 'tr'
-                              ? 'Skor = Teslimat oranı − (İptal oranı × 0,5). Satın Alma Siparişleri verisine dayanır.'
-                              : 'Score = Delivery rate − (Cancel rate × 0.5). Based on Purchase Orders data.'}
+                              ? 'Skor = teslim alınan ÷ tedarikçiye geçilen sipariş. İptaller skora girmez.'
+                              : 'Score = delivered ÷ orders placed with the supplier. Cancellations are not counted.'}
                           </div>
                         </div>
                       </div>
@@ -644,7 +629,7 @@ export default function SatinAlmaPage(props: Props) {
 
                   {/* ── Phase 134: Vendor Payment Schedule ── */}
                   {purchasingSubTab === 'odeme-takvimi' && (() => {
-                    const openPOs = apPurchaseOrders.filter(po => !['Teslim Alındı', 'İptal Edildi'].includes(po.status));
+                    const openPOs = apPurchaseOrders.filter(acikTaahhut);
                     if (openPOs.length === 0) return (
                       <div className="text-center py-16 bg-white border border-gray-100 rounded-2xl">
                         <CheckCircle2 size={40} className="mx-auto mb-3 text-emerald-200" />
@@ -694,11 +679,10 @@ export default function SatinAlmaPage(props: Props) {
                                 <div key={po.id} className="flex items-center gap-4 px-5 py-3">
                                   <div className="flex-1 min-w-0">
                                     <p className="text-xs font-bold text-gray-800">{po.supplier || '—'}</p>
-                                    <p className="text-[10px] text-gray-400">{po.status}</p>
                                   </div>
-                                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
-                                    po.status === 'Onaylandı' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                                  }`}>{po.status}</span>
+                                  <span className={cn('text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0', SATIN_ALMA_DURUM_RENGI[gorunenDurum(po)])}>
+                                    {satinAlmaDurumMetni(gorunenDurum(po), po.status, currentLanguage)}
+                                  </span>
                                   <span className="text-sm font-bold text-gray-800 flex-shrink-0">{fmtKpi((po.totalAmount || 0),'full',0)}</span>
                                 </div>
                               ))}
@@ -710,45 +694,24 @@ export default function SatinAlmaPage(props: Props) {
                   })()}
                   {/* ── Phase 153: Supplier Lead Time Analysis ── */}
                   {purchasingSubTab === 'scorecard' && apPurchaseOrders.length > 0 && (() => {
-                    // Group POs by supplier and estimate lead time from createdAt → expectedDate
-                    type LTStat = { supplier: string; avgDays: number; count: number; onTime: number };
-                    const ltMap: Record<string, { days: number[]; onTime: number }> = {};
-                    for (const po of apPurchaseOrders) {
-                      if (!po.createdAt || !po.expectedDate) continue;
-                      try {
-                        const created = zamanDate(po.createdAt);
-                        const expected = zamanDate(po.expectedDate);
-                        if (!created || !expected) continue;
-                        const days = Math.round((expected.getTime() - created.getTime()) / 86400000);
-                        if (days <= 0 || days > 365) continue;
-                        if (!ltMap[po.supplier]) ltMap[po.supplier] = { days: [], onTime: 0 };
-                        ltMap[po.supplier].days.push(days);
-                        if (po.status === 'Teslim Alındı') ltMap[po.supplier].onTime++;
-                      } catch { /* skip */ }
-                    }
-                    const stats: LTStat[] = Object.entries(ltMap).map(([sup, v]) => ({
-                      supplier: sup,
-                      avgDays: Math.round(v.days.reduce((s, d) => s + d, 0) / v.days.length),
-                      count: v.days.length,
-                      onTime: v.onTime,
-                    })).sort((a, b) => a.avgDays - b.avgDays).slice(0, 8);
+                    const stats = teslimSureleri(apPurchaseOrders);
                     if (stats.length === 0) return null;
-                    const maxDays = Math.max(...stats.map(s => s.avgDays), 1);
+                    const maxDays = Math.max(...stats.map(s => s.ortalamaGun), 1);
                     return (
                       <div className="apple-card p-6 mt-4">
                         <h3 className="font-bold text-gray-800 mb-4">{currentLanguage === 'tr' ? '⏱️ Tedarikçi Teslim Süresi Analizi' : '⏱️ Supplier Lead Time Analysis'}</h3>
                         <div className="space-y-3">
                           {stats.map(s => {
-                            const w = Math.round((s.avgDays / maxDays) * 100);
-                            const cls = s.avgDays <= 7 ? 'bg-emerald-400' : s.avgDays <= 14 ? 'bg-amber-400' : 'bg-red-400';
-                            const textCls = s.avgDays <= 7 ? 'text-emerald-600' : s.avgDays <= 14 ? 'text-amber-600' : 'text-red-500';
+                            const w = Math.round((s.ortalamaGun / maxDays) * 100);
+                            const cls = s.ortalamaGun <= 7 ? 'bg-emerald-400' : s.ortalamaGun <= 14 ? 'bg-amber-400' : 'bg-red-400';
+                            const textCls = s.ortalamaGun <= 7 ? 'text-emerald-600' : s.ortalamaGun <= 14 ? 'text-amber-600' : 'text-red-500';
                             return (
-                              <div key={s.supplier}>
+                              <div key={s.tedarikci}>
                                 <div className="flex items-center justify-between mb-1">
-                                  <span className="text-xs font-medium text-gray-800 truncate">{s.supplier}</span>
+                                  <span className="text-xs font-medium text-gray-800 truncate">{s.tedarikci}</span>
                                   <div className="flex items-center gap-3 shrink-0 ml-2">
-                                    <span className="text-[10px] text-gray-400">{s.count} PO</span>
-                                    <span className={`text-xs font-bold tabular-nums ${textCls}`}>{s.avgDays}g</span>
+                                    <span className="text-[10px] text-gray-400">{s.adet} PO</span>
+                                    <span className={`text-xs font-bold tabular-nums ${textCls}`}>{s.ortalamaGun}g</span>
                                   </div>
                                 </div>
                                 <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
@@ -841,48 +804,39 @@ export default function SatinAlmaPage(props: Props) {
 
                   {/* ── Phase 163: Purchase Spend Trend by Supplier ── */}
                   {purchasingSubTab === 'suppliers' && apPurchaseOrders.length > 0 && (() => {
-                    const supMap: Record<string, number> = {};
-                    for (const po of apPurchaseOrders) {
-                      if (!po.supplier) continue;
-                      supMap[po.supplier] = (supMap[po.supplier] ?? 0) + (po.totalAmount || 0);
-                    }
-                    const supList = Object.entries(supMap).sort(([,a],[,b]) => b - a).slice(0, 8);
-                    if (supList.length === 0) return null;
-                    const maxSpend = Math.max(...supList.map(([,v]) => v), 1);
-                    const totalSpend = supList.reduce((s, [,v]) => s + v, 0);
+                    const harcama = tedarikciHarcamasi(apPurchaseOrders);
+                    if (!harcama) return null;
                     return (
                       <div className="apple-card p-6 mt-4">
                         <h3 className="font-bold text-gray-800 mb-1">{currentLanguage === 'tr' ? '💳 Tedarikçiye Göre Harcama' : '💳 Spend by Supplier'}</h3>
-                        <p className="text-xs text-gray-400 mb-4">{currentLanguage === 'tr' ? `Toplam: ${paraYaz(totalSpend)}` : `Total: ${paraYaz(totalSpend)}`}</p>
+                        <p className="text-xs text-gray-400 mb-4">{currentLanguage === 'tr' ? `Toplam: ${paraYaz(harcama.toplam)}` : `Total: ${paraYaz(harcama.toplam)}`}</p>
                         <div className="space-y-2.5">
-                          {supList.map(([sup, spend]) => {
-                            const pct = Math.round((spend / totalSpend) * 100);
-                            const w = Math.round((spend / maxSpend) * 100);
-                            return (
-                              <div key={sup}>
-                                <div className="flex items-center justify-between mb-1">
-                                  <span className="text-xs font-medium text-gray-800 truncate">{sup}</span>
-                                  <div className="flex items-center gap-2 shrink-0 ml-2">
-                                    <span className="text-[10px] text-gray-400">%{pct}</span>
-                                    <span className="text-xs font-bold text-gray-700 tabular-nums">{fmtKpi(spend,'K',1)}</span>
-                                  </div>
-                                </div>
-                                <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                  <div className="h-full bg-blue-400 rounded-full transition-all" style={{ width: `${w}%` }} />
+                          {harcama.satirlar.map(h => (
+                            <div key={h.tedarikci ?? ''}>
+                              <div className="flex items-center justify-between mb-1">
+                                <span className="text-xs font-medium text-gray-800 truncate">
+                                  {h.tedarikci ?? (currentLanguage === 'tr' ? `Diğer (${h.digerAdedi} tedarikçi)` : `Other (${h.digerAdedi} suppliers)`)}
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0 ml-2">
+                                  <span className="text-[10px] text-gray-400">%{h.yuzde}</span>
+                                  <span className="text-xs font-bold text-gray-700 tabular-nums">{fmtKpi(h.tutar,'K',1)}</span>
                                 </div>
                               </div>
-                            );
-                          })}
+                              <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+                                <div className="h-full bg-blue-400 rounded-full transition-all" style={{ width: `${h.genislik}%` }} />
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     );
                   })()}
 
                   {/* ── Phase 165: Open Order Aging ── */}
-                  {purchasingSubTab === 'pos' && apPurchaseOrders.filter(po => !['Teslim Alındı', 'İptal Edildi'].includes(po.status)).length > 0 && (() => {
+                  {purchasingSubTab === 'pos' && apPurchaseOrders.some(acikTaahhut) && (() => {
                     const now165 = new Date();
                     const openPOs = apPurchaseOrders
-                      .filter(po => !['Teslim Alındı', 'İptal Edildi'].includes(po.status) && po.createdAt)
+                      .filter(po => acikTaahhut(po) && po.createdAt)
                       .map(po => {
                         let daysOpen = 0;
                         try {
@@ -906,7 +860,7 @@ export default function SatinAlmaPage(props: Props) {
                             <div key={po.id} className="flex items-center gap-3 py-1.5 border-b border-gray-50 last:border-0">
                               <div className="flex-1 min-w-0">
                                 <p className="text-xs font-medium text-gray-800 truncate">{po.supplier} · #{po.orderNumber}</p>
-                                <p className="text-[10px] text-gray-400">{po.status}</p>
+                                <p className="text-[10px] text-gray-400">{satinAlmaDurumMetni(gorunenDurum(po), po.status, currentLanguage)}</p>
                               </div>
                               <span className={`text-xs font-bold shrink-0 ${po.daysOpen > 30 ? 'text-red-600' : po.daysOpen > 14 ? 'text-amber-600' : 'text-gray-600'}`}>
                                 {po.daysOpen}g
@@ -927,11 +881,8 @@ export default function SatinAlmaPage(props: Props) {
                     const selPOs = p551SelSupplier
                       ? apPurchaseOrders.filter(po => po.supplier === p551SelSupplier)
                       : apPurchaseOrders;
-                    const open551   = selPOs.filter(po => !['Teslim Alındı','İptal Edildi'].includes(po.status));
-                    const closed551 = selPOs.filter(po => ['Teslim Alındı','İptal Edildi'].includes(po.status));
-                    const totalOpen = open551.reduce((s,po) => s+(po.totalAmount||0),0);
+                    const ozet551 = portalOzeti(selPOs);
                     const fPO = (v: number | undefined) => paraYaz(v, { ondalik: 0 });
-                    const statusBadge = (s:string) => s==='Onaylandı'?'bg-emerald-100 text-emerald-700':s==='Teslim Alındı'?'bg-blue-100 text-blue-700':s==='İptal Edildi'?'bg-red-100 text-red-700':'bg-orange-100 text-orange-700';
                     return (
                       <motion.div key="tedarikci-portal" initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} className="space-y-4">
                         <ModuleHeader title={oc(tr551).tedarikci_portali} subtitle={tr551?'Tedarikçi bazında PO durumları ve bildirim gönderimi':'PO status view and notification dispatch per supplier'} icon={Building2} />
@@ -942,23 +893,21 @@ export default function SatinAlmaPage(props: Props) {
                             {suppNames.map(s=><option key={s}>{s}</option>)}
                           </select>
                           <div className="flex gap-3 text-sm">
-                            <span className="font-bold text-orange-600">{open551.length} {oc(tr551).acik_po}</span>
+                            <span className="font-bold text-orange-600">{ozet551.acikAdet} {oc(tr551).acik_po}</span>
                             <span className="text-gray-400">·</span>
-                            <span className="font-bold text-gray-600">{fPO(totalOpen)} {tr551?'bakiye':'outstanding'}</span>
+                            <span className="font-bold text-gray-600">{fPO(ozet551.bakiye)} {tr551?'bakiye':'outstanding'}</span>
                           </div>
                         </div>
                         {/* Per-supplier summary cards */}
                         {!p551SelSupplier && suppNames.length > 0 && (
                           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                             {suppNames.map(sup => {
-                              const spoPos = apPurchaseOrders.filter(po=>po.supplier===sup);
-                              const sopOpen = spoPos.filter(po=>!['Teslim Alındı','İptal Edildi'].includes(po.status));
-                              const sopTotal = sopOpen.reduce((s,po)=>s+(po.totalAmount||0),0);
+                              const sopOzet = portalOzeti(apPurchaseOrders.filter(po=>po.supplier===sup));
                               return (
                                 <button key={sup} onClick={()=>setP551SelSupplier(sup)} className="apple-card p-4 text-left hover:shadow-md hover:scale-[1.01] transition-all">
                                   <p className="font-semibold text-gray-800 text-sm truncate">{sup}</p>
-                                  <p className="text-xs text-gray-400 mt-1">{sopOpen.length} {oc(tr551).acik_po}</p>
-                                  <p className="text-base font-bold text-orange-600 mt-0.5">{fPO(sopTotal)}</p>
+                                  <p className="text-xs text-gray-400 mt-1">{sopOzet.acikAdet} {oc(tr551).acik_po}</p>
+                                  <p className="text-base font-bold text-orange-600 mt-0.5">{fPO(sopOzet.bakiye)}</p>
                                 </button>
                               );
                             })}
@@ -979,12 +928,12 @@ export default function SatinAlmaPage(props: Props) {
                                 <th className="px-4 py-2.5 text-center text-xs font-bold text-gray-400 uppercase">{oc(tr551).durum}</th>
                               </tr></thead>
                               <tbody>
-                                {[...open551, ...closed551].map(po=>(
+                                {ozet551.sirali.map(po=>(
                                   <tr key={po.id} className="border-b border-gray-50 hover:bg-gray-50">
                                     <td className="px-4 py-2.5 font-medium text-gray-800">#{po.orderNumber}</td>
                                     <td className="px-4 py-2.5 text-gray-500 hidden sm:table-cell">{po.supplier}</td>
                                     <td className="px-4 py-2.5 text-right font-bold tabular-nums text-gray-800">{fPO(po.totalAmount)}</td>
-                                    <td className="px-4 py-2.5 text-center"><span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${statusBadge(po.status)}`}>{po.status}</span></td>
+                                    <td className="px-4 py-2.5 text-center"><span className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full', SATIN_ALMA_DURUM_RENGI[gorunenDurum(po)])}>{satinAlmaDurumMetni(gorunenDurum(po), po.status, currentLanguage)}</span></td>
                                   </tr>
                                 ))}
                               </tbody>

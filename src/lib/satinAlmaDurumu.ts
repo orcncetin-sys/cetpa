@@ -74,3 +74,17 @@ export function iptalEdilebilir(siparis: SiparisDurumGirdisi): boolean {
   const status = siparis?.status;
   return status === 'Taslak' || status === 'Beklemede' || status === 'Sipariş Edildi';
 }
+
+/*
+ * Para ve skor hesabının iki kümesi (şartname satın alma sayıları SS1, SS2) — TEK KAYNAK. İkisi de YALNIZ saklanan `status`'a
+ * bakar, `onay`'a bakmaz: sunucu onaysız siparişi ilerletmez ve `status` korunan alandır; onay bağı olmayan eski kayıt da
+ * durumuna göre sayılır.
+ */
+/** Sipariş tedarikçiye geçildi mi (teslim alınmışlar dâhil). Taslak, onay bekleyen, `Beklemede`, iptal / ret ve bilinmeyen: hayır. */
+export function tedarikciyeGecildi(siparis: { status?: unknown } | null | undefined): boolean {
+  return siparis?.status === 'Sipariş Edildi' || siparis?.status === 'Teslim Alındı';
+}
+/** Açık taahhüt (borç sayılan): tedarikçiye geçilmiş, teslim alınmamış. */
+export function acikTaahhut(siparis: { status?: unknown } | null | undefined): boolean {
+  return siparis?.status === 'Sipariş Edildi';
+}

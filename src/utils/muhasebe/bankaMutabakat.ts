@@ -29,6 +29,7 @@
 import { bilinenSayi, toplaBilinen } from '../para';
 import { odemeTakipli } from '../siparis';
 import { ayAnahtari } from '../zaman';
+import { acikTaahhut } from '../../lib/satinAlmaDurumu';
 
 // ── Phase 118: Banka Mutabakatı ──────────────────────────────────────────────────────────
 
@@ -65,7 +66,7 @@ export interface BilinenToplam { toplam: number; bilinen: number; bilinmeyen: nu
 export interface MutabakatOzeti {
   /** + Tahsil edilen (ödendi): dönemde ödenmiş, ödemesi Cetpa'da izlenen siparişler. */
   tahsilat: BilinenToplam;
-  /** − Açık satın alma siparişleri: dönemde açılmış, 'Teslim Alındı'/'İptal Edildi' olmayanlar. */
+  /** − Açık satın alma siparişleri: dönemde açılmış, tedarikçiye geçilmiş ve teslim alınmamış olanlar (`acikTaahhut`). */
   acikAlis: BilinenToplam;
   /** Tarihi çözülemediği için döneme yerleştirilemeyen kayıt sayısı (toplama girmez). */
   tarihsiz: number;
@@ -78,9 +79,6 @@ export interface MutabakatOzeti {
   /** tahsilat.bilinmeyen + acikAlis.bilinmeyen — "N kayıt tutarsız" notu için. */
   bilinmeyen: number;
 }
-
-/** Kapanmış/iptal alış siparişi açık borç değildir — sayfadaki liste. */
-const KAPALI_ALIS_DURUMLARI: ReadonlySet<string> = new Set(['Teslim Alındı', 'İptal Edildi']);
 
 /** Ekstre bakiyesi girişi: boş/bozuk metin 0 DEĞİL bilinmiyor (NaN). Sayısal string kabul. */
 export function bankaBakiyesiOku(metin: unknown): number {
@@ -99,7 +97,7 @@ export function bankaMutabakati(g: MutabakatGirdisi): MutabakatOzeti {
     return ay === g.donem;
   });
   const donemAcikAlislari = g.alisSiparisleri.filter(po => {
-    if (KAPALI_ALIS_DURUMLARI.has(po.status ?? '')) return false;
+    if (!acikTaahhut(po)) return false;
     const ay = ayAnahtari(po.createdAt);
     if (ay === null) { tarihsiz++; return false; }
     return ay === g.donem;

@@ -502,6 +502,7 @@ import { basHarf } from './utils/buyukHarf';
 import { oc } from './i18n/ortak';
 import { osc } from './i18n/onlineSiparis';
 import { SATIN_ALMA_MENU } from './lib/satinAlmaMenu';
+import { alisSiparisiSatiri, type AlisSiparisiSatiri } from './utils/satinAlma/alisSiparisiSatiri';
 import { mfKaynaksizMi } from './lib/mfKaynagi';
 
 // ── Eski hash yönlendirmesi GÖÇÜ — Router mount olmadan ÖNCE ─────────────────
@@ -2373,10 +2374,7 @@ function AppContent() {
   // ── Phase 102: Quick PO prefill ──────────────────────────────────────────
   const [quickPOProduct, setQuickPOProduct] = useState<{ name: string; sku: string } | null>(null);
   // ── Phase 110: AP Tracker — purchase orders for accounting ───────────────
-  const [apPurchaseOrders, setApPurchaseOrders] = useState<Array<{
-    id: string; orderNumber: string; supplier: string; totalAmount: number;
-    status: string; expectedDate?: unknown; createdAt?: unknown;
-  }>>([]);
+  const [apPurchaseOrders, setApPurchaseOrders] = useState<AlisSiparisiSatiri[]>([]);
   const [apCurrency, setApCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
   // ── Phase 111: Support Tickets ────────────────────────────────────────────
   const [supportTickets, setSupportTickets] = useState<Array<{
@@ -3059,12 +3057,7 @@ function AppContent() {
 
     // ── Phase 110: Fetch purchaseOrders for AP Tracker ───────────────────────
     const unsubAPOrders = onSnapshot(collection(db, 'purchaseOrders'), (snapshot) => {
-      setApPurchaseOrders(snapshot.docs.map(d => ({
-        id: d.id, orderNumber: d.data().orderNumber || d.id.slice(0, 8),
-        supplier: d.data().supplier || '—', totalAmount: d.data().totalAmount || 0,
-        status: d.data().status || '', expectedDate: d.data().expectedDate,
-        createdAt: d.data().createdAt
-      })));
+      setApPurchaseOrders(snapshot.docs.map(d => alisSiparisiSatiri(d.id, d.data())));
     }, () => { /* non-critical */ });
 
     // ── Phase 111: Support Tickets ────────────────────────────────────────────

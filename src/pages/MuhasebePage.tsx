@@ -32,7 +32,8 @@ import UnauthorizedView from '../components/UnauthorizedView';
 import ReadOnlyBanner from '../components/ReadOnlyBanner';
 import ModuleHeader from '../components/ModuleHeader';
 import type { Order, Employee, Warehouse, Supplier, InventoryItem, Lead } from '../types';
-import { faturaTipiEtiketi } from '../utils/durumEtiketi';
+import { faturaTipiEtiketi, satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI } from '../utils/durumEtiketi';
+import { acikTaahhut, gorunenDurum } from '../lib/satinAlmaDurumu';
 import { teslimatAdresiMetni } from '../utils/siparisler/teslimatAdresi';
 import { faturaTakipFaturaVar, mikroFaturaDurumMetni } from '../utils/siparisler/faturaDurumu';
 import { zamanDate, zamanMs, gunAnahtari, gunBasi, bugunAnahtari, tarihYaz, sonGuncellemeMs } from '../utils/zaman';
@@ -46,6 +47,7 @@ import { oc } from '../i18n/ortak';
 import { mc } from '../i18n/muhasebe';
 import { EsikNotlari } from '../components/EsikNotlari';
 import { metinSirala } from '../utils/eksikAlan';
+import type { AlisSiparisiSatiri } from '../utils/satinAlma/alisSiparisiSatiri';
 
 const SabitKiymetModule    = React.lazy(() => import('../components/SabitKiymetModule'));
 const MaliyetMerkeziModule = React.lazy(() => import('../components/MaliyetMerkeziModule'));
@@ -118,8 +120,8 @@ interface Props {
   butceCurrency: 'TRY' | 'USD' | 'EUR';
   setButceCurrency: React.Dispatch<React.SetStateAction<'TRY' | 'USD' | 'EUR'>>;
 
-  apPurchaseOrders: Array<{ id: string; orderNumber: string; supplier: string; totalAmount: number; status: string; expectedDate?: unknown; createdAt?: unknown }>;
-  setApPurchaseOrders: React.Dispatch<React.SetStateAction<Array<{ id: string; orderNumber: string; supplier: string; totalAmount: number; status: string; expectedDate?: unknown; createdAt?: unknown }>>>;
+  apPurchaseOrders: AlisSiparisiSatiri[];
+  setApPurchaseOrders: React.Dispatch<React.SetStateAction<AlisSiparisiSatiri[]>>;
   apCurrency: 'TRY' | 'USD' | 'EUR';
   setApCurrency: React.Dispatch<React.SetStateAction<'TRY' | 'USD' | 'EUR'>>;
 
@@ -502,8 +504,8 @@ export default function MuhasebePage(props: Props) {
                     <motion.div key="muhasebe-ap" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
                       {(() => {
                         const now110 = Date.now();
-                        // Only include open/pending POs (not delivered/cancelled)
-                        const openPOs = apPurchaseOrders.filter(po => !['Teslim Alındı', 'İptal Edildi'].includes(po.status));
+                        // Borç yalnız açık taahhüt: tedarikçiye geçilmiş, teslim alınmamış (şartname satın alma sayıları SS8).
+                        const openPOs = apPurchaseOrders.filter(acikTaahhut);
                         // "Toplam Borç" eskiden yalnız native apPurchaseOrders'tı — gerçek iş
                         // hacmi Mikro'dan geçtiğinden hep ₺0'a yakın görünüyordu (2026-08-17
                         // bildirimi). cariBalanceToplam.ap (tüm tedarikçi/cari negatif
@@ -619,11 +621,9 @@ export default function MuhasebePage(props: Props) {
                                           <p className="text-sm font-semibold text-gray-800">#{po.orderNumber} · {po.supplier}</p>
                                           <p className="text-[10px] text-gray-400">{days110} {mc(currentLanguage).gun_once_olusturuldu}</p>
                                         </div>
-                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                          po.status === 'Sipariş Edildi' ? 'bg-blue-50 text-blue-700' :
-                                          po.status === 'Beklemede' ? 'bg-amber-50 text-amber-700' :
-                                          'bg-gray-100 text-gray-600'
-                                        }`}>{po.status}</span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${SATIN_ALMA_DURUM_RENGI[gorunenDurum(po)]}`}>
+                                          {satinAlmaDurumMetni(gorunenDurum(po), po.status, currentLanguage)}
+                                        </span>
                                         <span className={`text-sm font-bold flex-shrink-0 ${late ? 'text-red-600' : 'text-gray-700'}`}>
                                           {fmtAP(po.totalAmount)}
                                         </span>

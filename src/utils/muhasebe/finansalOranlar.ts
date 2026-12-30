@@ -16,6 +16,7 @@
  */
 import { bilinenSayi, toplaBilinen, satirTutari, siparisMaliyeti } from '../para';
 import { odemeTakipli } from '../siparis';
+import { acikTaahhut } from '../../lib/satinAlmaDurumu';
 
 // ── Minimal yerel girdi arayüzleri (Order/InventoryItem tiplerine bağımlı DEĞİL) ──
 export interface MikroFaturaBenzeri { yon?: string; tutar?: unknown }
@@ -32,8 +33,6 @@ export interface Toplam { toplam: number; bilinen: number; bilinmeyen: number }
 export interface Oran { deger: number | null; bilinmeyen: number }
 
 const IPTAL = 'Cancelled';
-/** Sayfadaki gibi: kapanmış (teslim alınmış / iptal) satın alma siparişi borç değildir. */
-const KAPALI_SATINALMA = new Set(['Teslim Alındı', 'İptal Edildi']);
 
 /** Mikro GİDEN (satış) faturaları cirosu — sayfa bu yılın faturalarını verir. */
 export function mikroCiro(faturalar: readonly MikroFaturaBenzeri[]): Toplam {
@@ -67,9 +66,9 @@ export function cetpaAlacak(siparisler: readonly SiparisBenzeri[]): Toplam {
   return toplaBilinen(siparisler.filter(o => !o.paid && o.status !== IPTAL && odemeTakipli(o)), o => o.totalPrice);
 }
 
-/** Cetpa borcu: açık satın alma siparişleri. */
+/** Cetpa borcu: açık taahhüt olan satın alma siparişleri (`acikTaahhut`: tedarikçiye geçilmiş, teslim alınmamış). */
 export function cetpaBorc(satinAlma: readonly SatinAlmaBenzeri[]): Toplam {
-  return toplaBilinen(satinAlma.filter(po => !KAPALI_SATINALMA.has(po.status ?? '')), po => po.totalAmount);
+  return toplaBilinen(satinAlma.filter(acikTaahhut), po => po.totalAmount);
 }
 
 /**
