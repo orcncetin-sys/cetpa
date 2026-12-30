@@ -19,6 +19,7 @@ import { paraYaz } from '../currency';
 import type { BankTransaction } from '../../types';
 import {
   dovizBakiyeleri, mikroBankaHareketiOku, hareketNedenleOku, hareketleriAyikla, bankaKayitGovdesi, mikroHesabiMi,
+  gorunurHesapMi, gizlemeEngeli,
   type BakiyeliHesap, type MikroBankaHareketi,
 } from './bankaHesap';
 
@@ -253,5 +254,29 @@ describe('bankaKayitGovdesi · Mikro hesabında bakiye formdan yazılmaz (T-B1-5
   });
   it('mikroHesabiMi yalnız `source === mikro`', () => {
     expect([mikroHesabiMi({ source: 'mikro' }), mikroHesabiMi({ source: 'mikro_sql' }), mikroHesabiMi({}), mikroHesabiMi(null)]).toEqual([true, false, false, false]);
+  });
+});
+
+// Şartname «küçük istekler 3» Bölüm B (BG1, BG3).
+describe('gorunurHesapMi (BG1)', () => {
+  it('yalnız `gizli: true` gizlidir', () => {
+    expect([{ gizli: true }, { gizli: false }, {}, { gizli: 'true' }, { gizli: 1 }].map(gorunurHesapMi)).toEqual([false, true, true, true, true]);
+  });
+});
+
+describe('gizlemeEngeli (BG3)', () => {
+  const HAREKET = [{ accountId: 'h1' }];
+  it('hareketler yüklenmediyse boş liste yeterli sayılmaz', () => {
+    expect(gizlemeEngeli({ id: 'h2' }, [], false)).toBe('yukleniyor');
+  });
+  it('hesabın hareketi varsa; başka hesabın hareketi engel değil', () => {
+    expect(gizlemeEngeli({ id: 'h1' }, HAREKET, true)).toBe('hareket');
+    expect(gizlemeEngeli({ id: 'h2' }, HAREKET, true)).toBeNull();
+  });
+  it('bilinen ve sıfırdan farklı bakiye ya da açılış engeldir; bilinmeyen ve sıfır değildir', () => {
+    for (const h of [{ balance: 500 }, { balance: -1 }, { openingBalance: 7 }, { balance: '12' }, { balance: 0, openingBalance: 7 }])
+      expect(gizlemeEngeli({ id: 'x', ...h }, [], true)).toBe('bakiye');
+    for (const h of [{}, { balance: null }, { balance: 0 }, { balance: Number.NaN }, { openingBalance: 0 }])
+      expect(gizlemeEngeli({ id: 'x', ...h }, [], true)).toBeNull();
   });
 });

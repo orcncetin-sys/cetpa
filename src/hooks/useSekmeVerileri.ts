@@ -7,6 +7,7 @@ import { collection, query, orderBy, limit, onSnapshot } from '../lib/dbClient';
 import { db } from '../firebase';
 import { sortByCreatedAt } from '../utils/fsSort';
 import { bankaHesabiOku, sabitKiymetOku } from '../utils/pano/raporVeriKatmani';
+import { gorunurHesapMi } from '../utils/muhasebe/bankaHesap';
 import type { WebhookConfig, VehiclePosition } from '../types';
 
 /**
@@ -137,7 +138,8 @@ export function useSekmeVerileri({
     // (`dovizTopla`/`duranVarlik`) NaN'ı zaten "bilinmeyen" sayıp '—' + satır notu basıyor,
     // ama okuma anında doğan sahte sıfır o kapıyı etkisiz kılıyordu.
     return onSnapshot(collection(db, 'bankAccounts'), snap => {
-      setP547BankAccounts(sortByCreatedAt(snap.docs.map(d => bankaHesabiOku({ id: d.id, ...d.data() }))));
+      // Gizli hesap ham belgede elenir (BG4): Bilanço ve ekstre penceresi bu listeyi okur.
+      setP547BankAccounts(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(gorunurHesapMi).map(bankaHesabiOku)));
     }, () => setP547BankAccounts([]));
   }, [activeTab, muhasebeTab]);
 

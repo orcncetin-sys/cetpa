@@ -593,6 +593,8 @@ export interface BankAccount {
   source?: string;
   /** Mikro banka hesap kodu (import yazar; gece bakiye eşleşmesinin anahtarı). */
   mikroKod?: string;
+  /** Listelerden gizlendi; yalnız `true` gizli sayılır (utils/muhasebe/bankaHesap.gorunurHesapMi). Gece aktarımı yazmaz. */
+  gizli?: boolean;
   /** Gece bakiye adımının izi (yalnız sunucu yazar — collections.BAKIYE_TURETILEN_ALANLAR). */
   bakiyeZamani?: unknown;
   bakiyeNotu?: string | null;

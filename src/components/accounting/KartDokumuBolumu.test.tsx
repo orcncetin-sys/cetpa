@@ -211,3 +211,54 @@ describe('KartDokumuBolumu · tablo', () => {
     expect(metin()).not.toMatch(/Gizle|Stok kodu|katman|Kartlar/);
   });
 });
+
+describe('KartDokumuBolumu · evrak numarasından fatura', () => {
+  const onEvrakAc = vi.fn();
+  const kartli = kart('ORN-STOK-1', {
+    katmanlar: [
+      { tur: 'alis', tarih: '2026-03-05', seri: 'ORN', sira: '1', miktar: 2, maliyet: 400, belgeNo: 'ORN-BELGE-1', cariKod: 'ORN-CARI-1' },
+      { tur: 'iade', tarih: '2026-03-07', seri: '', sira: '2', miktar: 2, maliyet: 200 },
+      { tur: 'alis', tarih: '2026-03-08', seri: 'ORN', sira: '', miktar: 1, maliyet: 100, belgeNo: 'ORN-BELGE-3' },
+    ],
+    satislar: [
+      { tarih: '2026-03-09', seri: 'ORN', sira: '9', miktar: 4, net: 1000, maliyet: 600 },
+      { tarih: '2026-03-10', seri: '', sira: '', miktar: 1, net: 10, maliyet: 5 },
+    ],
+  });
+  const ac = (bagli: boolean) => {
+    onEvrakAc.mockClear();
+    render(<KartDokumuBolumu dokum={{ acik: true, degistir, durum: veri([kartli]) }} currentLanguage="tr" paraBirimi="TRY"
+      exchangeRates={undefined} donemAdi="2026-03" onEvrakAc={bagli ? onEvrakAc : undefined} />);
+    fireEvent.click(satir('ORN-STOK-1'));
+    return ayrinti('ORN-STOK-1')!;
+  };
+  const dugmeler = (el: Element) => [...el.querySelectorAll('button')];
+  const bas = (el: Element, ad: string) => fireEvent.click(dugmeler(el).find(x => x.textContent === ad)!);
+
+  it('yalnız numarası olan evraklar düğme; belge no yoksa «—» düz metin', () => {
+    const el = ac(true);
+    expect(dugmeler(el).map(x => x.textContent)).toEqual(['ORN1', 'ORN-BELGE-1', '2', 'ORN9']);
+    expect(dugmeler(el).map(x => [x.type, x.className])).toEqual(Array(4).fill(['button', 'text-brand hover:underline font-medium']));
+  });
+  it('katman, belge no, iade ve satış doğru yön ve ek bilgiyle açar; kart açık kalır', () => {
+    const el = ac(true);
+    const katman = [{ seri: 'ORN', sira: '1', yon: 'gelen' }, { tarih: '2026-03-05', cariKod: 'ORN-CARI-1', belgeNo: 'ORN-BELGE-1' }];
+    bas(el, 'ORN1');
+    bas(el, 'ORN-BELGE-1');
+    bas(el, '2');
+    bas(el, 'ORN9');
+    expect(onEvrakAc.mock.calls).toEqual([
+      katman, katman,
+      [{ seri: '', sira: '2', yon: 'gelen' }, { tarih: '2026-03-07', cariKod: undefined, belgeNo: undefined }],
+      [{ seri: 'ORN', sira: '9', yon: 'giden' }, { tarih: '2026-03-09' }],
+    ]);
+    expect(ayrinti('ORN-STOK-1')).not.toBeNull();
+  });
+  it('pencere bağlı değilse düğme yok, metinler aynı', () => {
+    const bagli = ac(true).textContent;
+    document.body.innerHTML = '';
+    const el = ac(false);
+    expect(dugmeler(el)).toEqual([]);
+    expect(el.textContent).toBe(bagli);
+  });
+});

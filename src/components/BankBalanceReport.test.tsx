@@ -170,3 +170,20 @@ describe('BankBalanceReport · ekstre bakiyeli olmayan hesap ve maliyet merkezi 
     expect(screen.queryByText(/ekstre bakiyesi/)).toBeNull();
   });
 });
+
+// Şartname «küçük istekler 3» Bölüm B (BG4): gizli hesap raporda yoktur.
+describe('BankBalanceReport · gizli hesap', () => {
+  it('`gizli: true` hesap satırda, toplamda ve «bilinmiyor» uyarısında yok; `gizli: false` görünür', async () => {
+    veri.bankAccounts = [
+      hesap('m', 'Örnek Banka A', { openingBalance: 100, gizli: false }),
+      hesap('g', 'Örnek Banka B', { openingBalance: 40, gizli: true }),
+      hesap('u', 'Örnek Banka C', { currency: 'USD', openingBalance: 5, gizli: true }),
+    ];
+    veri.bankTransactions = [];
+    await ciz('2026-03-05');
+    expect(screen.queryByText('Örnek Banka B')).toBeNull();
+    expect(screen.queryByText('Örnek Banka C')).toBeNull();
+    expect(toplam()).toBe(paraYaz(100));
+    expect(screen.queryByText(/kuru bulunamadı/)).toBeNull();
+  });
+});

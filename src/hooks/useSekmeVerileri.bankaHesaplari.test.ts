@@ -28,6 +28,13 @@ describe('useSekmeVerileri · banka hesapları', () => {
     expect(result.current.p547BankAccounts.map(h => h.bankName).sort()).toEqual(['Garanti', 'Ziraat']);
   });
 
+  it.each(['banka', 'bilanco'])('%s alt sekmesi: gizli hesap listede yok (ekstre penceresi ve bilanço bunu okur)', async (sekme) => {
+    koleksiyonAyarla('bankAccounts', [...HESAPLAR, { id: 'h3', veri: { bankName: 'Örnek Banka A', balance: 900, currency: 'TRY', gizli: true } }]);
+    const { result } = renderHook(() => useSekmeVerileri(girdi(sekme)));
+    await waitFor(() => expect(result.current.p547BankAccounts).toHaveLength(2));
+    expect(result.current.p547BankAccounts.map(h => h.id).sort()).toEqual(['h1', 'h2']);
+  });
+
   it('listeyi okumayan alt sekme (masraf): dinleyici açılmaz', async () => {
     const { result } = renderHook(() => useSekmeVerileri(girdi('masraf')));
     await new Promise(r => setTimeout(r, 20));

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, Landmark } from 'lucide-react';
+import { Download, Search, Plus, Eye, Edit2, Trash2, EyeOff, X, Save, ArrowRightLeft, Landmark } from 'lucide-react';
 import { type BankAccount, type BankTransaction } from '../../types';
 import { SortHeader, formatTRY, type AccountingT } from './shared';
 import { paraYaz } from '../../utils/currency';
@@ -41,6 +42,11 @@ interface BankaTabProps {
   displayedAccounts: BankAccount[];
   openEditBank: (acc: BankAccount) => void;
   deleteBank: (id: string) => void;
+  /** Mikro hesabında «Gizle»; verilmezse (yazma yetkisi yok) düğme çizilmez. */
+  onGizle?: (acc: BankAccount) => void;
+  onGeriGetir?: (id: string) => void;
+  /** Gizlenmiş hesaplar (`bankAccounts` ve `displayedAccounts` bunları içermez). */
+  gizliHesaplar?: BankAccount[];
   mikroEnabled: boolean;
   mikroConnected: boolean;
   bankTxLastPull: string | null;
@@ -64,11 +70,12 @@ interface BankaTabProps {
 export default function BankaTab({
   t, currentLanguage, bankAccounts, tryBalance, usdBalance, eurBalance, bakiyeBilinmeyen, setDrillDown,
   handleBankFileImport, openAddBank, bankSearch, setBankSearch, bankImportStatus, setBankImportStatus,
-  bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank,
+  bankSortKey, bankSortDir, toggleBankSort, displayedAccounts, openEditBank, deleteBank, onGizle, onGeriGetir, gizliHesaplar = [],
   bankTxLastPull, pullBankTransactions,
   bankTxPulling, bankTxSearch, setBankTxSearch, bankTxFilter, setBankTxFilter, bankTransactions,
   bankTxSort, setBankTxSort, showBankModal, setShowBankModal, editingBank, bankForm, setBankForm, saveBank,
 }: BankaTabProps) {
+  const [gizliListeAcik, setGizliListeAcik] = useState(false);
   // Bakiyesi bilinmeyen hesap toplama girmedi (bankaHesap.dovizBakiyeleri) — kart altına açık not;
   // hiç bilinen yoksa değer zaten '—' basılır (ekranTutari → NaN → paraYaz). Mikro'dan açılan yeni hesap `balance: null` yazar
   // (bakiye Mikro'nun banka tanımında yok; şartname «Mikro bağlantı A» A5): «tutarsız» değil «bilinmiyor».
@@ -221,7 +228,10 @@ export default function BankaTab({
                       <div className="flex items-center justify-center gap-2">
                         <button onClick={() => openEditBank(acc)} className="action-btn-view" title={oc(currentLanguage).incele}><Eye size={14} /></button>
                         <button onClick={() => openEditBank(acc)} className="action-btn-edit" title={oc(currentLanguage).duzenle}><Edit2 size={14} /></button>
-                        <button onClick={() => deleteBank(acc.id)} className="action-btn-delete"><Trash2 size={14} /></button>
+                        {/* Mikro hesabı silinirse gece aktarımı yeniden açar: silme yerine gizleme (BG2). */}
+                        {!mikroHesabiMi(acc)
+                          ? <button onClick={() => deleteBank(acc.id)} className="action-btn-delete"><Trash2 size={14} /></button>
+                          : onGizle && <button type="button" onClick={() => onGizle(acc)} className="action-btn-edit" title={oc(currentLanguage).gizle} aria-label={oc(currentLanguage).gizle}><EyeOff size={14} /></button>}
                       </div>
                     </td>
                   </tr>
@@ -229,6 +239,30 @@ export default function BankaTab({
               </tbody>
             </table>
           </div>
+          {gizliHesaplar.length > 0 && (
+            <div className="mt-3 text-xs text-gray-500">
+              <div className="flex items-center gap-2">
+                <span>{ac(currentLanguage).gizli_hesap_sayisi(gizliHesaplar.length)}</span>
+                <button type="button" aria-expanded={gizliListeAcik} onClick={() => setGizliListeAcik(v => !v)} className="text-brand hover:underline font-medium">
+                  {ac(currentLanguage).gizli_hesaplari_goster}
+                </button>
+              </div>
+              {gizliListeAcik && (
+                <ul className="mt-2 space-y-1">
+                  {gizliHesaplar.map(a => (
+                    <li key={a.id} className="flex items-center gap-2">
+                      <span className="text-gray-700">{a.bankName}</span>
+                      {onGeriGetir && (
+                        <button type="button" onClick={() => onGeriGetir(a.id)} className="text-brand hover:underline font-medium">
+                          {ac(currentLanguage).gizli_hesabi_geri_getir}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ── Bank Transactions (Auto-Pull) ── */}

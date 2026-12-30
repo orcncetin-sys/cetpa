@@ -221,6 +221,8 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, lis
   /** Aynı numaralı birden çok başlık (canlıda giden 246, 12.000 + 3.000): kalem ucu evrak numarasıyla BÜTÜN satırları döndürür
    *  → kalemler iki faturanın toplamıdır. Matrah başlıktan, sağlama/KDV-uyum kutuları GÖSTERİLMEZ (yanlış "tutmuyor" demesin). */
   const ortakAnahtar = fatura.ortakAnahtar === true;
+  /** Başlık da yok, numara da ortak: hangi fatura olduğu belirlenemedi (utils/faturaEsle.evrakFaturasi) — başlığa atıf yapılmaz. */
+  const belirsiz = fatura.baslikYok === true && ortakAnahtar;
   const kdvUyumsuz = ortakAnahtar ? 0 : saglama?.kdvUyumsuz ?? 0;
   const ciftBelirsiz = ortakAnahtar ? 0 : saglama?.ciftBelirsiz ?? 0;
   const saglamaDurum: 'yesil' | 'mikroTutarsiz' | 'toplamTutuyor' | 'tutmuyor' | null = !saglama || ortakAnahtar ? null
@@ -244,6 +246,7 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, lis
    *  ikinci kez eklenmez. Parçalar başlık farkını kapatmıyorsa (ör. tutarı zaten net satır) açıklama UYDURULMAZ, yalnız
    *  başlık değeri yazılır. */
   const matrahNotu = (() => {
+    if (belirsiz) return undefined;
     if (ortakAnahtar) return tr ? 'başlıktan — aynı evrak numaralı başka bir Mikro faturasıyla kalemler paylaşılıyor' : 'from the header — lines are shared with another Mikro invoice of the same number';
     if (!saglama || kalemMatrahi === null || baslikMatrahi === null || Math.abs(baslikMatrahi - kalemMatrahi) <= 0.01) return undefined;
     const fazla = saglama.mikroFazlasi ?? 0;
@@ -421,7 +424,14 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, lis
           {odemeIstenir && odemeBolumu()}
           {/* H11 (2026-10-11): başlığı OKUYABİLEN rolde bugünkü metin (çekim penceresi); OKUYAMAYAN rolde sebep yetkidir —
               «Faturaları Çek» demek o role yapamayacağı bir işi önerirdi. */}
-          {fatura.baslikYok && (
+          {belirsiz && (
+            <p className="text-[11px] text-amber-600 mt-1">
+              {tr
+                ? 'Aynı evrak numarasıyla birden çok Mikro faturası olabilir: hangisi olduğu belirlenemedi; aşağıdaki kalemler hepsinin satırlarıdır.'
+                : 'There may be more than one Mikro invoice with this document number: it could not be determined which one this is; the lines below belong to all of them.'}
+            </p>
+          )}
+          {fatura.baslikYok && !belirsiz && (
             <p className="text-[11px] text-amber-600 mt-1">
               {baslikOkuyabilir
                 ? (tr
@@ -622,7 +632,7 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, lis
             <button
               onClick={() => void indir('pdf')}
               disabled={!!indiriliyor || (fatura.baslikYok === true && !fatura.uuid)}
-              title={fatura.baslikYok && !fatura.uuid ? (tr ? "Fatura başlığı Cetpa'da yok — belge kimliği bilinmiyor, PDF çekilemez (önce \"Faturaları Çek\")" : 'Invoice header not in Cetpa — document id unknown, PDF unavailable') : undefined}
+              title={belirsiz ? (tr ? 'Fatura belirlenemediği için PDF çekilemez' : 'PDF unavailable: the invoice could not be identified') : fatura.baslikYok && !fatura.uuid ? (tr ? "Fatura başlığı Cetpa'da yok — belge kimliği bilinmiyor, PDF çekilemez (önce \"Faturaları Çek\")" : 'Invoice header not in Cetpa — document id unknown, PDF unavailable') : undefined}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               {indiriliyor === 'pdf' ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}

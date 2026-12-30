@@ -9,6 +9,8 @@ import {
 } from '../../utils/muhasebe/kartDokumu';
 import { exportCSV, type AccountingT } from './shared';
 import { ac } from '../../i18n/accounting';
+import type { EvrakAc, EvrakEki } from '../../utils/faturaEsle';
+import type { FaturaAnahtari } from '../../lib/stokFiyat';
 
 /** Kârın işaret rengi; bilinmeyen nötr. */
 export const isaretRengi = (n: number): string => (!Number.isFinite(n) ? 'text-gray-400' : n >= 0 ? 'text-green-600' : 'text-red-600');
@@ -65,7 +67,13 @@ function KucukTablo({ basliklar, sol, satirlar, kalan }: {
   );
 }
 
-function Ayrinti({ s, b }: { s: KartGorunumu; b: Bicim }) {
+/** Evrak / belge numarası: Fatura Detayı'nı açar. Evrak sırası boşsa ya da pencere bağlı değilse düz metin. */
+function evrakDugmesi(metin: string, seri: string, sira: string, yon: FaturaAnahtari['yon'], ek: EvrakEki, onEvrakAc?: EvrakAc): React.ReactNode {
+  if (!onEvrakAc || !sira) return metin;
+  return <button type="button" onClick={() => onEvrakAc({ seri, sira, yon }, ek)} className="text-brand hover:underline font-medium">{metin}</button>;
+}
+
+function Ayrinti({ s, b, onEvrakAc }: { s: KartGorunumu; b: Bicim; onEvrakAc?: EvrakAc }) {
   const { k, para, sayi } = b;
   const { katmanlar, digerKatman, satislar, digerSatis } = s.kart;
   const miktar = (n: number) => (s.birim ? `${sayi(n)} ${s.birim}` : sayi(n));
@@ -75,11 +83,15 @@ function Ayrinti({ s, b }: { s: KartGorunumu; b: Bicim }) {
         <h5 className="text-xs font-semibold text-gray-700 mb-1">{k.kd_katmanlar}</h5>
         {katmanlar.length === 0 && !digerKatman ? <p className="text-xs text-gray-500">{k.kd_katman_yok}</p> : (
           <KucukTablo sol={4} basliklar={[k.kd_tarih, k.kd_evrak_no, k.kd_belge_no, k.kd_cari_kodu, k.kd_miktar, k.kd_birim_maliyet, k.kd_maliyet]}
-            satirlar={katmanlar.map(x => [
-              <>{gunYazisi(x.tarih)}{x.tur === 'iade' && <span className="ml-1 text-amber-600">{k.kd_iade_etiketi}</span>}</>,
-              evrakNo(x.seri, x.sira) || '—', x.belgeNo ?? '—', x.cariKod ?? '—', miktar(x.miktar),
-              para(birimDeger(x.maliyet, x.miktar)), para(x.maliyet),
-            ])}
+            satirlar={katmanlar.map(x => {
+              // Alış ve satış iadesi fatura evrakıdır (evrak tipi 3): yön «gelen».
+              const no = (metin: string) => evrakDugmesi(metin, x.seri, x.sira, 'gelen', { tarih: x.tarih, cariKod: x.cariKod, belgeNo: x.belgeNo }, onEvrakAc);
+              return [
+                <>{gunYazisi(x.tarih)}{x.tur === 'iade' && <span className="ml-1 text-amber-600">{k.kd_iade_etiketi}</span>}</>,
+                no(evrakNo(x.seri, x.sira) || '—'), x.belgeNo ? no(x.belgeNo) : '—', x.cariKod ?? '—', miktar(x.miktar),
+                para(birimDeger(x.maliyet, x.miktar)), para(x.maliyet),
+              ];
+            })}
             kalan={digerKatman ? k.kd_diger_katman(digerKatman.adet, para(digerKatman.maliyet)) : null} />
         )}
       </div>
@@ -90,7 +102,7 @@ function Ayrinti({ s, b }: { s: KartGorunumu; b: Bicim }) {
             satirlar={satislar.map(x => {
               const brut = brutKar(x.net, x.maliyet);
               return [
-                gunYazisi(x.tarih), evrakNo(x.seri, x.sira) || '—', sayi(x.miktar), para(x.net), para(x.maliyet),
+                gunYazisi(x.tarih), evrakDugmesi(evrakNo(x.seri, x.sira) || '—', x.seri, x.sira, 'giden', { tarih: x.tarih }, onEvrakAc), sayi(x.miktar), para(x.net), para(x.maliyet),
                 <span className={isaretRengi(brut)}>{para(brut)}</span>, para(birimDeger(x.net, x.miktar)), para(birimDeger(x.maliyet, x.miktar)),
               ];
             })}
@@ -102,7 +114,7 @@ function Ayrinti({ s, b }: { s: KartGorunumu; b: Bicim }) {
   );
 }
 
-function KartSatirlari({ s, b, acik, cevir }: { s: KartGorunumu; b: Bicim; acik: boolean; cevir: () => void }) {
+function KartSatirlari({ s, b, acik, cevir, onEvrakAc }: { s: KartGorunumu; b: Bicim; acik: boolean; cevir: () => void; onEvrakAc?: EvrakAc }) {
   const { para, sayi, yuzde } = b;
   const sag = 'px-2 py-2 text-right whitespace-nowrap';
   return (
@@ -125,15 +137,15 @@ function KartSatirlari({ s, b, acik, cevir }: { s: KartGorunumu; b: Bicim; acik:
         <td className={sag}>{para(s.birimSatis)}</td>
         <td className={sag}>{para(s.birimMaliyet)}</td>
       </tr>
-      {acik && <tr data-kart-ayrinti={s.kod} className="bg-gray-50"><td colSpan={9} className="px-4 py-3"><Ayrinti s={s} b={b} /></td></tr>}
+      {acik && <tr data-kart-ayrinti={s.kod} className="bg-gray-50"><td colSpan={9} className="px-4 py-3"><Ayrinti s={s} b={b} onEvrakAc={onEvrakAc} /></td></tr>}
     </Fragment>
   );
 }
 
 type Veri = Extract<KartDokumuDurumu, { tur: 'veri' }>;
-interface TabloProps { veri: Veri; b: Bicim; paraBirimi: string; exchangeRates: ExchangeRates | undefined; donemAdi: string }
+interface TabloProps { veri: Veri; b: Bicim; paraBirimi: string; exchangeRates: ExchangeRates | undefined; donemAdi: string; onEvrakAc?: EvrakAc }
 
-function Tablo({ veri, b, paraBirimi, exchangeRates, donemAdi }: TabloProps) {
+function Tablo({ veri, b, paraBirimi, exchangeRates, donemAdi, onEvrakAc }: TabloProps) {
   const { k, para } = b;
   const [arama, setArama] = useState('');
   const [siralama, setSiralama] = useState<Siralama | null>(null);
@@ -170,7 +182,7 @@ function Tablo({ veri, b, paraBirimi, exchangeRates, donemAdi }: TabloProps) {
         <table className="w-full text-xs">
           <thead><tr>{sutunlar.map(([anahtar, ad]) => <SiralamaBasligi key={anahtar} anahtar={anahtar} ad={ad} siralama={siralama} sirala={sirala} />)}</tr></thead>
           <tbody>
-            {secili.slice(0, gorunen).map(s => <KartSatirlari key={s.kod} s={s} b={b} acik={aciklar.has(s.kod)} cevir={() => cevir(s.kod)} />)}
+            {secili.slice(0, gorunen).map(s => <KartSatirlari key={s.kod} s={s} b={b} acik={aciklar.has(s.kod)} cevir={() => cevir(s.kod)} onEvrakAc={onEvrakAc} />)}
           </tbody>
         </table>
       </div>
@@ -190,9 +202,11 @@ interface KartDokumuBolumuProps {
   exchangeRates: ExchangeRates | undefined;
   /** CSV dosya adlarının dönem parçası. */
   donemAdi: string;
+  /** Ayrıntıdaki evrak / belge numaralarından fatura penceresi. Verilmezse numaralar düz metin. */
+  onEvrakAc?: EvrakAc;
 }
 
-export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, exchangeRates, donemAdi }: KartDokumuBolumuProps) {
+export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, exchangeRates, donemAdi, onEvrakAc }: KartDokumuBolumuProps) {
   const k = ac(currentLanguage);
   const yerel = currentLanguage === 'en' ? 'en-US' : 'tr-TR';
   const b: Bicim = {
@@ -213,7 +227,7 @@ export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, e
         durum.tur === 'yukleniyor' ? mesaj(k.kd_yukleniyor)
           : durum.tur === 'hata' ? mesaj(k.kd_alinamadi)
           : durum.kartSayisi === 0 ? mesaj(k.kd_bos)
-          : <Tablo veri={durum} b={b} paraBirimi={paraBirimi} exchangeRates={exchangeRates} donemAdi={donemAdi} />
+          : <Tablo veri={durum} b={b} paraBirimi={paraBirimi} exchangeRates={exchangeRates} donemAdi={donemAdi} onEvrakAc={onEvrakAc} />
       )}
     </div>
   );

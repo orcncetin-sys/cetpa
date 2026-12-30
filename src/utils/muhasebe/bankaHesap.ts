@@ -55,6 +55,27 @@ export function dovizBakiyeleri(hesaplar: readonly BakiyeliHesap[]): Record<Bank
   return { TRY: birimde('TRY'), USD: birimde('USD'), EUR: birimde('EUR') };
 }
 
+// ── Gizli hesap (şartname «küçük istekler 3» Bölüm B) ─────────────────────────────────────────
+
+/** Hesabı okuyan HERKESİN tek yüklemi (BG1): yalnız `gizli: true` gizlidir. */
+export const gorunurHesapMi = (h: { id?: unknown; gizli?: unknown }): boolean => h.gizli !== true;
+
+export type GizlemeEngeli = 'yukleniyor' | 'hareket' | 'bakiye';
+
+/**
+ * Hesap gizlenebilir mi (BG3)? Hareketleri henüz gelmemiş hesap ile hareketi ya da sıfırdan farklı bilinen bakiyesi / açılışı olan
+ * hesap gizlenmez: para görünmez olmasın. `null` = engel yok.
+ */
+export function gizlemeEngeli(
+  hesap: { id: string; balance?: unknown; openingBalance?: unknown },
+  hareketler: readonly { accountId?: unknown }[],
+  hareketlerGeldi: boolean,
+): GizlemeEngeli | null {
+  if (!hareketlerGeldi) return 'yukleniyor';
+  if (hareketler.some(h => h.accountId === hesap.id)) return 'hareket';
+  return [hesap.balance, hesap.openingBalance].some(x => bilinenSayi(x) && Number(x) !== 0) ? 'bakiye' : null;
+}
+
 // ── Hesap formu kaydı (şartname «Mikro bağlantı B» § 3.6 + BH2, T-B1-5) ───────────────────────────────────────────────
 
 /** Mikro'dan açılan hesap mı (import `source: 'mikro'`): bakiyesi Mikro'dan gece gelir (kullanıcı kararı 05.11.2026), form

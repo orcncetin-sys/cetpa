@@ -254,3 +254,79 @@ describe('BankaTab · bakiye ekstreden', () => {
     expect(screen.queryByText(NOT)).toBeNull();
   });
 });
+
+// Şartname «küçük istekler 3» Bölüm B (BG2, BG5): Mikro hesabında «Gizle», elle hesapta «Sil»; gizli hesap satırı.
+describe('BankaTab · hesabı gizleme', () => {
+  const MIKRO: BankAccount = { ...HESAP, id: 'm', bankName: 'Örnek Banka A', source: 'mikro' };
+  const ELLE: BankAccount = { ...HESAP, id: 'e', bankName: 'Örnek Banka B' };
+  const GIZLI: BankAccount = { ...HESAP, id: 'g', bankName: 'Örnek Banka C', source: 'mikro', gizli: true };
+  function cizGizle(ek: { onGizle?: (a: BankAccount) => void; onGeriGetir?: (id: string) => void; gizliHesaplar?: BankAccount[]; gorunen?: BankAccount[]; arama?: string; dil?: 'tr' | 'en' }) {
+    const bos = vi.fn();
+    const deleteBank = vi.fn();
+    const hesaplar = ek.gorunen ?? [MIKRO, ELLE];
+    const dil = ek.dil ?? 'tr';
+    render(
+      <BankaTab
+        t={ac(dil)} currentLanguage={dil} bankAccounts={hesaplar}
+        tryBalance={0} usdBalance={0} eurBalance={0} bakiyeBilinmeyen={{ TRY: 0, USD: 0, EUR: 0 }}
+        setDrillDown={bos} handleBankFileImport={bos} openAddBank={bos}
+        bankSearch={ek.arama ?? ''} setBankSearch={bos} bankImportStatus={null} setBankImportStatus={bos}
+        bankSortKey="bankName" bankSortDir="asc" toggleBankSort={bos} displayedAccounts={ek.arama ? [] : hesaplar}
+        openEditBank={bos} deleteBank={deleteBank} mikroEnabled={false} mikroConnected={false}
+        bankTxLastPull={null} pullBankTransactions={bos}
+        bankTxPulling={false} bankTxSearch="" setBankTxSearch={bos} bankTxFilter="all" setBankTxFilter={bos}
+        bankTransactions={[]} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
+        showBankModal={false} setShowBankModal={bos} editingBank={null}
+        bankForm={{ bankName: '', branch: '', accountHolder: '', accountNumber: '', iban: '', currency: 'TRY', balance: '', accountType: 'Vadesiz' }}
+        setBankForm={bos} saveBank={bos}
+        onGizle={ek.onGizle} onGeriGetir={ek.onGeriGetir} gizliHesaplar={ek.gizliHesaplar}
+      />,
+    );
+    return { deleteBank };
+  }
+  const satirDugmeleri = (ad: string) => Array.from(screen.getByText(ad).closest('tr')?.querySelectorAll('button') ?? []);
+  const silVar = (ad: string) => satirDugmeleri(ad).some(b => b.classList.contains('action-btn-delete'));
+  const gizleDugmesi = (ad: string) => satirDugmeleri(ad).find(b => b.title === 'Gizle');
+
+  it('Mikro hesabında «Gizle» (Sil yok), elle hesapta «Sil» (Gizle yok)', () => {
+    const onGizle = vi.fn();
+    const { deleteBank } = cizGizle({ onGizle });
+    expect(silVar('Örnek Banka A')).toBe(false);
+    expect(gizleDugmesi('Örnek Banka B')).toBeUndefined();
+    expect(silVar('Örnek Banka B')).toBe(true);
+    fireEvent.click(gizleDugmesi('Örnek Banka A') as HTMLButtonElement);
+    expect(onGizle).toHaveBeenCalledWith(MIKRO);
+    expect(deleteBank).not.toHaveBeenCalled();
+  });
+
+  it('yazma yetkisi yoksa (prop verilmez) Mikro hesabında ne «Gizle» ne «Sil»', () => {
+    cizGizle({});
+    expect(silVar('Örnek Banka A')).toBe(false);
+    expect(gizleDugmesi('Örnek Banka A')).toBeUndefined();
+    expect(silVar('Örnek Banka B')).toBe(true);
+  });
+
+  it('gizli hesap yokken satır çizilmez', () => {
+    cizGizle({ gizliHesaplar: [] });
+    expect(screen.queryByText(/gizli hesap/)).toBeNull();
+  });
+
+  it('«N gizli hesap» → «Göster» → ad ve «Geri getir»; arama ve boş tablo etkilemez', () => {
+    const onGeriGetir = vi.fn();
+    cizGizle({ gorunen: [], arama: 'eşleşmeyen', gizliHesaplar: [GIZLI], onGeriGetir });
+    expect(screen.getByText('1 gizli hesap')).toBeInTheDocument();
+    expect(screen.queryByText('Örnek Banka C')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Göster' }));
+    expect(screen.getByText('Örnek Banka C')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Geri getir' }));
+    expect(onGeriGetir).toHaveBeenCalledWith('g');
+  });
+
+  it('yetki yoksa liste açılır ama «Geri getir» yok; İngilizce metinler', () => {
+    cizGizle({ gizliHesaplar: [GIZLI], dil: 'en' });
+    expect(screen.getByText('1 hidden account(s)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByText('Örnek Banka C')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  });
+});

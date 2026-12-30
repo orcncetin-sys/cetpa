@@ -315,3 +315,32 @@ describe('AccountingModule · karta göre döküm isteği', () => {
     ]);
   });
 });
+
+describe('AccountingModule · dökümden Fatura Detayı', () => {
+  it('satış numarası başlıklı faturayı açar; kapanınca kart açık kalır, yeni istek gitmez', async () => {
+    render(agac());
+    await otur();
+    const tikla = async (ad: string) => { fireEvent.click([...document.querySelectorAll('button')].find(b => b.textContent === ad)!); await otur(); };
+    await tikla('Göster');
+    const y = yanit(600);
+    await coz(1, { ...y, maliyet: { ...y.maliyet, kartlar: [{
+      kod: 'ORN-STOK-1', ad: 'Örnek Ürün', smm: 600, maliyetliSatisNeti: 1000, maliyetsizSatisNeti: 0, maliyetliMiktar: 2,
+      maliyetsizMiktar: 0, maliyetliSatir: 1, maliyetsizSatir: 0, netiBilinmeyenSatir: 0, maliyetsizSatisIadesi: 0, kapali: false,
+      katmanlar: [], digerKatman: null, satislar: [{ tarih: gun, seri: '', sira: '1', miktar: 2, net: 1000, maliyet: 600 }], digerSatis: null,
+    }], kartSayisi: 1, kartlarKesildi: false } });
+    await tikla('ORN-STOK-1');
+    const onceki = istekler.length;
+    const ayrinti = () => document.querySelector('[data-kart-ayrinti]')!;
+    fireEvent.click([...ayrinti().querySelectorAll('button')].find(b => b.textContent === '1')!);
+    await otur();
+    const satirMetni = (etiket: string) => [...document.querySelectorAll('span')].find(e => e.textContent === etiket)?.parentElement?.textContent;
+    expect(document.body.textContent).toContain('Fatura Detayı');
+    expect(satirMetni('Fatura No')).toBe('Fatura No1');
+    expect(satirMetni('Toplam')).toBe('Toplam₺1.200,00');
+    expect(document.body.textContent).not.toContain('Fatura başlığı');
+    await tikla('Kapat');
+    expect(document.body.textContent).not.toContain('Fatura Detayı');
+    expect(ayrinti()).not.toBeNull();
+    expect(istekler).toHaveLength(onceki);
+  });
+});

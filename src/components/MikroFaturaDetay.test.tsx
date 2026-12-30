@@ -104,6 +104,34 @@ describe('MikroFaturaDetay — başlıksız açılan fatura (hareketFaturasi, 20
   });
 });
 
+// ── Kart dökümünden açılan, hangi başlık olduğu belirlenemeyen fatura (başlıksız + ortak anahtar) ──────────────────
+describe('MikroFaturaDetay — başlıksız ve ortak anahtar', () => {
+  const BELIRSIZ: MikroFaturaDetayVerisi = { ...fatura, id: 'hareket|giden||410', faturaNo: '410', tutar: NaN, kdv: NaN, matrah: NaN, baslikYok: true, ortakAnahtar: true };
+  const KALEM = [{ sth_stok_kod: 'ORN-1', urunAdi: 'ÖRNEK KALEM', birim: 'ADET', sth_birim_pntr: 1, sth_miktar: 1, sth_tutar: 100, sth_vergi: 20, sth_vergi_pntr: 4 }];
+  const ciz = async (dil: 'tr' | 'en') => {
+    authFetch.mockReturnValue(yanit(KALEM));
+    render(<MikroFaturaDetay fatura={BELIRSIZ} currentLanguage={dil} onClose={() => {}} />);
+    await satirOf('ÖRNEK KALEM');
+  };
+
+  it('TR: amber not «birden çok» der, «Cetpa\'da yok» ve «başlıktan» geçmez, Matrah notsuz, PDF kapalı', async () => {
+    await ciz('tr');
+    expect(screen.getByText('Aynı evrak numarasıyla birden çok Mikro faturası olabilir: hangisi olduğu belirlenemedi; aşağıdaki kalemler hepsinin satırlarıdır.').className).toContain('text-amber-600');
+    const pdf = screen.getByRole('button', { name: /PDF/ }) as HTMLButtonElement;
+    expect([pdf.disabled, pdf.title]).toEqual([true, 'Fatura belirlenemediği için PDF çekilemez']);
+    const hepsi = document.body.innerHTML;
+    expect(hepsi).not.toMatch(/Cetpa(&#39;|')da yok/);
+    expect(hepsi).not.toMatch(/başlıktan|başlığından/);
+    expect(baslikSatiri('Matrah').textContent).toBe('Matrah—');
+  });
+  it('EN karşılığı', async () => {
+    await ciz('en');
+    expect(screen.getByText('There may be more than one Mikro invoice with this document number: it could not be determined which one this is; the lines below belong to all of them.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: /PDF/ }) as HTMLButtonElement).title).toBe('PDF unavailable: the invoice could not be identified');
+    expect(document.body.textContent).not.toMatch(/not in Cetpa|from the header|invoice's header/);
+  });
+});
+
 // ── Mikro kaydı KENDİ İÇİNDE TUTARSIZ (evrak 420, 2026-09-26) ─────────────────────────────────────────────────────
 // Kullanıcı: "net tutar iskontolu halde göstermeli". Tedarikçi e-faturası (SİZGEN SZN2026000001284): 1.050 × 270 = 283.500
 // brüt, iskonto 114.817,50, NET 168.682,50, KDV 33.736,50, TOPLAM 202.419. Mikro'da: sth_tutar 398.317,50 (iskonto brüte

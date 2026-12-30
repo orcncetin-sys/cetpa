@@ -20,6 +20,7 @@ import { logFirestoreError, OperationType } from '../utils/firebase';
 import { paraYaz } from '../utils/currency';
 import { bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { isaretliTutar, tarihtekiBakiye, type TarihtekiBakiye } from '../utils/muhasebe/ekstreHareket';
+import { gorunurHesapMi } from '../utils/muhasebe/bankaHesap';
 import type { BankAccount, BankTransaction, BankReportPreset } from '../types';
 import { oc } from '../i18n/ortak';
 
@@ -60,7 +61,7 @@ export default function BankBalanceReport({ currentLanguage, exchangeRates, toas
         getDocs(collection(db, 'maliyetMerkezleri')),
         getDocs(collection(db, 'bankReportPresets')),
       ]);
-      setAccounts(aSnap.docs.map(d => ({ id: d.id, ...d.data() } as BankAccount)));
+      setAccounts(aSnap.docs.map(d => ({ id: d.id, ...d.data() } as BankAccount)).filter(gorunurHesapMi));
       setTxns(tSnap.docs.map(d => ({ id: d.id, ...d.data() } as BankTransaction)));
       setCostCenters(ccSnap.docs.map(d => ({ id: d.id, ...(d.data() as { kod: string; ad: string }) })));
       setPresets(prSnap.docs.map(d => ({ id: d.id, ...d.data() } as BankReportPreset)));

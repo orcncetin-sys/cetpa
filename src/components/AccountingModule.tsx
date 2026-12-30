@@ -17,7 +17,7 @@ import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
 import type { KartDokumuDurumu, KartDokumuYaniti } from '../utils/muhasebe/kartDokumu';
 import { authFetch } from '../services/authFetch';
-import { bankaKayitGovdesi, dovizBakiyeleri, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
+import { bankaKayitGovdesi, dovizBakiyeleri, gizlemeEngeli, gorunurHesapMi, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
 import { gorunenBakiyeler } from '../utils/muhasebe/ekstreHareket';
 import { mikroCarileriAyir, bakiyeliCariKodlari, cariKarsilastirici, cariEslesir, cariKodu, musteridenTedarikci } from '../utils/muhasebe/cariImport';
 // Hesap tek kaynakta (utils/muhasebe/isletmeSermayesi.ts) — ön-doldurmanın alacak süzgeci (odemeTakipli)
@@ -28,6 +28,7 @@ import { irsaliyeToplami, irsaliyeToplamYamasi, adediBilinmeyenKalem, depodakiAd
 import { type MuhasebeMenuItem, type MuhasebeTarget } from '../lib/muhasebeMenu';
 import DekontModal from './DekontModal';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
+import { evrakFaturasi } from '../utils/faturaEsle';
 // SortHeader / formatTRY / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
 import { formatTRY, HESAP_PLANI } from './accounting/shared';
 import CeklerTab from './accounting/CeklerTab';
@@ -294,6 +295,9 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [ekstrePenceresiAcik, setEkstrePenceresiAcik] = useState(false);
   const bankaVerisiAcik = Boolean(isAuthenticated && userRole);
   const bankaRolu = APP_ROLES.find(r => r === userRole) ?? null;
+  // Gizleme güvencesi onaydan SONRA yeniden bakar (BG3): kapanıştaki eski değil, son çizimin verisi okunur.
+  const bankaSonVeri = useRef({ bankAccounts, bankTransactions, bankaHareketleriGeldi });
+  useEffect(() => { bankaSonVeri.current = { bankAccounts, bankTransactions, bankaHareketleriGeldi }; });
   // Faturalar sekmesinin ödeme durumu: sekmeye her girişte sunucudan yeniden istenir (OD15).
   const odemeDurumu = useFaturaOdemeDurumu(accountingTab === 'faturalar' && isAuthenticated, bankaRolu);
 
@@ -952,6 +956,39 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     }
   };
 
+  // Mikro hesabını gizleme / geri getirme (şartname «küçük istekler 3» Bölüm B): yalnız Cetpa kaydındaki `gizli` alanı yazılır.
+  const gizlemeyeEngelVar = (id: string): boolean => {
+    const son = bankaSonVeri.current;
+    const hesap = son.bankAccounts.find(a => a.id === id);
+    // Hesap listeden düştüyse yazılmaz: `updateDoc` olmayan belgeyi yeniden açar.
+    if (!hesap) return true;
+    const engel = gizlemeEngeli(hesap, son.bankTransactions, son.bankaHareketleriGeldi);
+    if (engel === null) return false;
+    showToast({ yukleniyor: t.banka_gizlenemez_yukleniyor, hareket: t.banka_gizlenemez_hareket, bakiye: t.banka_gizlenemez_bakiye }[engel], 'error');
+    return true;
+  };
+
+  const bankaGizliYaz = async (id: string, gizli: boolean) => {
+    try {
+      await updateDoc(doc(db, 'bankAccounts', id), { gizli, updatedAt: serverTimestamp() });
+    } catch (error) {
+      logFirestoreError(error, OperationType.UPDATE, `bankAccounts/${id}`);
+      showToast(t.errorOccurred, 'error');
+    }
+  };
+
+  const gizleBank = async (acc: BankAccount) => {
+    if (gizlemeyeEngelVar(acc.id)) return;
+    const ok = await confirmAction({
+      title: oc(currentLanguage).gizle,
+      message: t.banka_gizle_onayi(acc.bankName),
+      confirmLabel: oc(currentLanguage).gizle,
+      variant: 'warning',
+    });
+    if (!ok || gizlemeyeEngelVar(acc.id)) return;
+    await bankaGizliYaz(acc.id, true);
+  };
+
   // Bank Transaction Pull (from Mikro)
   const pullBankTransactions = async () => {
     if (!mikroEnabled || !mikroAccessToken) {
@@ -1513,8 +1550,12 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // KPI computations — Hesap tek kaynakta (utils/muhasebe/bankaHesap.ts dovizBakiyeleri):
   // bakiyesi bilinmeyen hesap toplama girmez, sayılır; hiç bilinen yoksa NaN → paraYaz '—'. Toplam, sayaç ve «Bakiye»
   // sıralaması GÖRÜNEN bakiyeden okur (ekstreHareket.gorunenBakiyeler: ekstresi olan hesapta ekstreden, yoksa kayıttan).
-  const gorunenBakiye = gorunenBakiyeler(bankAccounts, bankTransactions);
-  const bankaBakiyeleri = dovizBakiyeleri(bankAccounts.map(a => ({ currency: a.currency, balance: gorunenBakiye.get(a.id)?.bakiye })));
+  // Gizli hesaplar BİR KEZ ayrılır (BG4): tablo, kartlar, toplamlar ve ekstre penceresi görünen listeyi okur.
+  const gorunurHesaplar = bankAccounts.filter(gorunurHesapMi);
+  const gizliHesaplar = bankAccounts.filter(a => !gorunurHesapMi(a));
+  const bankaYazabilir = bankaVerisiAcik && isAllowed(bankaRolu, 'bankAccounts', 'write');
+  const gorunenBakiye = gorunenBakiyeler(gorunurHesaplar, bankTransactions);
+  const bankaBakiyeleri = dovizBakiyeleri(gorunurHesaplar.map(a => ({ currency: a.currency, balance: gorunenBakiye.get(a.id)?.bakiye })));
   const tryBalance = ekranTutari(bankaBakiyeleri.TRY);
   const usdBalance = ekranTutari(bankaBakiyeleri.USD);
   const eurBalance = ekranTutari(bankaBakiyeleri.EUR);
@@ -1525,7 +1566,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     if (bankSortKey === key) setBankSortDir(d => d === 'asc' ? 'desc' : 'asc');
     else { setBankSortKey(key); setBankSortDir('asc'); }
   };
-  const displayedAccounts = bankAccounts
+  const displayedAccounts = gorunurHesaplar
     .filter(a => {
       const q = bankSearch.toLowerCase();
       return !q || alanMetni(a.bankName).toLowerCase().includes(q) || alanMetni(a.accountHolder).toLowerCase().includes(q) || alanMetni(a.iban).toLowerCase().includes(q) || alanMetni(a.accountType).toLowerCase().includes(q);
@@ -2004,13 +2045,16 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       {/* BANKA & KASA */}
       {accountingTab === 'banka' && (
         <BankaTab
-          t={t} currentLanguage={currentLanguage} bankAccounts={bankAccounts}
+          t={t} currentLanguage={currentLanguage} bankAccounts={gorunurHesaplar}
           tryBalance={tryBalance} usdBalance={usdBalance} eurBalance={eurBalance} bakiyeBilinmeyen={bakiyeBilinmeyen} setDrillDown={setDrillDown}
           handleBankFileImport={handleBankFileImport} openAddBank={openAddBank}
           bankSearch={bankSearch} setBankSearch={setBankSearch}
           bankImportStatus={bankImportStatus} setBankImportStatus={setBankImportStatus}
           bankSortKey={bankSortKey} bankSortDir={bankSortDir} toggleBankSort={toggleBankSort}
           displayedAccounts={displayedAccounts} openEditBank={openEditBank} deleteBank={deleteBank}
+          gizliHesaplar={gizliHesaplar}
+          onGizle={bankaYazabilir ? acc => { void gizleBank(acc); } : undefined}
+          onGeriGetir={bankaYazabilir ? id => { void bankaGizliYaz(id, false); } : undefined}
           mikroEnabled={mikroEnabled} mikroConnected={mikroConnected}
           bankTxLastPull={bankTxLastPull}
           pullBankTransactions={pullBankTransactions} bankTxPulling={bankTxPulling}
@@ -2067,6 +2111,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           gelirTutarsiz={ggOzeti.gelir.bilinmeyen} giderTutarsiz={ggOzeti.gider.bilinmeyen} tarihsiz={ggOzeti.tarihsiz}
           faturasizNotu={faturasizDisiNotu(ggOzeti.faturasizDisi, currentLanguage)}
           kar={kar}
+          onEvrakAc={(anahtar, ek) => setFaturaDetay(evrakFaturasi(mikroFaturalar, anahtar, ek, cariAdMap))}
           dokum={karSorgusu === null ? undefined : {
             acik: dokumAcik, degistir: setDokumAcik,
             durum: dokumSonucu && dokumSonucu.sorgu === dokumSorgusu ? dokumSonucu.durum : { tur: 'yukleniyor' },
@@ -2569,7 +2614,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
       <BankStatementImportModal
         isOpen={ekstrePenceresiAcik} onClose={() => setEkstrePenceresiAcik(false)}
-        currentLanguage={currentLanguage} bankAccounts={bankAccounts} toast={showToast}
+        currentLanguage={currentLanguage} bankAccounts={gorunurHesaplar} toast={showToast}
       />
 
       {faturaDetay && (

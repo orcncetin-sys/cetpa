@@ -8,6 +8,7 @@ import type { DonemKari, GiderSatiri, Neden } from '../../utils/muhasebe/donemKa
 import { formatTRY, type AccountingT } from './shared';
 import { dokumDonemAdi, type KartDokumuProp } from '../../utils/muhasebe/kartDokumu';
 import KartDokumuBolumu, { isaretRengi } from './KartDokumuBolumu';
+import type { EvrakAc } from '../../utils/faturaEsle';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
 
@@ -96,6 +97,8 @@ interface GelirGiderTabProps {
   kar?: DonemKari;
   /** Karta göre brüt kâr dökümü. Verilmezse bölüm çizilmez. */
   dokum?: KartDokumuProp;
+  /** Döküm ayrıntısındaki evrak numarasından fatura penceresi. */
+  onEvrakAc?: EvrakAc;
 }
 
 export default function GelirGiderTab({
@@ -103,7 +106,7 @@ export default function GelirGiderTab({
   gelirDateFrom, setGelirDateFrom, gelirDateTo, setGelirDateTo, gelirUseRange, setGelirUseRange,
   gelirCurrency, setGelirCurrency, exchangeRates, setDrillDown,
   gelirBreakdown, giderBreakdown, toplamGelir, toplamGider, netKar, monthlyData, maxChartVal,
-  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar, dokum,
+  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar, dokum, onEvrakAc,
 }: GelirGiderTabProps) {
   const k = ac(currentLanguage);
   const para = (n: number): string => formatInCurrency(n, gelirCurrency, exchangeRates);
@@ -269,7 +272,7 @@ export default function GelirGiderTab({
       )}
       {dokum && (
         <KartDokumuBolumu dokum={dokum} currentLanguage={currentLanguage} paraBirimi={gelirCurrency} exchangeRates={exchangeRates}
-          donemAdi={dokumDonemAdi(gelirYear, gelirMonth, gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null)} />
+          onEvrakAc={onEvrakAc} donemAdi={dokumDonemAdi(gelirYear, gelirMonth, gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null)} />
       )}
       {/* Bar Chart */}
       <div className="apple-card p-4">

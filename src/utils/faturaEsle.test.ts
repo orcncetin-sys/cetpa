@@ -4,7 +4,7 @@
  * Eskiden başlık listesinde tekil eşleşme yoksa düğme hiç çıkmıyordu; artık fatura anahtarından başlıksız açılır.
  */
 import { describe, it, expect } from 'vitest';
-import { faturaEsle, hareketFaturasi } from './faturaEsle';
+import { evrakFaturasi, faturaEsle, hareketFaturasi } from './faturaEsle';
 import type { MikroFatura } from '../hooks/useMikroFaturalar';
 
 const baslik = (p: Partial<MikroFatura>): MikroFatura => ({
@@ -79,5 +79,65 @@ describe('hareketFaturasi — belgeNo iki dalda da taşınır', () => {
     expect(f?.baslikYok).toBe(true);
     expect(Object.keys(f ?? {})).toContain('belgeNo');
     expect(f?.belgeNo).toBeUndefined();
+  });
+});
+
+// ── Kart dökümünden açılan fatura: tam anahtar (seri + sıra + yön) ──────────────────────────────────────────────────
+describe('evrakFaturasi', () => {
+  const adlar = new Map([['120.01', 'Örnek Cari A']]);
+  const b = (p: Partial<MikroFatura> = {}) => baslik({ faturaNo: 'ORN-7', seri: 'ORN', cariKod: '120.01', tarih: '2026-03-09', tutar: 1200, kdv: 200, matrah: 1000, belgeNo: 'ORN-BELGE-1', ...p });
+  const anahtar = { seri: 'ORN', sira: '7', yon: 'giden' } as const;
+  const ek = { tarih: '2026-03-09' };
+  const basliksiz = (f: ReturnType<typeof evrakFaturasi>) => [f?.baslikYok, f?.ortakAnahtar];
+
+  it('tam anahtar, tek başlık → başlıklı: tutar dolu, cari adı, belge no başlıktan', () => {
+    const f = evrakFaturasi([b()], anahtar, { ...ek, belgeNo: 'ORN-BASKA' }, adlar);
+    expect([f?.id, f?.tutar, f?.musteri, f?.belgeNo, f?.baslikYok, f?.ortakAnahtar]).toEqual(['f1', 1200, 'Örnek Cari A', 'ORN-BELGE-1', undefined, undefined]);
+  });
+  it('cari adı yoksa cari kodu, o da yoksa «—»; tek başlığın ortak anahtar değeri korunur', () => {
+    expect(evrakFaturasi([b({ cariKod: '120.99' })], anahtar, ek, adlar)?.musteri).toBe('120.99');
+    expect(evrakFaturasi([b({ cariKod: '' })], anahtar, ek, adlar)?.musteri).toBe('—');
+    expect(evrakFaturasi([b({ ortakAnahtar: true })], anahtar, ek, adlar)?.ortakAnahtar).toBe(true);
+  });
+  it('serisiz evrakta yalnız sıra', () => {
+    expect(evrakFaturasi([b({ faturaNo: '7', seri: '' })], { ...anahtar, seri: '' }, ek, adlar)?.tutar).toBe(1200);
+  });
+  it('aynı sıra ve gün, BAŞKA seri → seçilmez, ortak anahtar yazılmaz', () => {
+    expect(basliksiz(evrakFaturasi([b({ faturaNo: 'BSK-7', seri: 'BSK' })], anahtar, ek, adlar))).toEqual([true, undefined]);
+  });
+  it('aynı anahtar ters yön → seçilmez', () => {
+    expect(basliksiz(evrakFaturasi([b({ yon: 'gelen' })], anahtar, ek, adlar))).toEqual([true, undefined]);
+  });
+  it('aynı anahtar iki yıl → günü tutan başlık, ortak anahtar', () => {
+    const f = evrakFaturasi([b({ id: 'eski', tarih: '2025-03-09' }), b({ id: 'yeni' })], anahtar, ek, adlar);
+    expect([f?.id, f?.baslikYok, f?.ortakAnahtar]).toEqual(['yeni', undefined, true]);
+  });
+  it('aynı anahtar aynı gün iki başlık → başlıksız ve ortak anahtar', () => {
+    expect(basliksiz(evrakFaturasi([b({ id: 'a' }), b({ id: 'b' })], anahtar, ek, adlar))).toEqual([true, true]);
+  });
+  it('iki başlık, günü ikisi de tutmuyor, cari yalnız birini tutuyor → o başlık', () => {
+    const iki = [b({ id: 'a', tarih: '2026-03-01' }), b({ id: 'b', tarih: '2026-03-02', cariKod: '120.02' })];
+    expect(evrakFaturasi(iki, anahtar, { ...ek, cariKod: '120.02' }, adlar)?.id).toBe('b');
+  });
+  it('tek aday ama cari kodu farklı → başlıksız ve ortak anahtar', () => {
+    expect(basliksiz(evrakFaturasi([b()], anahtar, { ...ek, cariKod: '120.02' }, adlar))).toEqual([true, true]);
+  });
+  it('tek aday ama başka yıl → başlıksız ve ortak anahtar', () => {
+    expect(basliksiz(evrakFaturasi([b({ tarih: '2025-03-09' })], anahtar, ek, adlar))).toEqual([true, true]);
+  });
+  it('başlık yok → başlıksız: belge no, cari adı, tarih ve cari kodu ek bilgiden; tutarlar bilinmiyor', () => {
+    const f = evrakFaturasi([], anahtar, { ...ek, cariKod: '120.01', belgeNo: 'ORN-BELGE-2' }, adlar);
+    expect([f?.faturaNo, f?.yon, f?.belgeNo, f?.musteri, f?.tarih, f?.cariKod]).toEqual(['ORN-7', 'giden', 'ORN-BELGE-2', 'Örnek Cari A', '2026-03-09', '120.01']);
+    expect([f?.tutar, f?.kdv, f?.matrah].map(Number.isNaN)).toEqual([true, true, true]);
+    expect(basliksiz(f)).toEqual([true, undefined]);
+  });
+  it('hareket günü fatura gününden farklı ama aynı yılda ve tek → başlıklı', () => {
+    expect(evrakFaturasi([b({ tarih: '2026-04-20' })], anahtar, ek, adlar)?.tutar).toBe(1200);
+  });
+  it('iki tarihte de yıl yoksa yıl tutmuyor sayılır', () => {
+    expect(basliksiz(evrakFaturasi([b({ tarih: '' })], anahtar, { tarih: '' }, adlar))).toEqual([true, true]);
+  });
+  it('sıra boş → null', () => {
+    expect(evrakFaturasi([b()], { ...anahtar, sira: '' }, ek, adlar)).toBeNull();
   });
 });
