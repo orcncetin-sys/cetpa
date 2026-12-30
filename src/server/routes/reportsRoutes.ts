@@ -19,10 +19,64 @@ import { siparisIptalMi } from '../../utils/siparis.js';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
-import { donemMaliyeti, faturaGunleriHaritasi, mikroGideri } from '../rapor/donemKarZarar.js';
+import {
+  alisEvraki, cariNumarasi, cariSatiriMi, donemMaliyeti, faturaGunleriHaritasi, kimlikAnahtari, kodSirasi, metin, mikroGideri,
+  type KartKalemi, type KartSatiri,
+} from '../rapor/donemKarZarar.js';
+import { pasifMi } from '../mikro/stokKodGocuKuru.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
 import { faturaOdemeAyrintisi, faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
+
+type Belge = Record<string, unknown>;
+
+/** Kod (`sku`) → o kodun stok kartları; sıra: pasif olmayan, sonra çağıranın kiracısına etiketli, sonra belge kimliği. */
+function kodaGoreStokKartlari(kayitlar: readonly Belge[], cid: string): Map<string, Belge[]> {
+  const oncelik = (a: Belge, b: Belge): number =>
+    Number(pasifMi(a)) - Number(pasifMi(b)) || Number(a.companyId !== cid) - Number(b.companyId !== cid) || kodSirasi(metin(a.id), metin(b.id));
+  const gruplar = new Map<string, Belge[]>();
+  for (const k of [...kayitlar].sort(oncelik)) {
+    const kod = metin(k.sku);
+    if (!kod) continue;
+    const grup = gruplar.get(kod);
+    if (grup) grup.push(k); else gruplar.set(kod, [k]);
+  }
+  return gruplar;
+}
+
+/** Anahtara göre TEK satır; hiç ya da birden çok satır varsa `undefined`. */
+function tekSatirlar(satirlar: readonly Belge[], anahtar: (h: Belge) => string | null): (a: string) => Belge | undefined {
+  const harita = new Map<string, Belge | null>();
+  for (const h of satirlar) {
+    const a = anahtar(h);
+    if (a) harita.set(a, harita.has(a) ? null : h);
+  }
+  return a => harita.get(a) ?? undefined;
+}
+
+/**
+ * Döküm kartlarına stok kartından ad / birim (ilk dolu değer), alış katmanlarına alış başlığından belge no / cari kodu ekler.
+ * Başlık önce fatura kimliğiyle, bulunamazsa seri|sıra ile alış evrakları arasında aranır; iç fatura kimliği yanıttan çıkarılır.
+ */
+function kartSatirlari(kartlar: readonly KartKalemi[], stokKartlari: readonly Belge[], cariHareketler: readonly Belge[], cid: string): KartSatiri[] {
+  const kodunKartlari = kodaGoreStokKartlari(stokKartlari, cid);
+  const kimlikle = tekSatirlar(cariHareketler, h => kimlikAnahtari(h.cha_Guid));
+  const numarayla = tekSatirlar(cariHareketler.filter(h => alisEvraki(h, 6)), cariNumarasi);
+  return kartlar.map(kart => {
+    const eslesen = kodunKartlari.get(kart.kod) ?? [];
+    const ad = eslesen.map(k => metin(k.name)).find(Boolean);
+    const birim = eslesen.map(k => metin(k.unit)).find(Boolean);
+    const katmanlar = kart.katmanlar.map(({ fatUid, ...katman }) => {
+      if (katman.tur !== 'alis') return katman;
+      const baslik = (fatUid ? kimlikle(fatUid) : undefined) ?? numarayla(`${katman.seri}|${katman.sira}`);
+      if (!baslik) return katman;
+      const belgeNo = metin(baslik.cha_belge_no);
+      const cariKod = cariSatiriMi(baslik) ? metin(baslik.cha_kod) : '';
+      return { ...katman, ...(belgeNo ? { belgeNo } : {}), ...(cariKod ? { cariKod } : {}) };
+    });
+    return { ...kart, ...(ad ? { ad } : {}), ...(birim ? { birim } : {}), katmanlar };
+  });
+}
 
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
@@ -76,12 +130,14 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
   });
 
   /**
-   * GET /api/reports/donem-kar-zarar?yil=&ay=[&from=&to=] — Muhasebe → Gelir/Gider'in satılan mal maliyeti (FIFO) ve Mikro gideri
+   * GET /api/reports/donem-kar-zarar?yil=&ay=[&from=&to=][&kart=1] — Muhasebe → Gelir/Gider'in satılan mal maliyeti (FIFO) ve Mikro gideri
    * (şartname kar-zarar v3.1 UC1–UC3; 30.12.2026). `from` + `to` birlikte verilirse dönem o aralıktır; 12 aylık dizi seçili yılındır.
    * KAPI: kimlik + `mikroFaturalar` ve `mikroCariHareketler` OKUMA (ikisi de gerekli: maliyet alış tutarlarını, gider cari hareketi taşır).
    * SALT OKUMA: çağıranın kiracısının aynasından (inventoryMovements, mikroFaturalar, mikroCariHareketler); Mikro'ya istek ATILMAZ,
    * hiçbir yere YAZILMAZ. Hesap saf çekirdekte: server/rapor/donemKarZarar.ts. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir.
    * `ayna`: iki aynadaki Mikro satır sayısı — ekran boş aynayı 0 maliyet / 0 gider sanmasın.
+   * `kart=1`: `maliyet`'e karta göre döküm eklenir (`kartlar`, `kartSayisi`, `kartlarKesildi`); ad / birim için çağıranın kiracısının
+   * stok kartları (`inventory`) yalnız bu istekte okunur.
    */
   app.get('/api/reports/donem-kar-zarar', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
     if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
@@ -97,17 +153,24 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
       if (!gunMu(from) || !gunMu(to) || from > to) return hata('Geçersiz tarih aralığı.');
       aralik = { from, to };
     }
+    const { kart } = req.query;
+    if (kart !== undefined && kart !== '1') return hata('Geçersiz kart parametresi.');
+    const kartDokumu = kart === '1';
     try {
       const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
-      const [hareketler, basliklar, cariHareketler] = await Promise.all([
+      const [hareketler, basliklar, cariHareketler, stokKartlari] = await Promise.all([
         C.loadCompanyDocs('inventoryMovements', cid),
         C.loadCompanyDocs('mikroFaturalar', cid),
         C.loadCompanyDocs('mikroCariHareketler', cid),
+        kartDokumu ? C.loadCompanyDocs('inventory', cid) : [],
       ]);
       const donem = { yil, ay, aralik };
+      const maliyet = donemMaliyeti({
+        hareketler, faturaToplamlari: faturaToplamlari(basliklar), faturaGunleri: faturaGunleriHaritasi(cariHareketler), donem, kartDokumu,
+      });
       res.json({
         success: true,
-        maliyet: donemMaliyeti({ hareketler, faturaToplamlari: faturaToplamlari(basliklar), faturaGunleri: faturaGunleriHaritasi(cariHareketler), donem }),
+        maliyet: maliyet.kartlar ? { ...maliyet, kartlar: kartSatirlari(maliyet.kartlar, stokKartlari, cariHareketler, cid) } : maliyet,
         gider: mikroGideri({ hareketler, cariHareketler, donem }),
         ayna: {
           stokHareketSayisi: hareketler.filter(h => String(h.sth_stok_kod ?? '').trim() !== '').length,

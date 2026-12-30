@@ -140,3 +140,169 @@ describe('GET /api/reports/donem-kar-zarar', () => {
     sus.mockRestore();
   });
 });
+
+// ── Karta göre döküm (`kart=1`; şartname «karta göre döküm» KU1–KU4) ──
+
+type Kayit = Record<string, unknown>;
+type Kalem = {
+  kod: string; ad?: string; birim?: string;
+  katmanlar: { tur: string; seri: string; sira: string; miktar: number; maliyet: number; belgeNo?: string; cariKod?: string }[];
+};
+type DokumYaniti = { maliyet: { donem: unknown; aylik: unknown; sayaclar: unknown; kartlar: Kalem[]; kartSayisi: number; kartlarKesildi: boolean } };
+
+const SORGU = { yil: '2026', ay: '3' };
+const KART_SORGUSU = { ...SORGU, kart: '1' };
+const hareket = (tip: number, evraktip: number, iade: number) => (tarih: string, miktar: number, tutar: number, ek: Kayit = {}): Kayit => ({
+  sth_Guid: `h-${tip}-${evraktip}-${iade}-${tarih}-${miktar}`, sth_stok_kod: 'ORN-STOK-1', sth_tarih: `${tarih}T00:00:00`, sth_tip: tip,
+  sth_evraktip: evraktip, sth_normal_iade: iade, sth_miktar: miktar, sth_tutar: tutar, ...ek,
+});
+const alis = hareket(0, 3, 0), satis = hareket(1, 4, 0), satisIadesi = hareket(0, 3, 1);
+const A7 = { sth_evrakno_seri: 'A', sth_evrakno_sira: 7 };
+const ORNEK_HAREKET = [alis('2026-02-10', 10, 1000, A7), satis('2026-03-05', 4, 800)];
+/** Alış başlığı: evrak tipi 0, cinsi 6, `cha_tip` 1. */
+const baslik = (ek: Kayit = {}): Kayit => ({
+  cha_Guid: 'BASLIK-1', cha_evrakno_seri: 'A', cha_evrakno_sira: 7, cha_evrak_tip: 0, cha_cinsi: 6, cha_tip: 1, cha_cari_cins: 0,
+  cha_belge_no: ' ORN-BELGE-1 ', cha_kod: ' ORN-CARI-1 ', ...ek,
+});
+
+/** Verilen koleksiyonları değiştirip ucu çağırır; sahte veri sonraki testlere sızmaz. */
+async function dokumle(ek: Record<string, Kayit[]>, query: Record<string, unknown> = KART_SORGUSU, uid = 'u1') {
+  loadCompanyDocs.mockImplementation(async (coll: string) => ek[coll] ?? VERI[coll] ?? []);
+  try {
+    return await cagir(query, uid);
+  } finally {
+    loadCompanyDocs.mockImplementation(async (coll: string) => VERI[coll] ?? []);
+  }
+}
+async function kalemler(ek: Record<string, Kayit[]>): Promise<Kalem[]> {
+  const { durum, govde } = await dokumle(ek);
+  expect(durum).toBe(200);
+  return (govde as unknown as DokumYaniti).maliyet.kartlar;
+}
+
+describe('GET /api/reports/donem-kar-zarar?kart=1', () => {
+  it('`kart` yokken döküm alanları yok ve stok kartları okunmaz', async () => {
+    const { govde } = await cagir(SORGU);
+    expect(Object.keys((govde as unknown as DokumYaniti).maliyet).sort()).toEqual(['aylik', 'donem', 'sayaclar']);
+    expect(loadCompanyDocs.mock.calls.map(c => c[0])).not.toContain('inventory');
+  });
+
+  it('`kart=1` döküm alanlarını ekler; yanıtın geri kalanı `kart` olmayan yanıtla birebir aynı', async () => {
+    const duz = (await cagir(SORGU)).govde as unknown as DokumYaniti;
+    const { durum, govde } = await cagir(KART_SORGUSU);
+    expect(durum).toBe(200);
+    const { maliyet, ...kalan } = govde as unknown as DokumYaniti;
+    const { kartlar, kartSayisi, kartlarKesildi, ...ortak } = maliyet;
+    expect({ maliyet: ortak, ...kalan }).toEqual(duz);
+    expect([kartSayisi, kartlarKesildi]).toEqual([1, false]);
+    expect(kartlar).toMatchObject([{ kod: 'ORN-STOK-1', smm: 400, maliyetliSatisNeti: 800 }]);
+  });
+
+  it('`kart` yalnız `1` olabilir: başka her değer 400 ve veri okunmaz', async () => {
+    for (const kart of ['0', 'evet', '', ['1', '1'], ['1']]) {
+      expect(await cagir({ ...SORGU, kart }), JSON.stringify(kart))
+        .toEqual({ durum: 400, govde: { success: false, error: 'Geçersiz kart parametresi.' } });
+    }
+    expect(loadCompanyDocs).not.toHaveBeenCalled();
+  });
+
+  it('ad ve birim: kod birebir (kırpılmış) eşleşir; dolu değer yoksa alan yazılmaz', async () => {
+    const tek = async (inventory: Kayit[]) => (await kalemler({ inventory }))[0];
+    expect(await tek([{ id: 'k1', sku: ' ORN-STOK-1 ', name: '  Örnek Ürün ', unit: ' ADET ' }])).toMatchObject({ ad: 'Örnek Ürün', birim: 'ADET' });
+    for (const inventory of [[], [{ id: 'k1', sku: 'orn-stok-1', name: 'Örnek Ürün', unit: 'ADET' }], [{ id: 'k1', sku: 'ORN-STOK-1', name: '  ' }]]) {
+      const k = await tek(inventory);
+      expect([Object.keys(k).includes('ad'), Object.keys(k).includes('birim')], JSON.stringify(inventory)).toEqual([false, false]);
+    }
+  });
+
+  it('aynı kodlu kartlarda sıra: pasif olmayan, sonra kiracılı, sonra belge kimliği; girdi sırasından bağımsız', async () => {
+    const sku = 'ORN-STOK-1', companyId = 'kiraci-u1';
+    const envanter: Kayit[] = [
+      { id: 'a', companyId, sku, name: 'Pasif Ürün', unit: 'PALET', mikroPasif: {} },
+      { id: 'b', sku, name: 'Etiketsiz Ürün', unit: 'KUTU' },
+      { id: 'd', companyId, sku, name: 'İkinci Ürün', unit: 'KOLİ' },
+      { id: 'c', companyId, sku, name: ' ', unit: 'ADET' },
+      { id: 'e', companyId, sku, name: 'Üçüncü Ürün' },
+    ];
+    for (const inventory of [envanter, [...envanter].reverse()]) {
+      // Ad ilk DOLU addan (c boş → d), birim ilk dolu birimden (c).
+      expect((await kalemler({ inventory }))[0]).toMatchObject({ ad: 'İkinci Ürün', birim: 'ADET' });
+    }
+    // Pasiflik kiracı etiketinden önce gelir; yalnız pasif kayıtta dolu olan değer yine alınır.
+    const ikili: Kayit[] = [{ id: 'a', companyId, sku, name: 'Pasif Ürün', unit: 'PALET', mikroPasif: {} }, { id: 'z', sku, name: 'Etiketsiz Ürün' }];
+    for (const inventory of [ikili, [...ikili].reverse()]) {
+      expect((await kalemler({ inventory }))[0]).toMatchObject({ ad: 'Etiketsiz Ürün', birim: 'PALET' });
+    }
+  });
+
+  it('stok kartları çağıranın kiracısıyla okunur: öbür kiracının kart adı yanıta girmez', async () => {
+    const envanter: Record<string, Kayit[]> = {
+      'kiraci-u1': [{ id: 'k1', sku: 'ORN-STOK-1', name: 'Birinci Kiracının Ürünü' }],
+      'kiraci-u2': [{ id: 'k2', sku: 'ORN-STOK-1', name: 'İkinci Kiracının Ürünü' }],
+    };
+    loadCompanyDocs.mockImplementation(async (coll: string, cid: string) => (coll === 'inventory' ? envanter[cid] ?? [] : VERI[coll] ?? []));
+    try {
+      const g = (await cagir(KART_SORGUSU, 'u2')).govde as unknown as DokumYaniti;
+      expect(g.maliyet.kartlar[0].ad).toBe('İkinci Kiracının Ürünü');
+      expect(JSON.stringify(g)).not.toContain('Birinci Kiracının');
+      expect(loadCompanyDocs.mock.calls.map(c => c[0]).sort()).toEqual(['inventory', 'inventoryMovements', 'mikroCariHareketler', 'mikroFaturalar']);
+      expect(new Set(loadCompanyDocs.mock.calls.map(c => c[1]))).toEqual(new Set(['kiraci-u2']));
+    } finally {
+      loadCompanyDocs.mockImplementation(async (coll: string) => VERI[coll] ?? []);
+    }
+  });
+});
+
+describe('GET /api/reports/donem-kar-zarar?kart=1 — alış katmanının belge numarası', () => {
+  const bagli = [alis('2026-02-10', 10, 1000, { ...A7, sth_fat_uid: ' Baslik-1 ' }), satis('2026-03-05', 4, 800)];
+  const katman = async (mikroCariHareketler: Kayit[], inventoryMovements: Kayit[] = ORNEK_HAREKET) => {
+    const k = (await kalemler({ inventoryMovements, mikroCariHareketler }))[0].katmanlar;
+    expect(k).toHaveLength(1);
+    return k[0];
+  };
+  const YALIN = { tur: 'alis', tarih: '2026-02-10', seri: 'A', sira: '7', miktar: 4, maliyet: 400 };
+  const BULUNAN = { ...YALIN, belgeNo: 'ORN-BELGE-1', cariKod: 'ORN-CARI-1' };
+
+  it('fatura kimliğiyle bulunur (numara yedeğinden önce); yanıtta iç kimlik dönmez', async () => {
+    // Kimlikle bulunan satır başka numarada; numarayı taşıyan alış başlığı ise başka belge numarasında.
+    const satirlar = [baslik({ cha_evrakno_sira: 99 }), baslik({ cha_Guid: 'BASLIK-2', cha_belge_no: 'ORN-BELGE-2' })];
+    for (const s of [satirlar, [...satirlar].reverse()]) expect(await katman(s, bagli)).toStrictEqual(BULUNAN);
+  });
+
+  it('kimlik yoksa seri|sıra ile tek alış başlığı; eşleşme yoksa alan yazılmaz', async () => {
+    expect(await katman([baslik()])).toStrictEqual(BULUNAN);
+    expect(await katman([baslik({ cha_evrakno_sira: 8 })])).toStrictEqual(YALIN);
+    expect(await katman([baslik({ cha_Guid: 'BASKA', cha_evrakno_seri: 'B' })], bagli)).toStrictEqual(YALIN);
+  });
+
+  it('bir adımda birden çok satır eşleşirse o adım sonuçsuzdur', async () => {
+    expect(await katman([baslik(), baslik({ cha_Guid: 'BASLIK-2' })])).toStrictEqual(YALIN);
+    // İki satır aynı kimlikte: kimlik adımı sonuçsuz, numaradaki tek alış başlığına düşülür.
+    expect(await katman([baslik(), baslik({ cha_evrakno_sira: 99, cha_belge_no: 'ORN-BELGE-2' })], bagli)).toStrictEqual(BULUNAN);
+  });
+
+  it('numara yedeği yalnız alış başlığını alır: aynı numaralı satış başlığı eşleşmez', async () => {
+    const satisBasligi = baslik({ cha_Guid: 'SATIS-1', cha_evrak_tip: 63, cha_tip: 0, cha_belge_no: 'ORN-BELGE-9', cha_kod: 'ORN-CARI-9' });
+    expect(await katman([satisBasligi])).toStrictEqual(YALIN);
+    expect(await katman([satisBasligi, baslik()])).toStrictEqual(BULUNAN);
+  });
+
+  it('sıra numarası boş katman numarayla eşleşmez', async () => {
+    const sirasiz = [alis('2026-02-10', 10, 1000, { sth_evrakno_seri: 'A' }), satis('2026-03-05', 4, 800)];
+    expect(await katman([baslik({ cha_evrakno_sira: '' })], sirasiz)).toStrictEqual({ ...YALIN, sira: '' });
+  });
+
+  it('cari kodu yalnız cari hesabı satırından; boş alan yazılmaz', async () => {
+    expect(await katman([baslik({ cha_cari_cins: 2 })])).toStrictEqual({ ...YALIN, belgeNo: 'ORN-BELGE-1' });
+    expect(await katman([baslik({ cha_belge_no: '  ', cha_kod: '' })])).toStrictEqual(YALIN);
+    expect(await katman([baslik({ cha_belge_no: undefined })])).toStrictEqual({ ...YALIN, cariKod: 'ORN-CARI-1' });
+  });
+
+  it('satış iadesiyle geri giren katmana alan eklenmez', async () => {
+    const hareketler = [
+      alis('2026-02-10', 10, 1000, A7), satis('2026-02-12', 10, 2000), satisIadesi('2026-02-15', 4, 800, A7), satis('2026-03-05', 4, 800),
+    ];
+    expect(await katman([baslik()], hareketler))
+      .toStrictEqual({ tur: 'iade', tarih: '2026-02-15', seri: 'A', sira: '7', miktar: 4, maliyet: 400 });
+  });
+});

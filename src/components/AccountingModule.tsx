@@ -15,6 +15,7 @@ import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizD
 import { kdvDonemi } from '../utils/muhasebe/kdvBeyan';
 import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
+import type { KartDokumuDurumu, KartDokumuYaniti } from '../utils/muhasebe/kartDokumu';
 import { authFetch } from '../services/authFetch';
 import { bankaKayitGovdesi, dovizBakiyeleri, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
 import { gorunenBakiyeler } from '../utils/muhasebe/ekstreHareket';
@@ -348,6 +349,29 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     })();
     return () => { aktif = false; };
   }, [karSorgusu]);
+  // Karta göre döküm: yalnız bölüm açıkken, kâr isteğiyle aynı dönem için ayrı istek.
+  const [dokumAcik, setDokumAcik] = useState(false);
+  const dokumSorgusu = dokumAcik && karSorgusu !== null ? `${karSorgusu}&kart=1` : null;
+  const [dokumSonucu, setDokumSonucu] = useState<{ sorgu: string; durum: KartDokumuDurumu } | null>(null);
+  useEffect(() => {
+    // Sorgu `null` iken de boşaltılır: bölüm yeniden açılınca eski döküm bir an bile görünmesin.
+    setDokumSonucu(null);
+    if (dokumSorgusu === null) return;
+    let aktif = true;
+    void (async () => {
+      let durum: KartDokumuDurumu = { tur: 'hata' };
+      try {
+        const r = await authFetch(`/api/reports/donem-kar-zarar?${dokumSorgusu}`);
+        const g = await r.json();
+        if (r.ok && g?.success === true && g.maliyet?.donem && Array.isArray(g.maliyet.kartlar)) {
+          const { kartlar, kartSayisi, kartlarKesildi, donem } = (g as KartDokumuYaniti).maliyet;
+          durum = { tur: 'veri', kartlar, kartSayisi, kartlarKesildi, donem };
+        }
+      } catch { /* ağ / gövde hatası: durum 'hata' kalır */ }
+      if (aktif) setDokumSonucu({ sorgu: dokumSorgusu, durum });
+    })();
+    return () => { aktif = false; };
+  }, [dokumSorgusu]);
   const [yevmiyeCurrency, setYevmiyeCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
 
   // DrillDown modal
@@ -2043,6 +2067,10 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           gelirTutarsiz={ggOzeti.gelir.bilinmeyen} giderTutarsiz={ggOzeti.gider.bilinmeyen} tarihsiz={ggOzeti.tarihsiz}
           faturasizNotu={faturasizDisiNotu(ggOzeti.faturasizDisi, currentLanguage)}
           kar={kar}
+          dokum={karSorgusu === null ? undefined : {
+            acik: dokumAcik, degistir: setDokumAcik,
+            durum: dokumSonucu && dokumSonucu.sorgu === dokumSorgusu ? dokumSonucu.durum : { tur: 'yukleniyor' },
+          }}
         />
       )}
 

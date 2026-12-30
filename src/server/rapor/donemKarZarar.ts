@@ -14,6 +14,10 @@
  * satış iadesi ise kapatır. İrsaliye satırı (evrak tipi 1) sınıflandırılmaz ve kartı kapatır.
  * VARSAYIMLAR (aynada kayıt yok): alış iadesi en yeni alış katmanından düşülür; satış iadesi son maliyetli satışın birimiyle geri girer.
  *
+ * ── KARTA GÖRE DÖKÜM (KD1–KD5; `kartDokumu`) ──
+ * Aynı hesap stok kartı bazında da verilir: kartın kovası dönem kovasıyla aynı yazıcıdan (`satisYaz`) beslenir; kart, tükettiği giriş
+ * katmanlarını ve en düşük kârlı satışlarını taşır. Faturasız satış dökümde yer almaz.
+ *
  * ── MİKRO GİDERİ (GD1–GD5) ──
  * Masraf / hizmet alış faturaları (cari hareket, evrak tipi 0 + cinsi 8), KDV hariç. Mal alışı (cinsi 6) ve ödemeler gider değildir.
  * Stok alışıyla aynı evraktaki masraf gidere girmez (maliyeti katmandan gelir; çift sayılmaz). Doğrulanamayan tutar 0 DEĞİLDİR.
@@ -64,8 +68,56 @@ export interface DonemMaliyetiGirdisi {
   /** Fatura kimliği → fatura günü (`faturaGunleriHaritasi`): irsaliyenin bağlı olduğu faturanın dönemini bulmak için. */
   faturaGunleri?: ReadonlyMap<string, string>;
   donem: GgDonem;
+  /** `true` ise çıktıya karta göre döküm (`kartlar`, `kartSayisi`, `kartlarKesildi`) eklenir. */
+  kartDokumu?: boolean;
 }
-export interface DonemMaliyeti { donem: DonemKalemi; aylik: DonemAyi[]; sayaclar: DonemSayaclari }
+export interface DonemMaliyeti {
+  donem: DonemKalemi;
+  aylik: DonemAyi[];
+  sayaclar: DonemSayaclari;
+  /** Üç alan yalnız `kartDokumu` istenince vardır. */
+  kartlar?: KartKalemi[];
+  /** Kesilmeden önceki kart sayısı. */
+  kartSayisi?: number;
+  kartlarKesildi?: boolean;
+}
+
+/** Maliyeti yazılan satışların bir giriş evrakından tükettiği toplam. */
+export interface TuketilenKatman {
+  tur: 'alis' | 'iade';
+  tarih: string; seri: string; sira: string;
+  miktar: number; maliyet: number;
+  /** Alış satırının bağlı olduğu fatura kimliği (`sth_fat_uid`; küçük harf, kırpılmış); yoksa alan yok. Yalnız `tur: 'alis'`. */
+  fatUid?: string;
+}
+export interface KartSatisi { tarih: string; seri: string; sira: string; miktar: number; net: number; maliyet: number }
+export interface KartKalemi {
+  kod: string;
+  /** Maliyeti bilinen satışların maliyeti − birim maliyeti bilinen iadeler. */
+  smm: number;
+  maliyetliSatisNeti: number;
+  maliyetsizSatisNeti: number;
+  /** Yalnız `smm`'ye yazılan satırlar; satış +, iade −. */
+  maliyetliMiktar: number;
+  /** Yalnız `maliyetsizSatisNeti`'ne yazılan satırlar; satış +, iade −. */
+  maliyetsizMiktar: number;
+  maliyetliSatir: number;
+  maliyetsizSatir: number;
+  netiBilinmeyenSatir: number;
+  maliyetsizSatisIadesi: number;
+  /** Kart kapalı: maliyet hesaplanmıyor. */
+  kapali: boolean;
+  katmanlar: TuketilenKatman[];
+  digerKatman: { adet: number; maliyet: number } | null;
+  satislar: KartSatisi[];
+  digerSatis: { adet: number; net: number; maliyet: number } | null;
+}
+/** Uç yanıtındaki kart satırı: stok kartından ad / birim, alış başlığından belge no / cari kodu; iç fatura kimliği dönmez. */
+export type KartSatiri = Omit<KartKalemi, 'katmanlar'> & {
+  ad?: string;
+  birim?: string;
+  katmanlar: (Omit<TuketilenKatman, 'fatUid'> & { belgeNo?: string; cariKod?: string })[];
+};
 
 interface Olay {
   sinif: HareketSinifi;
@@ -76,15 +128,19 @@ interface Olay {
   seri: string;
   sira: string;
   guid: string;
+  /** `sth_fat_uid` anahtarı; bağ yoksa boş. */
+  fatUid: string;
 }
 /** `net` NaN = maliyeti bilinmeyen katman (miktarı stokta sayılır; 0 maliyet SAYILMAZ). */
-type Katman = FifoKatmani & { guid: string };
+type Katman = FifoKatmani & { guid: string; tur: TuketilenKatman['tur']; fatUid?: string };
+/** Bir satışın tek katmandan aldığı bölüm; `maliyet` katman küçültülmeden önce hesaplanır. */
+interface Parca { katman: Katman; miktar: number; maliyet: number }
 interface Kart { olaylar: Olay[]; kapali: boolean }
 
 const sayi = (x: unknown): number | null => (bilinenSayi(x) ? Number(x) : null);
-const metin = (x: unknown): string => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : '');
+export const metin = (x: unknown): string => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : '');
 /** Mikro kimliği (GUID) karşılaştırma anahtarı: kırpılmış, küçük harf (onaltılık kod; yerel ayar gerekmez). */
-const kimlikAnahtari = (x: unknown): string => metin(x).toLowerCase();
+export const kimlikAnahtari = (x: unknown): string => metin(x).toLowerCase();
 
 /** Cari hareketlerden fatura kimliği (`cha_Guid`) → fatura günü. Kimliği ya da günü okunamayan satır girmez. */
 export function faturaGunleriHaritasi(cariHareketler: readonly Record<string, unknown>[]): Map<string, string> {
@@ -97,7 +153,7 @@ export function faturaGunleriHaritasi(cariHareketler: readonly Record<string, un
 }
 
 /** Kod kimliği sırası (yerel ayarsız). */
-const kodSirasi = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const kodSirasi = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Sıra numarası sayısal, artan; sayı olmayan `sayiOlmayan` yönünde (−1: en önde, 1: en sonda). */
 function siraSirasi(a: string, b: string, sayiOlmayan: -1 | 1): number {
@@ -171,7 +227,10 @@ function kartlaraAyir(
     }
     const { net } = cozulmusSatirNeti(h, c);
     const netBilinir = Number(h.sth_tutar) >= 0 && c.ok && net !== null && net >= 0;
-    kart.olaylar.push({ sinif, gun, miktar, net: netBilinir ? net : null, seri, sira: metin(h.sth_evrakno_sira), guid: metin(h.sth_Guid) });
+    kart.olaylar.push({
+      sinif, gun, miktar, net: netBilinir ? net : null, seri, sira: metin(h.sth_evrakno_sira), guid: metin(h.sth_Guid),
+      fatUid: kimlikAnahtari(h.sth_fat_uid),
+    });
   }
   return kartlar;
 }
@@ -195,12 +254,14 @@ function satisYaz(k: DonemKalemi, o: Olay, maliyet: number | null): void {
 }
 
 /** Satışı kuyruğun BAŞINDAN tüketir (DM5); miktarın tamamı maliyeti bilinen katmandan karşılanmazsa `null` (katman yine tüketilir). */
-function tuket(kuyruk: Katman[], miktar: number): number | null {
+function tuket(kuyruk: Katman[], miktar: number, bildir: (p: Parca) => void): number | null {
   let kalan = miktar, maliyet = 0, bilinir = true;
   while (kalan > 0 && kuyruk.length > 0) {
     const k = kuyruk[0];
     const al = Math.min(kalan, k.miktar);
-    if (Number.isFinite(k.net)) maliyet += al * (k.net / k.miktar); else bilinir = false;
+    const parca = al * (k.net / k.miktar);
+    if (Number.isFinite(k.net)) maliyet += parca; else bilinir = false;
+    bildir({ katman: k, miktar: al, maliyet: parca });
     const yeni = yuvarla(k.miktar - al, 4);
     k.net *= yeni / k.miktar;
     k.miktar = yeni;
@@ -210,8 +271,21 @@ function tuket(kuyruk: Katman[], miktar: number): number | null {
   return bilinir && kalan <= 0 ? maliyet : null;
 }
 
+/** Birleşecek alış satırlarının (aynı seri + dolu sıra, aynı gün) fatura bağı aynı değilse hiçbiri bağ taşımaz. */
+function karisikBaglariSil(katmanlar: readonly Katman[]): void {
+  const anahtar = (k: Katman): string => JSON.stringify([k.seri, k.sira]);
+  const ilk = new Map<string, string | undefined>(), karisik = new Set<string>();
+  for (const k of katmanlar) {
+    if (!k.sira) continue;
+    const a = anahtar(k);
+    if (!ilk.has(a)) ilk.set(a, k.fatUid);
+    else if (ilk.get(a) !== k.fatUid) karisik.add(a);
+  }
+  for (const k of katmanlar) if (k.sira && karisik.has(anahtar(k))) delete k.fatUid;
+}
+
 /** Bir kartın olaylarını güne göre işler: aynı gün alış → alış iadesi → satış → satış iadesi (DM3–DM7). */
-function kartiIsle(kart: Kart, sayaclar: DonemSayaclari, yaz: (o: Olay, maliyet: number | null) => void): void {
+function kartiIsle(kart: Kart, sayaclar: DonemSayaclari, yaz: (o: Olay, maliyet: number | null, parcalar: readonly Parca[]) => void): void {
   const gunler = new Map<string, Olay[]>();
   for (const o of kart.olaylar) {
     const liste = gunler.get(o.gun);
@@ -223,12 +297,15 @@ function kartiIsle(kart: Kart, sayaclar: DonemSayaclari, yaz: (o: Olay, maliyet:
   for (const [gun, olaylar] of [...gunler].sort((a, b) => kodSirasi(a[0], b[0]))) {
     const turu = (s: HareketSinifi): Olay[] => olaylar.filter(o => o.sinif === s).sort(olaySirasi);
     if (!kart.kapali) {
-      const katman = (o: Olay, net: number): Katman =>
-        ({ tarih: gun, seri: o.seri, sira: o.sira, miktar: o.miktar, net, kdvDogrulanmadi: false, guid: o.guid });
+      const katman = (o: Olay, net: number): Katman => ({
+        tarih: gun, seri: o.seri, sira: o.sira, miktar: o.miktar, net, kdvDogrulanmadi: false, guid: o.guid, tur: 'alis',
+        ...(o.fatUid ? { fatUid: o.fatUid } : {}),
+      });
       const bilinen: Katman[] = [], bilinmeyen: Katman[] = [];
       for (const o of turu('alis')) {
         if (o.net === null) bilinmeyen.push(katman(o, NaN)); else bilinen.push(katman(o, o.net));
       }
+      karisikBaglariSil(bilinen);                                 // birleştirme ilk satırın alanlarını taşır: önce denetlenir
       // `turu` aynı faturanın satırlarını Guid sırasında verir: birleşik katman en küçük Guid'i taşır, toplam girdi sırasına bağlı kalmaz.
       kuyruk.push(...[...katmanlariBirlestir(bilinen), ...bilinmeyen].sort(katmanSirasi));
       sayaclar.bilinmeyenKatman += bilinmeyen.length;
@@ -240,19 +317,98 @@ function kartiIsle(kart: Kart, sayaclar: DonemSayaclari, yaz: (o: Olay, maliyet:
       }
     }
     for (const o of turu('satis')) {
-      const maliyet = kart.kapali ? null : tuket(kuyruk, o.miktar);
+      const parcalar: Parca[] = [];
+      const maliyet = kart.kapali ? null : tuket(kuyruk, o.miktar, p => parcalar.push(p));
       if (maliyet !== null) sonBirim = maliyet / o.miktar;
-      yaz(o, maliyet);
+      yaz(o, maliyet, parcalar);
     }
     for (const o of turu('satisIadesi')) {
       const maliyet = sonBirim === null ? null : sonBirim * o.miktar;
       if (!kart.kapali) {
-        kuyruk.unshift({ tarih: gun, seri: o.seri, sira: o.sira, miktar: o.miktar, net: maliyet ?? NaN, kdvDogrulanmadi: false, guid: o.guid });
+        kuyruk.unshift({ tarih: gun, seri: o.seri, sira: o.sira, miktar: o.miktar, net: maliyet ?? NaN, kdvDogrulanmadi: false, guid: o.guid, tur: 'iade' });
         if (maliyet === null) sayaclar.bilinmeyenKatman++;
       }
-      yaz(o, maliyet);
+      yaz(o, maliyet, []);
     }
   }
+}
+
+// ── Karta göre döküm (KD1–KD4) ──
+
+const KART_SINIRI = 500;
+const AYRINTI_SINIRI = 5;
+
+type KatmanToplami = TuketilenKatman & { guid: string };
+type SatisKaydi = KartSatisi & { guid: string };
+interface KartKovasi {
+  kalem: DonemKalemi;
+  maliyetliMiktar: number;
+  maliyetsizMiktar: number;
+  katmanlar: Map<string, KatmanToplami>;
+  satislar: SatisKaydi[];
+}
+
+const bosKova = (): KartKovasi => ({ kalem: bosKalem(), maliyetliMiktar: 0, maliyetsizMiktar: 0, katmanlar: new Map(), satislar: [] });
+
+/** Dönemdeki faturalı satış / iade olayını kartın kovasına yazar. Katman ve satış listesine yalnız `smm`'ye eklenen SATIŞ girer. */
+function kartaYaz(kova: KartKovasi, o: Olay, maliyet: number | null, parcalar: readonly Parca[]): void {
+  satisYaz(kova.kalem, o, maliyet);
+  if (o.net === null) return;
+  const iade = o.sinif === 'satisIadesi';
+  const miktar = (iade ? -1 : 1) * o.miktar;
+  if (maliyet === null) { kova.maliyetsizMiktar += miktar; return; }
+  kova.maliyetliMiktar += miktar;
+  if (iade) return;
+  kova.satislar.push({ tarih: o.gun, seri: o.seri, sira: o.sira, miktar: o.miktar, net: o.net, maliyet, guid: o.guid });
+  for (const { katman: k, miktar: al, maliyet: tutar } of parcalar) {
+    // Sırası boş katman birleştirilmez (`katmanlariBirlestir` ile aynı kural).
+    const anahtar = JSON.stringify([k.tur, k.tarih, k.seri, k.sira, k.sira ? '' : k.guid]);
+    const mevcut = kova.katmanlar.get(anahtar);
+    if (mevcut) { mevcut.miktar += al; mevcut.maliyet += tutar; continue; }
+    kova.katmanlar.set(anahtar, {
+      tur: k.tur, tarih: k.tarih, seri: k.seri, sira: k.sira, miktar: al, maliyet: tutar, guid: k.guid,
+      ...(k.fatUid ? { fatUid: k.fatUid } : {}),
+    });
+  }
+}
+
+/** Ayrıntı listelerinin eşitlik sırası: tarih, seri, sıra, `guid`. */
+const evrakSirasi = (a: KatmanToplami | SatisKaydi, b: KatmanToplami | SatisKaydi): number =>
+  kodSirasi(a.tarih, b.tarih) || a.seri.localeCompare(b.seri, 'tr') || siraSirasi(a.sira, b.sira, 1) || kodSirasi(a.guid, b.guid);
+
+function kartKalemi(kod: string, kapali: boolean, kova: KartKovasi): KartKalemi {
+  const k = yuvarlanmis(kova.kalem);
+  const katmanlar = [...kova.katmanlar.values()].sort((a, b) => para(b.maliyet) - para(a.maliyet) || evrakSirasi(a, b));
+  const kar = (s: SatisKaydi): number => para(s.net - s.maliyet);
+  const satislar = [...kova.satislar].sort((a, b) => kar(a) - kar(b) || evrakSirasi(a, b));
+  const kalanKatman = katmanlar.slice(AYRINTI_SINIRI), kalanSatis = satislar.slice(AYRINTI_SINIRI);
+  const topla = <T,>(l: readonly T[], f: (x: T) => number): number => para(l.reduce((t, x) => t + f(x), 0));
+  return {
+    kod,
+    smm: k.smm, maliyetliSatisNeti: k.maliyetliSatisNeti, maliyetsizSatisNeti: k.maliyetsizSatisNeti,
+    maliyetliMiktar: yuvarla(kova.maliyetliMiktar, 4) + 0, maliyetsizMiktar: yuvarla(kova.maliyetsizMiktar, 4) + 0,
+    maliyetliSatir: k.maliyetliSatir, maliyetsizSatir: k.maliyetsizSatir, netiBilinmeyenSatir: k.netiBilinmeyenSatir,
+    maliyetsizSatisIadesi: k.maliyetsizSatisIadesi,
+    kapali,
+    katmanlar: katmanlar.slice(0, AYRINTI_SINIRI).map(({ guid: _guid, ...x }) => ({ ...x, miktar: yuvarla(x.miktar, 4), maliyet: para(x.maliyet) })),
+    digerKatman: kalanKatman.length ? { adet: kalanKatman.length, maliyet: topla(kalanKatman, x => x.maliyet) } : null,
+    satislar: satislar.slice(0, AYRINTI_SINIRI).map(({ guid: _guid, ...x }) =>
+      ({ ...x, miktar: yuvarla(x.miktar, 4), net: para(x.net), maliyet: para(x.maliyet) })),
+    digerSatis: kalanSatis.length
+      ? { adet: kalanSatis.length, net: topla(kalanSatis, x => x.net), maliyet: topla(kalanSatis, x => x.maliyet) }
+      : null,
+  };
+}
+
+/** Önce maliyeti bilinen satışı olan kartlar (brüt kâr artan), sonra kalanlar (maliyetsiz satış neti azalan); eşitlikte kod. */
+function kartSirasi(a: KartKalemi, b: KartKalemi): number {
+  const maliyetli = (k: KartKalemi): boolean => k.maliyetliSatir > 0 || k.smm !== 0 || k.maliyetliSatisNeti !== 0 || k.maliyetliMiktar !== 0;
+  const x = maliyetli(a);
+  if (x !== maliyetli(b)) return x ? -1 : 1;
+  const fark = x
+    ? para(a.maliyetliSatisNeti - a.smm) - para(b.maliyetliSatisNeti - b.smm)
+    : b.maliyetsizSatisNeti - a.maliyetsizSatisNeti;
+  return fark || kodSirasi(a.kod, b.kod);
 }
 
 /** Seçili dönemin ve seçili YILIN 12 ayının satılan mal maliyeti (FIFO). Girdi değiştirilmez. */
@@ -273,12 +429,24 @@ export function donemMaliyeti(g: DonemMaliyetiGirdisi): DonemMaliyeti {
   // Net bütün hareketlerle, süzmeden ÖNCE ve BİR kez çözülür (DM1): başlık hakemi faturanın bütün satırlarını ister.
   const cozum = netCozumleri(g.hareketler, g.faturaToplamlari ? { faturaToplamlari: g.faturaToplamlari } : undefined);
   const kartlar = kartlaraAyir(g.hareketler, cozum, sayaclar, kalemleri, g.faturaGunleri);
+  const dokum: KartKalemi[] = [];
   // Kartlar sabit sırayla işlenir: kesirli toplamlar girdi sırasına bağlı kalmaz.
-  for (const [, kart] of [...kartlar].sort((a, b) => kodSirasi(a[0], b[0]))) {
+  for (const [kod, kart] of [...kartlar].sort((a, b) => kodSirasi(a[0], b[0]))) {
     if (kart.kapali) sayaclar.kapaliKart++;
-    kartiIsle(kart, sayaclar, (o, maliyet) => { for (const k of kalemleri(o.gun)) satisYaz(k, o, maliyet); });
+    let kova: KartKovasi | null = null;
+    kartiIsle(kart, sayaclar, (o, maliyet, parcalar) => {
+      for (const k of kalemleri(o.gun)) satisYaz(k, o, maliyet);
+      // Kart dökümü yalnız SEÇİLİ DÖNEMİ alır (`kalemleri` yılın ayını da döndürür); faturasız satış girmez.
+      if (g.kartDokumu && donemde(o.gun) && !faturasizSeriMi(o.seri)) kartaYaz(kova ??= bosKova(), o, maliyet, parcalar);
+    });
+    if (kova) dokum.push(kartKalemi(kod, kart.kapali, kova));
   }
-  return { donem: yuvarlanmis(donem), aylik: aylik.map(yuvarlanmis), sayaclar };
+  return {
+    donem: yuvarlanmis(donem), aylik: aylik.map(yuvarlanmis), sayaclar,
+    ...(g.kartDokumu
+      ? { kartlar: dokum.sort(kartSirasi).slice(0, KART_SINIRI), kartSayisi: dokum.length, kartlarKesildi: dokum.length > KART_SINIRI }
+      : {}),
+  };
 }
 
 // ── Mikro gideri (GD1–GD5) ──
@@ -309,12 +477,12 @@ export interface MikroGideriGirdisi {
 type CariSatir = Record<string, unknown>;
 
 /** Alış yönlü (evrak tipi 0, `cha_tip` 1) verilen cinsten fatura satırı. */
-const alisEvraki = (h: CariSatir, cinsi: number): boolean =>
+export const alisEvraki = (h: CariSatir, cinsi: number): boolean =>
   evrakKodu(h.cha_evrak_tip) === 0 && evrakKodu(h.cha_cinsi) === cinsi && evrakKodu(h.cha_tip) === 1;
 /** Cari hesabı satırı: `cha_cari_cins` alanı yok ya da 0 (emsal: faturaOdemeDurumu). */
-const cariSatiriMi = (h: CariSatir): boolean => h.cha_cari_cins === undefined || h.cha_cari_cins === null || evrakKodu(h.cha_cari_cins) === 0;
+export const cariSatiriMi = (h: CariSatir): boolean => h.cha_cari_cins === undefined || h.cha_cari_cins === null || evrakKodu(h.cha_cari_cins) === 0;
 /** Cari satırının numara anahtarı; sırası boş satır `null` (hiçbir şeyle eşleşmez). Biçim `faturaAnahtari` ile aynı: seri|sıra. */
-const cariNumarasi = (h: CariSatir): string | null => {
+export const cariNumarasi = (h: CariSatir): string | null => {
   const sira = String(h.cha_evrakno_sira ?? '').trim();
   return sira ? `${String(h.cha_evrakno_seri ?? '').trim()}|${sira}` : null;
 };

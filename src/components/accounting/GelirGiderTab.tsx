@@ -6,6 +6,8 @@ import { cubukYuzdesi } from '../../utils/muhasebe/gelirGider';
 import { gunBasi } from '../../utils/zaman';
 import type { DonemKari, GiderSatiri, Neden } from '../../utils/muhasebe/donemKari';
 import { formatTRY, type AccountingT } from './shared';
+import { dokumDonemAdi, type KartDokumuProp } from '../../utils/muhasebe/kartDokumu';
+import KartDokumuBolumu, { isaretRengi } from './KartDokumuBolumu';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
 
@@ -54,8 +56,6 @@ const nedenMetni = (n: Neden, k: AccountingT, para: (x: number) => string): stri
 };
 const giderSatiriAdi = (s: GiderSatiri, k: AccountingT): string =>
   s.etiket === 'hizmet' ? k.kz_hizmet(s.kod) : s.etiket === 'masraf' ? k.kz_masraf(s.kod) : k.kz_diger(s.kod);
-/** Kârın işaret rengi; bilinmeyen nötr. */
-const isaretRengi = (n: number): string => (!Number.isFinite(n) ? 'text-gray-400' : n >= 0 ? 'text-green-600' : 'text-red-600');
 
 type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
 type MonthlyDatum = { month: string; gelir: number; gider: number };
@@ -94,6 +94,8 @@ interface GelirGiderTabProps {
   faturasizNotu: string | null;
   /** Maliyet, Brüt Kâr, birleşik gider ve Net (utils/muhasebe/donemKari). Verilmezse sekme üç kartla çizilir. */
   kar?: DonemKari;
+  /** Karta göre brüt kâr dökümü. Verilmezse bölüm çizilmez. */
+  dokum?: KartDokumuProp;
 }
 
 export default function GelirGiderTab({
@@ -101,7 +103,7 @@ export default function GelirGiderTab({
   gelirDateFrom, setGelirDateFrom, gelirDateTo, setGelirDateTo, gelirUseRange, setGelirUseRange,
   gelirCurrency, setGelirCurrency, exchangeRates, setDrillDown,
   gelirBreakdown, giderBreakdown, toplamGelir, toplamGider, netKar, monthlyData, maxChartVal,
-  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar,
+  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar, dokum,
 }: GelirGiderTabProps) {
   const k = ac(currentLanguage);
   const para = (n: number): string => formatInCurrency(n, gelirCurrency, exchangeRates);
@@ -264,6 +266,10 @@ export default function GelirGiderTab({
           {kar.faturasizMaliyet !== null && <p data-kz-not>{k.kz_faturasiz_maliyet(para(kar.faturasizMaliyet))}</p>}
           {kar.iadeNotu && <p data-kz-not>{k.kz_iade_notu(kar.iadeNotu.satisIadesi, kar.iadeNotu.alisIadesi)}</p>}
         </div>
+      )}
+      {dokum && (
+        <KartDokumuBolumu dokum={dokum} currentLanguage={currentLanguage} paraBirimi={gelirCurrency} exchangeRates={exchangeRates}
+          donemAdi={dokumDonemAdi(gelirYear, gelirMonth, gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null)} />
       )}
       {/* Bar Chart */}
       <div className="apple-card p-4">
