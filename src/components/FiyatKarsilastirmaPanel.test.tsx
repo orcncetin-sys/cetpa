@@ -303,11 +303,20 @@ describe('Fiyat Karşılaştırma — Mikro\'da düzeltilecek (iskonto brüte bi
     // Ekran okuyucu: rolsüz span'daki aria-label yok sayılır → role="img" şart (kardeş bileşenlerle aynı).
     expect(uyari.getAttribute('role')).toBe('img');
     expect(uyari.getAttribute('aria-label')).toBe(uyari.getAttribute('title'));
-    // Dokunmatik/mobil: title açılmaz, Brüt/Evrak kolonları gizli → ipucu sm altı ekranda satırda YAZILI.
-    const mobil = uyari.parentElement?.querySelector('.sm\\:hidden');
-    expect(mobil?.textContent).toBe(uyari.getAttribute('title'));
+    // Açıklama fareyle beklemeye bağlı değil: satırın hemen ALTINDA, her genişlikte YAZILI (yardım imleci yok).
+    expect(uyari.className).not.toContain('cursor-help');
     const tr420 = uyari.closest('tr');
     if (!(tr420 instanceof HTMLElement)) throw new Error('satır yok');
+    const aciklama = tr420.nextElementSibling;
+    if (!(aciklama instanceof HTMLElement)) throw new Error('açıklama satırı yok');
+    expect(aciklama.getAttribute('data-testid')).toBe('fk-uyari-aciklama');
+    expect(aciklama.textContent).toBe(`⚠ ${uyari.getAttribute('title')}`);
+    // Ne satır ne hücre bir genişlikte gizlenir (`hidden`, `sm:hidden`, `hidden sm:table-row` …).
+    for (const e of [aciklama, aciklama.querySelector('td')]) expect(e?.className).not.toMatch(/(^|[ :])hidden\b/);
+    expect(aciklama.querySelectorAll('td')).toHaveLength(1);
+    expect(aciklama.querySelector('td')?.getAttribute('colspan')).toBe('8');
+    // yalnız uyarılı satırın altında: öbür satırların açıklama satırı yok
+    expect(screen.getAllByTestId('fk-uyari-aciklama')).toHaveLength(1);
     expect(tr420.textContent).toContain('₺168682.50');                     // net = iskontolu (KDV'den)
     expect(tr420.textContent).toContain('₺160.65');
     // yalnız bu kaynakta: diğer satırlarda Mikro-tutarsız ipucu yok

@@ -134,6 +134,8 @@ describe('MikroFaturaDetay — Mikro kaydı KDV ile tutarsız (evrak 420)', () =
     expect(h[5]).toBe('₺168.682,50');                   // net İSKONTOLU (KDV ile sağlanan)
     expect(h[6]).toBe('₺160,65');
     const brutHucre = within(await satirOf('RULO 1081')).getAllByRole('cell')[3];
+    // İskonto hücresi tek satırda kalır: eksi işareti tutardan ayrılıp alt satıra düşmez.
+    expect(within(await satirOf('RULO 1081')).getAllByRole('cell')[4].className).toContain('whitespace-nowrap');
     expect(brutHucre.getAttribute('title')).toMatch(/^Mikro tutarı ₺398\.317,50/);
 
     expect(screen.queryByText(/✓ Sağlama/)).toBeNull();

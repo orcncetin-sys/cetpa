@@ -23,6 +23,10 @@ describe('hareketTipiEtiket — birim', () => {
     expect(hareketTipiEtiket(29)).toBe('Açılış fişi');
     expect(hareketTipiEtiket('29')).toBe('Açılış fişi');
   });
+  it("35 → 'Havale / EFT' (sayı ve string)", () => {
+    expect(hareketTipiEtiket(35)).toBe('Havale / EFT');
+    expect(hareketTipiEtiket('35')).toBe('Havale / EFT');
+  });
   it('kardeş etiketler ve default AYNEN: 63 Fatura, 999 "Hareket (tip 999)", undefined "Hareket"', () => {
     expect(hareketTipiEtiket(63)).toBe('Fatura');
     expect(hareketTipiEtiket(999)).toBe('Hareket (tip 999)');

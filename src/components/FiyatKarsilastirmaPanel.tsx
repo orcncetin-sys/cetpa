@@ -12,7 +12,7 @@
  * STOK_HAREKETLERI kaynaklı inventoryMovements'ı SKU+yön bazında topluyor —
  * bu panel yalnız o özeti çeker; SKU'ya tıklayınca ayrı bir uçtan işlem detayı gelir.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Coins, Search, X, ChevronRight } from 'lucide-react';
 import ModuleHeader from './ModuleHeader';
@@ -545,8 +545,16 @@ export default function FiyatKarsilastirmaPanel({ currentLanguage, userRole, fmt
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50">
-                    {fkDetaySatirlari.map((s, i) => (
-                      <tr key={i} className="hover:bg-gray-50/50">
+                    {fkDetaySatirlari.map((s, i) => {
+                      // Mikro kaydı tutarsız satırın açıklaması: tutar yalnız sunucu gönderdiyse yazılır (eski yanıtta alan yok →
+                      // tutar uydurulmaz). Aynı metin ⚠ işaretinin `title` / `aria-label`'ı ve satırın ALTINDAKİ açıklamadır.
+                      const mt = typeof s.mikroTutar === 'number' && Number.isFinite(s.mikroTutar) ? s.mikroTutar : null;
+                      const uyariIpucu = s.kaynak !== 'mikroKaydiTutarsiz' ? null : trFk
+                        ? `${mt !== null ? `Mikro kaydında satır tutarı ${fmtF(mt)}` : 'Mikro kaydı tutarsız'}; iskonto brüte bir kez daha eklenmiş — net satırın KDV'sinden`
+                        : `${mt !== null ? `Mikro record line amount ${fmtF(mt)}` : 'Mikro record inconsistent'}; the discount was added to the gross once more — net from the line VAT`;
+                      return (
+                      <Fragment key={i}>
+                      <tr className={`hover:bg-gray-50/50 ${uyariIpucu ? 'border-b-0' : ''}`}>
                         <td className="py-2 px-2 text-gray-600">{s.tarih ? String(s.tarih).slice(0, 10) : '—'}</td>
                         <td className="py-2 px-2">
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${s.yon === 'alis' ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
@@ -568,18 +576,8 @@ export default function FiyatKarsilastirmaPanel({ currentLanguage, userRole, fmt
                         </td>
                         <td className="py-2 px-2 text-right text-gray-600">
                           {fmtF(s.tutar)}
-                          {s.kaynak === 'mikroKaydiTutarsiz' && (() => {
-                            // Tutar yalnız sunucu gönderdiyse yazılır (eski yanıtta alan yok → tutar uydurulmaz).
-                            const mt = typeof s.mikroTutar === 'number' && Number.isFinite(s.mikroTutar) ? s.mikroTutar : null;
-                            const ipucu = trFk
-                              ? `${mt !== null ? `Mikro kaydında satır tutarı ${fmtF(mt)}` : 'Mikro kaydı tutarsız'}; iskonto brüte bir kez daha eklenmiş — net satırın KDV'sinden`
-                              : `${mt !== null ? `Mikro record line amount ${fmtF(mt)}` : 'Mikro record inconsistent'}; the discount was added to the gross once more — net from the line VAT`;
-                            // role="img": rolsüz span'daki aria-label'ı ARIA yasaklar, ekran okuyucu yok sayar (kardeş bileşenlerle aynı).
-                            // Dokunmatikte title açılmaz ve sm altında Brüt/Evrak kolonları gizli → ipucu orada satırda YAZILI
-                            // (aria-hidden: ekran okuyucu zaten aria-label'ı okur, iki kez okunmasın).
-                            return <>{' '}<span role="img" className="text-amber-600 font-bold cursor-help" title={ipucu} aria-label={ipucu}>⚠</span>
-                              <span className="sm:hidden block mt-0.5 text-[10px] leading-snug font-normal text-amber-700 text-left" aria-hidden="true">{ipucu}</span></>;
-                          })()}
+                          {/* role="img": rolsüz span'daki aria-label'ı ARIA yasaklar, ekran okuyucu yok sayar (kardeş bileşenlerle aynı). */}
+                          {uyariIpucu && <>{' '}<span role="img" className="text-amber-600 font-bold" title={uyariIpucu} aria-label={uyariIpucu}>⚠</span></>}
                         </td>
                         <td className="py-2 px-2 hidden sm:table-cell">
                           {(() => {
@@ -604,7 +602,17 @@ export default function FiyatKarsilastirmaPanel({ currentLanguage, userRole, fmt
                           })()}
                         </td>
                       </tr>
-                    ))}
+                      {/* Açıklama satırın ALTINDA, her genişlikte YAZILI: tarayıcının `title` ipucu geç açılır ve dokunmatikte hiç
+                          açılmaz; kullanıcı yalnız yardım imlecini görüyordu (2026-12-30 bildirimi). aria-hidden: ekran okuyucu
+                          aynı metni işaretin aria-label'ından okur, iki kez okunmasın. */}
+                      {uyariIpucu && (
+                        <tr data-testid="fk-uyari-aciklama" aria-hidden="true">
+                          <td colSpan={8} className="pb-2 pt-0 px-2 text-[11px] leading-snug text-amber-700 text-right">⚠ {uyariIpucu}</td>
+                        </tr>
+                      )}
+                      </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}

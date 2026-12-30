@@ -523,7 +523,7 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, lis
                             {mikroTutarsiz && <span role="img" aria-label={mikroTutarIpucu} className="mr-0.5">⚠</span>}
                             {n?.brut != null ? tl(n.brut) : '—'}
                           </td>
-                          <td className={`py-1.5 px-1 text-right tabular-nums ${n?.iskonto ? 'text-amber-700' : 'text-gray-300'}`}
+                          <td className={`py-1.5 px-1 text-right tabular-nums whitespace-nowrap ${n?.iskonto ? 'text-amber-700' : 'text-gray-300'}`}
                             title={fa ? (tr ? 'Fatura altı iskonto — satırda yazılı değil; fatura toplamından / satırın KDV\'sinden türetildi' : 'Invoice-level discount — not on the line; derived from the invoice total / line VAT') : undefined}>
                             {n?.iskonto != null ? (n.iskonto > 0 ? `−${tl(n.iskonto)}` : tl(0)) : '—'}
                           </td>
