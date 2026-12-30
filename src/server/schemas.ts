@@ -18,6 +18,7 @@ import {
   magazaKdvOraniMi, magazaKurusluMu,
 } from '../lib/magazaTalep.js';
 import type { MagazaKdvOrani } from '../lib/magazaTalep.js';
+import { HUKUK_ACILIYETLERI, HUKUK_KATEGORILERI, ONAY_ONCELIKLERI, ONAY_TURLERI } from '../lib/onayKurali.js';
 
 /** `validate()`in kabul ettigi sema tipi.
  *  Baglamda `{ parse: ... }` diye YAKLASIK yazmak strictFunctionTypes
@@ -170,6 +171,56 @@ export const EkstreIceAktarGovdesi = z.object({
     aciklama: ekstreMetinAlani(500),
     referans: ekstreMetinAlani(200).optional(),
   }).strict()).min(1).max(5000),
+}).strict();
+
+// ── Onay talebi (`POST /api/onay/talep`, `POST /api/onay/:id/karar`; routes/onayRoutes.ts) ──────────────────────────────
+// İki gövde de `.strict()`: `status`, `requestedBy*`, `approvedBy`, `decidedByUid`, `resolvedAt`, `kaynak`, `targetModule` gibi
+// sunucunun yazdığı alanlar istemciden gelirse 400. Serbest metinlerin hepsi `BOZUK_KARAKTER` süzgecinden geçer.
+
+const onayMetni = z.string().refine(s => !BOZUK_KARAKTER.test(s));
+/** `payload` JSON'unun UTF-8 bayt sınırı. */
+const ONAY_PAYLOAD_SINIRI = 32 * 1024;
+/** Hukuk dosyası adresi: ayrıştırılır; yalnız `https:` ve ana bilgisayar adı TAM eşit. Adres HAM saklandığı için `https://` ile
+ *  başlaması da istenir: `https:ana.bilgisayar/yol` ayrıştırıcıdan geçer ama tarayıcıda uygulamanın kendi yoluna çözülür. */
+function onayDosyaAdresiMi(adres: string): boolean {
+  try {
+    const u = new URL(adres);
+    return adres.startsWith('https://') && u.protocol === 'https:' && u.hostname === 'firebasestorage.googleapis.com';
+  } catch {
+    return false;
+  }
+}
+const ONAY_HUKUK_ALANLARI = ['category', 'urgency', 'fileUrl', 'fileName', 'fileSize'] as const;
+
+export const OnayTalebiGovdesi = z.object({
+  type:        z.enum(ONAY_TURLERI),
+  title:       onayMetni.transform(s => s.trim()).pipe(z.string().min(1).max(200)),
+  description: onayMetni.pipe(z.string().max(4000)),
+  priority:    z.enum(ONAY_ONCELIKLERI).optional(),
+  amount:      z.number().finite().nonnegative().optional(),
+  payload:     z.record(onayMetni, z.union([onayMetni, z.number().finite()]))
+    .refine(p => Buffer.byteLength(JSON.stringify(p), 'utf8') <= ONAY_PAYLOAD_SINIRI)
+    .optional(),
+  category:    z.enum(HUKUK_KATEGORILERI).optional(),
+  urgency:     z.enum(HUKUK_ACILIYETLERI).optional(),
+  fileUrl:     onayMetni.refine(onayDosyaAdresiMi).optional(),
+  fileName:    onayMetni.pipe(z.string().max(200)).optional(),
+  fileSize:    z.number().finite().nonnegative().optional(),
+}).strict().superRefine((g, ctx) => {
+  if (g.type === 'legal') {
+    for (const alan of ['category', 'urgency'] as const) {
+      if (g[alan] === undefined) ctx.addIssue({ code: 'custom', path: [alan], message: 'zorunlu' });
+    }
+    return;
+  }
+  for (const alan of ONAY_HUKUK_ALANLARI) {
+    if (g[alan] !== undefined) ctx.addIssue({ code: 'custom', path: [alan], message: 'yalnız hukuk talebinde' });
+  }
+});
+
+export const OnayKarariGovdesi = z.object({
+  karar: z.enum(['approved', 'rejected', 'in_review']),
+  not:   onayMetni.pipe(z.string().max(2000)).optional(),
 }).strict();
 
 // Mağaza sipariş talebi şeması — KİMLİKSİZ uç `POST /api/magaza/siparis-talebi` (routes/magazaRoutes.ts).

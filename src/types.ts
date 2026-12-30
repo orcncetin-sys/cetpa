@@ -1,4 +1,7 @@
 import type { MikroFaturaGonderimi } from './lib/faturaGonderimi';
+import type {
+  ONAY_DURUMLARI, ONAY_TURLERI, ONAY_ONCELIKLERI, HUKUK_KATEGORILERI, HUKUK_ACILIYETLERI,
+} from './lib/onayKurali';
 export enum UserRole {
   Admin = 'Admin',
   Manager = 'Manager',
@@ -425,6 +428,43 @@ export interface ApprovalRequest {
   relatedContractId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type OnayDurumu = (typeof ONAY_DURUMLARI)[number];
+export type OnayTuru = (typeof ONAY_TURLERI)[number];
+export type OnayOnceligi = (typeof ONAY_ONCELIKLERI)[number];
+export type HukukKategorisi = (typeof HUKUK_KATEGORILERI)[number];
+export type HukukAciliyeti = (typeof HUKUK_ACILIYETLERI)[number];
+
+/** Onay talebinin tek şeması (`approvalRequests`). Zaman alanları ISO dizesidir. */
+export interface OnayTalebi {
+  id: string;
+  type: OnayTuru;
+  title: string;
+  description: string;
+  status: OnayDurumu;
+  priority: OnayOnceligi;
+  amount?: number;
+  payload?: Record<string, string | number>;
+  /** Talebi doğuran kayıt; yalnız sunucu yazar. */
+  kaynak?: { tur: string; kimlik: string };
+  /** `category` ve `urgency` ile dosya alanları yalnız `type: 'legal'` kaydında bulunur. */
+  category?: HukukKategorisi;
+  urgency?: HukukAciliyeti;
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  requestedByUid: string;
+  /** Görünen ad. */
+  requestedBy: string;
+  requestedByRole: string;
+  decidedByUid?: string;
+  /** Görünen ad. */
+  approvedBy?: string;
+  managerNote?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  companyId: string;
 }
 
 export interface Employee {

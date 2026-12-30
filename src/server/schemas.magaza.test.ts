@@ -109,7 +109,11 @@ describe('YetkiKoduGovdesi / PanelOturumGovdesi (§ 3.2, 3.3)', () => {
     // İçe aktarım yine yalnız zod + yaprak sözleşme (2b: KDV kümesi denetimi `magazaKdvOraniMi` oradan gelir, küme burada kopyalanmaz).
     expect(satirlar.filter(s => /from '/.test(s) && /^(import |\} from )/.test(s)).map(s => s.replace(/^.*from /, 'from '))).toEqual([
       "from 'zod';", "from '../lib/magazaTalep.js';", "from '../lib/magazaTalep.js';",
+      // 2026-12-30 (Onay Yönetimi C1a, bilerek değişen çit): onay gövdelerinin kapalı kümeleri tek yerden, `onayKurali`'dan gelir.
+      "from '../lib/onayKurali.js';",
     ]);
+    // `onayKurali` da yaprak kalır: yalnız tip içe aktarır.
+    expect(kodSatirlari(join(SRC_KOK, 'lib', 'onayKurali.ts')).map(s => s.kod).filter(s => /^import /.test(s) && !/^import type /.test(s))).toEqual([]);
     expect(satirlar.join('\n')).not.toMatch(/\[\s*0\s*,\s*1\s*,\s*10\s*,\s*20\s*\]|z\.literal\((0|1|10|20)\)/);
   });
 });

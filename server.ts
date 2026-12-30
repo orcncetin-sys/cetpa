@@ -13,6 +13,7 @@ import { dinlemeAnaMakinesi, dinlemeBilgisiOlustur, type DinlemeBilgisi } from "
 // Stok kodu göçü kuru koşusu (şartname «Mikro bağlantı D» D1): kendi gövde ayrıştırıcısı genel ayrıştırıcıdan ÖNCE bağlanır.
 import { STOK_KOD_GOCU_YOLLARI, stokKodGocuGovdeAyristiricisi, stokKodGocuRoutes } from "./src/server/routes/stokKodGocuRoutes.js";
 import { EKSTRE_ICE_AKTAR_YOLU, bankaEkstreGovdeAyristiricisi, bankaEkstreRoutes } from "./src/server/routes/bankaEkstreRoutes.js";
+import { onayRoutes } from "./src/server/routes/onayRoutes.js";
 import { cariKodTaniRoutes } from "./src/server/routes/cariKodTaniRoutes.js";
 import { stokKodGocuAcilisTemizligi } from "./src/server/mikro/stokKodGocuUygula.js";
 import { trafikRoutes } from './src/server/routes/trafikRoutes.js';
@@ -4621,6 +4622,13 @@ async function startServer() {
   // Banka hareketleri ekstreden: içe aktarma (tek PG işlemi, yinelenebilir) + yükleme partisini geri alma.
   bankaEkstreRoutes(app, {
     getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireCollectionAccess, reqCompanyId, reqActor, sahipliDoc,
+    writeAuditLog, broadcastDocChange,
+  });
+
+  // Onay talepleri (Onay Yönetimi C1a): `POST /api/onay/talep`, `POST /api/onay/:id/karar`, `GET /api/onay/talepler`.
+  // KONUM: express.json + apiLimiter'dan SONRA. Ayrıntı: routes/onayRoutes.ts.
+  onayRoutes(app, {
+    getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireStaff, getUserRole, reqCompanyId, reqActor,
     writeAuditLog, broadcastDocChange,
   });
 

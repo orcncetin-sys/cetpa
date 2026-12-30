@@ -59,6 +59,11 @@ const EKSTRE_PARTI_UCU = '/api/banka/ekstre-partisi/00000000-0000-4000-8000-0000
 const ODEME_DURUMU_UCU = '/api/muhasebe/fatura-odeme-durumu';
 /** Fatura ödeme ayrıntısı ucu (GET; kimliksiz 401). */
 const ODEME_AYRINTI_UCU = '/api/muhasebe/fatura-odeme-ayrinti';
+/** Onay talebi uçları (kimliksiz 401): liste (GET), talep açma ve karar (POST). Karar kimliği sabit ve karşılıksızdır. */
+const ONAY_LISTE_UCU = '/api/onay/talepler';
+const ONAY_TALEP_UCU = '/api/onay/talep';
+const ONAY_KARAR_UCU = '/api/onay/00000000-0000-4000-8000-000000000000/karar';
+const ONAY_SONDALARI = [`GET ${ONAY_LISTE_UCU}`, `POST ${ONAY_TALEP_UCU}`, `POST ${ONAY_KARAR_UCU}`];
 /** Belirteçsiz 401 beklenen bayi sondaları (H19; panel kalıbı). */
 const BAYI_SONDALARI = ['hesap özeti', 'liste', 'oturum', 'çıkış'];
 /** `bildirim-gonder` ucunun sorgu dizeli varyantı (2b): kimliksiz `{}` → 401 (400 = `tur` kapıdan önce ayrıştırılıyor). */
@@ -135,6 +140,7 @@ function saglikli(i: Istek): Yanit {
   if (i.yol === FIRMA_KIMLIGI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ODEME_DURUMU_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ODEME_AYRINTI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (i.yol === ONAY_LISTE_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
   if (i.yol.startsWith('/api/magaza/panel/')) {
     if (!izinli) return json(403, { ok: false });
@@ -162,6 +168,7 @@ function saglikli(i: Istek): Yanit {
     if (!jsonMu(i.govde)) return json(400, { error: 'bozuk JSON' });
     // Banka ekstresi: içe aktarma kimliksiz 401; geri alma yalnız TÜNELLİ istekte rotaya düşer (POST + X-Cetpa-Method).
     if (i.yol === EKSTRE_UCU) return json(401, { error: 'Missing Authorization header.' });
+    if (i.yol === ONAY_TALEP_UCU || i.yol === ONAY_KARAR_UCU) return json(401, { error: 'Missing Authorization header.' });
     if (i.yol === EKSTRE_PARTI_UCU && i.basliklar['x-cetpa-method'] === 'DELETE') return json(401, { error: 'Missing Authorization header.' });
     // Kimlik kapısı sorgu dizesinden ÖNCE: `?tur=revize` varyantı da 401.
     if (ERP_UCLARI.includes(i.yol) || i.yol === REVIZE_UCU) return json(401, { error: 'Missing Authorization header.' });
@@ -1042,5 +1049,53 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — banka e
     expect(k.fail, k.cikti).toHaveLength(2);
     expect(iceren(k.fail, ekstreIletisi), k.cikti).toHaveLength(1);
     expect(iceren(k.fail, partiIletisi), k.cikti).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — onay talebi uçları sondası', { timeout: 60_000 }, () => {
+  const onayIstekleri = (): Istek[] => istekler.filter(i => i.yol.startsWith('/api/onay/'));
+  const onayUcu = (i: Istek, sonda: string): boolean => `${i.yontem} ${i.yol}` === sonda && (i.yontem === 'GET' || jsonMu(i.govde));
+
+  it('sağlıklı sunucu: üç uç PASS + iki POST\'ta bozuk JSON → 400; istek kümesi kapalı (bozuk gövde, `{}`, GET), kimlik / çerez yok', async () => {
+    const k = await post();
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(k.kod).toBe(0);
+    for (const sonda of ONAY_SONDALARI) expect(iceren(k.pass, 'onay ucu kayıtlı', `${sonda} (kimliksiz`, '-> 401)'), sonda).toHaveLength(1);
+    for (const uc of [ONAY_TALEP_UCU, ONAY_KARAR_UCU]) {
+      expect(iceren(k.pass, 'gövde ayrıştırma zincirde', `${uc} (bozuk JSON -> 400)`), uc).toHaveLength(1);
+    }
+    const m = onayIstekleri();
+    for (const i of m) { expect(i.basliklar.authorization, i.yol).toBeUndefined(); expect(i.basliklar.cookie, i.yol).toBeUndefined(); }
+    expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${i.govde}`))).toEqual(sirali([
+      `GET ${ONAY_LISTE_UCU} `,
+      `POST ${ONAY_TALEP_UCU} {bozuk`, `POST ${ONAY_TALEP_UCU} {}`,
+      `POST ${ONAY_KARAR_UCU} {bozuk`, `POST ${ONAY_KARAR_UCU} {}`,
+    ]));
+  });
+
+  it.each(ONAY_SONDALARI)('%s canlıda YOK (404) → TEK FAIL «KAYITLI DEĞİL»; öbür iki onay sondası yeşil kalır', async sonda => {
+    const k = await post(i => (onayUcu(i, sonda) ? json(404, { error: 'yok' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(1);
+    expect(iceren(k.fail, 'ONAY UCU KAYITLI DEĞİL', `${sonda} -> 404`, 'onayRoutes'), k.cikti).toHaveLength(1);
+    expect(iceren(k.pass, 'onay ucu kayıtlı'), k.cikti).toHaveLength(2);
+  });
+
+  it.each([
+    [200, ['onay ucu sondası beklenmedik yanıt: 200', 'kimlik kapısı zincirde değil']],
+    [400, ['onay ucu sondası beklenmedik yanıt: 400', 'kimlik kapısı zincirde değil']],
+    [429, ['-> 429', 'bekleyip yeniden çalıştırın']],
+  ] as Array<[number, string[]]>)('uç %i dönerse (bozuk olmayan istek) her sonda kendi iletisiyle FAIL', async (kod, parcalar) => {
+    const k = await post(i => (ONAY_SONDALARI.some(s => onayUcu(i, s)) ? json(kod, { error: 'x' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(3);
+    for (const sonda of ONAY_SONDALARI) expect(iceren(k.fail, sonda, ...parcalar), sonda).toHaveLength(1);
+  });
+
+  it.each([ONAY_TALEP_UCU, ONAY_KARAR_UCU])('%s bozuk JSON\'a 401 dönerse (rota gövde ayrıştırıcıdan ÖNCE kayıtlı) TEK FAIL «ZİNCİRDE DEĞİL»', async uc => {
+    const k = await post(i => (i.yol === uc && !jsonMu(i.govde) ? json(401, { error: 'x' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(1);
+    expect(iceren(k.fail, 'GÖVDE AYRIŞTIRMA ZİNCİRDE DEĞİL', uc), k.cikti).toHaveLength(1);
   });
 });
