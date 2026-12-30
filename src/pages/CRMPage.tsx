@@ -3371,9 +3371,10 @@ export default function CRMPage({
                           // Değeri ŞİMDİ yakala — onay anında `e.target.value` kontrollü <select>'te ESKİ değerdir
                           // (müşteri adayı durumu bu seçiciden hiç değişmiyordu; değişmez testi: lib/onayDegismez.test.ts).
                           const yeniDurum = e.target.value as 'New' | 'Contacted' | 'Qualified' | 'Closed';
+                          const ad = { New: currentT.new, Contacted: currentT.contacted, Qualified: currentT.qualified, Closed: currentT.closed }[yeniDurum];
                           openConfirm({
                             title: currentT.status,
-                            message: `Update status to "${yeniDurum}"?`,
+                            message: `${ad}?`,
                             onConfirm: () => handleUpdateLeadStatus(selectedLead.id, yeniDurum)
                           });
                         }}

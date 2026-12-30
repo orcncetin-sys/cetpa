@@ -461,6 +461,27 @@ body {
    but add shadow override for dark */
 .dark .shadow-2xl { box-shadow: 0 25px 50px rgba(0,0,0,0.7) !important; }
 
+/* ── Açılır listenin oku ─────────────────────────────
+   macOS Chrome yerel oku iç boşluğa bakmadan sağ kenara yapıştırıyor. BİLEREK hiçbir @layer içinde değil:
+   yalnız katmansız kural `px-*`, `p-*` ve `.apple-input` sağ boşluğunu yener. Kendi okunu çizen (ya da bilerek
+   oksuz kalan) liste `appearance-none` sınıfıyla dışarıda kalır. `background` kısaltması YOK (zemin rengi korunur). */
+select:not(.appearance-none):not([multiple]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%2386868b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75em center;
+  background-size: 0.75em 0.5em;
+  padding-right: 2em;
+}
+
+/* Kapalı liste açıkça belli olsun. `base` katmanında: bileşenin kendi `disabled:*` sınıfı geçerli kalır. */
+@layer base {
+  select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+}
+
 /* ── Scrollbar ────────────────────────────────────── */
 .scrollbar-none {
   scrollbar-width: none;

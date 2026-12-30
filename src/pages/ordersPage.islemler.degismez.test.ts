@@ -24,7 +24,9 @@ describe('Siparişler — işlem düğmeleri', () => {
     expect(kod).not.toMatch(/confirmLabel:\s*currentT\.edit/);
   });
   it('Mikro kaynaklı kayıt Cetpa\'da düzenlenmez — detay ve liste satırı aynı kurala bağlı', () => {
-    expect((kod.match(/disabled=\{!yerelDegistirilebilir\((selectedOrder|order)\)\}/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    expect((kod.match(/disabled=\{!yerelDegistirilebilir\((selectedOrder|order)\)\}/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    // Detayın durum seçimi kilitliyken hiç çizilmez (rozet + neden); koşul aynı kural (2026-12-30).
+    expect(kod).toMatch(/\{yerelDegistirilebilir\(selectedOrder\) \? \(\s*<select value=\{selectedOrder\.status\}/);
   });
   it('Sil düğmeleri SİLME kuralına bağlı (K-MF-SİL): MF sunucu ucundan, onay metni geri geleceğini söyler', () => {
     // İki düğme (liste satırı + detay) aynı kural; düzenleme kilidiyle (yerelDegistirilebilir) KARIŞMAZ.

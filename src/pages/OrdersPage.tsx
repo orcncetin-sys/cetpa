@@ -39,7 +39,7 @@ import {
   Truck, MapPin, RefreshCw, Edit2, Trash2,
   Copy, Download,
   FileText, FileDown, FileUp, MessageSquare, GripVertical, Building2, Globe,
-  Navigation, Users, Bell, Check, CreditCard,
+  Navigation, Users, Bell, Check, CreditCard, Lock,
   ArrowRightLeft, Link, Route, Ship, History, QrCode,
 } from 'lucide-react';
 import { db, auth } from '../firebase';
@@ -153,7 +153,7 @@ function OrderStatusTimeline({ status, lang = 'tr' }: { status: string; lang?: s
           </div>
         </div>
       ) : (
-        <div className="flex items-end">
+        <div className="flex items-start">
           {ORDER_STATUS_STEPS.map((step, idx) => {
             const done = activeIdx >= idx;
             const active = activeIdx === idx;
@@ -169,7 +169,7 @@ function OrderStatusTimeline({ status, lang = 'tr' }: { status: string; lang?: s
                   </span>
                 </div>
                 {idx < ORDER_STATUS_STEPS.length - 1 && (
-                  <div className={`flex-1 h-[3px] mb-[22px] mx-1.5 rounded-full transition-all duration-500 ${activeIdx > idx ? 'bg-brand' : 'bg-gray-100'}`} />
+                  <div className={`flex-1 h-[3px] mt-[16.5px] mx-1.5 rounded-full transition-all duration-500 ${activeIdx > idx ? 'bg-brand' : 'bg-gray-100'}`} />
                 )}
               </React.Fragment>
             );
@@ -1076,7 +1076,7 @@ export default function OrdersPage({
                       disabled={bulkActionLoading}
                       onClick={() => openConfirm({
                         title: op(currentLanguage).toplu_guncelleme,
-                        message: `${selectedOrderIds.size} ${op(currentLanguage).siparisin_durumunu} "${s}" ${op(currentLanguage).olarak_guncellensin_mi}`,
+                        message: `${selectedOrderIds.size} ${op(currentLanguage).siparisin_durumunu} "${siparisDurumEtiketi(s, currentLanguage)}" ${op(currentLanguage).olarak_guncellensin_mi}`,
                         onConfirm: async () => {
                           setBulkActionLoading(true);
                           // Toplu işlemde e-İrsaliye SORULMAZ; kaç siparişin onay beklediği söylenir (sessiz kalmasın).
@@ -1643,13 +1643,14 @@ export default function OrdersPage({
                                   onConfirm: () => handleUpdateOrderStatus(order.id, newStatus)
                                 });
                               }}
-                                className={cn("text-[10px] font-bold uppercase px-2 py-1 rounded-full outline-none cursor-pointer appearance-none",
+                                className={cn("text-[10px] font-bold uppercase px-2 py-1 rounded-full outline-none cursor-pointer appearance-none disabled:cursor-not-allowed disabled:opacity-100",
+                                  order.source === 'mikro-siparis' ? "bg-gray-50 text-gray-600" :
                                   order.status === 'Pending' ? "bg-amber-50 text-amber-600" :
                                     order.status === 'Processing' ? "bg-purple-50 text-purple-600" :
                                       order.status === 'Shipped' ? "bg-blue-50 text-blue-600" :
                                         order.status === 'Delivered' ? "bg-emerald-50 text-emerald-600" : "bg-gray-50 text-gray-600"
                                 )}>
-                                <option value="Pending">{currentT.pending}</option>
+                                <option value="Pending">{order.source === 'mikro-siparis' ? '—' : currentT.pending}</option>
                                 <option value="Processing">{currentT.processing}</option>
                                 <option value="Shipped">{currentT.shipped}</option>
                                 <option value="Delivered">{currentT.delivered}</option>
@@ -1890,12 +1891,13 @@ export default function OrdersPage({
                         <p className="text-xs text-gray-500">{order.customerName}</p>
                       </div>
                       <span className={cn("text-[10px] font-bold uppercase px-2 py-1 rounded-full",
+                        order.source === 'mikro-siparis' ? "bg-gray-50 text-gray-600" :
                         order.status === 'Pending' ? "bg-amber-50 text-amber-600" :
                           order.status === 'Processing' ? "bg-purple-50 text-purple-600" :
                             order.status === 'Shipped' ? "bg-blue-50 text-blue-600" :
                               order.status === 'Delivered' ? "bg-emerald-50 text-emerald-600" : "bg-gray-50 text-gray-600"
                       )}>
-                        {currentT[alanMetni(order.status).toLowerCase()] || alanMetni(order.status) || '—'}
+                        {order.source === 'mikro-siparis' ? '—' : currentT[alanMetni(order.status).toLowerCase()] || alanMetni(order.status) || '—'}
                       </span>
                     </div>
                     <div className="flex justify-between items-end">
@@ -2521,7 +2523,7 @@ export default function OrdersPage({
                           // alani YOKTUR — bu "odenmedi" demek DEGIL, "bilinmiyor" demektir.
                           // Eskiden kosulsuz "Ödeme Bekleniyor" basiliyordu; musteriye giden
                           // fise yanlis bilgi yaziyordu.
-                          const durum505 = siparisDurumEtiketi(o.status, currentLanguage);
+                          const durum505 = o.source === 'mikro-siparis' ? '—' : siparisDurumEtiketi(o.status, currentLanguage);
                           const odeme505 = odemeTakipli(o)
                             ? (o.paid
                                 ? (op(currentLanguage).odendi_2)
@@ -2816,8 +2818,8 @@ export default function OrdersPage({
                 />
               </div>
 
-              {/* ── Order Status Timeline (Phase 23) ── */}
-              <OrderStatusTimeline status={selectedOrder.status} lang={currentLanguage} />
+              {/* ── Order Status Timeline (Phase 23) ── Mikro sipariş fişinin durumu bilinmez ('Pending' yer tutucudur): çizgi çizilmez. */}
+              {selectedOrder.source !== 'mikro-siparis' && <OrderStatusTimeline status={selectedOrder.status} lang={currentLanguage} />}
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="space-y-6">
@@ -2831,24 +2833,34 @@ export default function OrdersPage({
                             yazılabilir; kapanıştaki bayat `selectedOrder`ı yaymak o işareti
                             yerelde siler, düğme 'Delivered' koşuluyla yeniden ETKİN olur ve
                             aynı sevkiyat için İKİNCİ resmî belge kesilir (2026-09-19 delta). */}
-                        <select value={selectedOrder.status}
-                          disabled={!yerelDegistirilebilir(selectedOrder)}
-                          title={selectedOrder.source === 'mikro-siparis' ? op(currentLanguage).mikro_siparisi_durumu_mikro_da_izlenir : !yerelDegistirilebilir(selectedOrder) ? yerelDegistirilemezMetni(currentLanguage) : undefined}
-                          onChange={(e) => {
-                          const yeniDurum = e.target.value as 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
-                          const id = selectedOrder.id;
-                          openConfirm({
-                          title: currentT.status,
-                          message: `Update status to "${yeniDurum}"?`,
-                          onConfirm: async () => { if (await handleUpdateOrderStatus(id, yeniDurum)) setSelectedOrder(o => (o && o.id === id ? { ...o, status: yeniDurum } : o)); }
-                        }); }}
-                          className="block w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-brand font-medium">
-                          <option value="Pending">{currentT.pending}</option>
-                          <option value="Processing">{currentT.processing}</option>
-                          <option value="Shipped">{currentT.shipped}</option>
-                          <option value="Delivered">{currentT.delivered}</option>
-                          <option value="Cancelled">{currentT.cancelled}</option>
-                        </select>
+                        {yerelDegistirilebilir(selectedOrder) ? (
+                          <select value={selectedOrder.status}
+                            onChange={(e) => {
+                            const yeniDurum = e.target.value as 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
+                            const id = selectedOrder.id;
+                            openConfirm({
+                            title: currentT.status,
+                            message: `${siparisDurumEtiketi(yeniDurum, currentLanguage)}?`,
+                            onConfirm: async () => { if (await handleUpdateOrderStatus(id, yeniDurum)) setSelectedOrder(o => (o && o.id === id ? { ...o, status: yeniDurum } : o)); }
+                          }); }}
+                            className="block w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-brand font-medium">
+                            {(['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] as const).map(d => (
+                              <option key={d} value={d}>{siparisDurumEtiketi(d, currentLanguage)}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          // Mikro kaynaklı kayıtta seçim ÇİZİLMEZ: kapalı kutu etkin sanılıyordu, neden yalnız ipucundaydı
+                          // (2026-12-30 bildirimi). Mikro sipariş satırının durumu bilinmiyor ('Pending' yer tutucu) → «—».
+                          <>
+                            <span data-durum-kilitli className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 font-medium">
+                              <Lock className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                              {selectedOrder.source === 'mikro-siparis' ? '—' : siparisDurumEtiketi(selectedOrder.status, currentLanguage)}
+                            </span>
+                            <p className="text-[11px] text-gray-500 mt-1.5">
+                              {selectedOrder.source === 'mikro-siparis' ? op(currentLanguage).mikro_siparisi_durumu_mikro_da_izlenir : yerelDegistirilemezMetni(currentLanguage)}
+                            </p>
+                          </>
+                        )}
                       </div>
                       <div>
                         <span className="text-gray-500 block text-[10px] uppercase font-bold">{currentT.total_price}</span>

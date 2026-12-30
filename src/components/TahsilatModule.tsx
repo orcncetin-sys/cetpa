@@ -861,7 +861,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
         <div className="relative">
           <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#86868B]" />
           <select
-            className="apple-input pl-9 pr-4 py-2.5 text-sm appearance-none cursor-pointer"
+            className="apple-input pl-9 pr-4 py-2.5 text-sm cursor-pointer"
             value={durumFilter}
             onChange={(e) => setDurumFilter(e.target.value)}
           >
@@ -1035,7 +1035,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
                   <div>
                     <label className="block text-[11px] font-semibold text-[#86868B] uppercase tracking-wider mb-1.5">{t.belgeTipi}</label>
                     <select
-                      className="apple-input w-full px-4 py-2.5 text-sm appearance-none cursor-pointer"
+                      className="apple-input w-full px-4 py-2.5 text-sm cursor-pointer"
                       value={formData.belgeTipi}
                       onChange={(e) => setFormData((f) => ({ ...f, belgeTipi: e.target.value as BelgeTipi }))}
                     >
@@ -1206,7 +1206,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
                 <div>
                   <label className="block text-[11px] font-semibold text-[#86868B] uppercase tracking-wider mb-1.5">{t.odemeTipi}</label>
                   <select
-                    className="apple-input w-full px-4 py-2.5 text-sm appearance-none cursor-pointer"
+                    className="apple-input w-full px-4 py-2.5 text-sm cursor-pointer"
                     value={paymentForm.odemeTipi}
                     onChange={(e) => setPaymentForm((f) => ({ ...f, odemeTipi: e.target.value as TahsilatOdeme['odemeTipi'] }))}
                   >
