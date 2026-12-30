@@ -56,7 +56,7 @@ describe('CariEkstrePanel — hata durumu', () => {
   });
 
   it('başarılı yanıt → eskisi gibi: bant yok, toplam ve tablo dolu', async () => {
-    yanit({ success: true, satirlar: [{ cha_evrak_tip: 29, cha_tip: 0, cha_meblag: 100, cha_tarihi: '2025-04-23', cha_evrakno_seri: 'LUCA', cha_evrakno_sira: '1' }] });
+    yanit({ success: true, satirlar: [{ id: 'h1', cha_kod: '120.01.001', cha_evrak_tip: 29, cha_tip: 0, cha_meblag: 100, cha_tarihi: '2025-04-23', cha_evrakno_seri: 'LUCA', cha_evrakno_sira: '1' }] });
     ciz();
     expect(await screen.findByText('Açılış fişi · Borç')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();

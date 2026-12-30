@@ -26,6 +26,7 @@ import { FileText, AlertTriangle, CheckCircle2, Clock, TrendingUp, Download } fr
 import { type Order } from '../types';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
 import { hareketTipiEtiket } from '../utils/muhasebe/hareketTipi';
+import { odemeleriDagit } from '../utils/muhasebe/faturaOdemeDurumu';
 
 export { hareketTipiEtiket };
 
@@ -41,7 +42,12 @@ interface AgingBuckets {
 
 interface AgingRow {
   id: string;
+  /** İlk sütunun ana metni (sıralama anahtarı da bu): sipariş kipinde müşteri adı, Mikro kipinde belge / evrak numarası. */
   customerName: string;
+  /** Yalnız Mikro kipi: ana metnin altındaki ikinci satır (yoksa boş metin). */
+  aciklama?: string;
+  /** Yalnız Mikro kipi: ilk hücrenin ipucu (kesilmemiş tam metin). */
+  ipucu?: string;
   amount: number;
   ageD: number;
   status: string;
@@ -49,6 +55,16 @@ interface AgingRow {
   leadId?: string;
   raw?: Record<string, unknown>; // raw document data
 }
+
+/** Mikro kipinde ödeme düşümünün sonucu (şartname «Cari Ekstre» KT1). */
+interface OdemeSonucu {
+  /** Listedeki en az bir satır hesaba katılamadı: açık toplam bilinmiyor. */
+  hesaplanamadi: boolean;
+  /** Satır `id` → açık kuruş. Hesaplanamayan caride BOŞ: açığı bilinmeyen satır 0 sayılmaz. */
+  acik: ReadonlyMap<string, number>;
+}
+
+const ODEME_YOK: OdemeSonucu = { hesaplanamadi: false, acik: new Map() };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -69,6 +85,11 @@ function ageColor(ageD: number): string {
 
 function fmt(n: number): string {
   return paraYaz(n);
+}
+
+/** Cari hareketin evrak numarası (tek kaynak: tablo ve Fatura Detayı): seri kırpılır, boş / null parça atılır (sıra 0 atılmaz). */
+function evrakNumarasi(x: Record<string, unknown>): string {
+  return [String(x.cha_evrakno_seri ?? '').trim(), x.cha_evrakno_sira].filter(v => v !== '' && v != null).join('-');
 }
 
 // ── Bucket bar ────────────────────────────────────────────────────────────────
@@ -154,6 +175,7 @@ export default function CariEkstrePanel({
   /** Yaşlandırmanın yönü: 'ar' = cari bize borçlu (alacağımız yaşlanıyor),
    *  'ap' = biz cariye borçluyuz (borcumuz yaşlanıyor). Net bakiyeden türer. */
   const [agingYonu, setAgingYonu] = useState<'ar' | 'ap'>('ar');
+  const [odeme, setOdeme] = useState<OdemeSonucu>(ODEME_YOK);
   const [filter, setFilter]   = useState<'all' | 'overdue'>('all');
   const [sortCol, setSortCol] = useState<'ageD' | 'amount' | 'customerName'>('ageD');
   const [sortDir, setSortDir] = useState<1 | -1>(-1);
@@ -180,7 +202,9 @@ export default function CariEkstrePanel({
     let iptal = false;
     setLoading(true);
     setHata(null);
+    setOdeme(ODEME_YOK);
     const yuklenemedi = (sunucuIletisi?: unknown) => {
+      setOdeme(ODEME_YOK);
       const ileti = typeof sunucuIletisi === 'string' ? sunucuIletisi.trim() : '';
       setHata(ileti ? `${t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'}: ${ileti}` : (t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'));
       setLoading(false);
@@ -201,9 +225,10 @@ export default function CariEkstrePanel({
         // olarak ₺0 bırakıyordu — tabloda "120+ gün" rozetli 40 satır dururken
         // (2026-08-28 kullanıcı ekran görüntüsü). Net bakiye hangi yöndeyse O
         // yönün satırları kovalanır; kart etiketleri de yönü söyler
-        // ("alacağımız" / "borcumuz"). Sınır: FIFO kapama YOK — karışık
-        // carilerde kovalar baskın yönün brüt tutarıdır, kapatılmış eski
-        // kalemleri de içerir; başlıktaki yön etiketi bu yüzden önemli.
+        // ("alacağımız" / "borcumuz"). O tarihte FIFO kapama yoktu, kovalar
+        // baskın yönün brüt tutarıydı; 2026-12-30'dan beri (şartname «Cari
+        // Ekstre» KT1–KT2) kovalar satırların ödemeler düşülmüş AÇIK
+        // tutarıyla dolar (aşağıda); bu ön geçiş yön etiketini belirler.
         let netOn = 0;
         (json.satirlar ?? []).forEach(x0 => {
           const x = x0 as Record<string, unknown>;
@@ -212,6 +237,13 @@ export default function CariEkstrePanel({
         });
         const yonAp = netOn < 0; // eksi = CETPA borçlu (doğrulanmış formül)
         setAgingYonu(yonAp ? 'ap' : 'ar');
+        // ── ÖDEME DÜŞÜMÜ (KT1): tek kaynak Faturalar sekmesinin çekirdeği, yanıt başına bir kez. Satır `id`'siyle okunur
+        // (`cariKod` prop'u kırpılmamış gelebilir). Çekirdeğin atladığı ya da hesaplayamadığı TEK satır bile carinin
+        // tamamını «hesaplanamayan» yapar: açıklar, yön ve bakiye aynı satırlardan gelsin.
+        const { cariler, bilinmeyenCari } = odemeleriDagit(json.satirlar ?? []);
+        const acikKuruslar = new Map([...cariler.values()].flat().map(k => [k.id, k.acikKurus]));
+        const hesaplanamadi = bilinmeyenCari > 0 || (json.satirlar ?? []).some(x => !acikKuruslar.has(String(x.id ?? '')));
+        const sonuc: OdemeSonucu = { hesaplanamadi, acik: hesaplanamadi ? ODEME_YOK.acik : acikKuruslar };
         (json.satirlar ?? []).forEach(x0 => {
           const x = x0 as Record<string, unknown>;
           const dt = zamanDate(x.cha_tarihi);
@@ -227,44 +259,53 @@ export default function CariEkstrePanel({
           const tipEtiket = faturaTuruEvraktan(x.cha_evrak_tip, x.cha_cinsi) === 'alis'
             ? (t ? 'Alış Faturası' : 'Purchase Invoice')
             : hareketTipiEtiket(x.cha_evrak_tip);
-          // Açıklama (cha_aciklama = "yemek masrafı" vb.) = ana etiket; masraf/dekont
-          // hareketleri ne olduğuyla görünür (kullanıcı isteği). Yoksa evrak no'ya düş.
+          // İlk sütunun ana metni NUMARADIR: belge no (cha_belge_no) → evrak no → «—» (şartname «Cari Ekstre» BN1, 2026-12-30).
+          // Açıklama (cha_aciklama = "yemek masrafı" vb.; yoksa hizmet kodu) ana metin olmaz, numaranın altında ikinci satırdır:
+          // masraf/dekont hareketleri ne olduğuyla yine görünür (kullanıcı isteği).
           const aciklama = String(x.cha_aciklama ?? '').trim();
           const hizKod = String(x.cha_kasa_hizkod ?? '').trim();
           const finalAciklama = aciklama || (hizKod ? `Hizmet/Masraf Kodu: ${hizKod}` : '');
-          const evrakNo = [x.cha_evrakno_seri, x.cha_evrakno_sira].filter(Boolean).join('');
-          const anaEtiket = finalAciklama || evrakNo || (customerName ?? '—');
-          // Yaşlandırma BASKIN YÖNÜN satırlarını kovalar (yukarıdaki ön geçiş).
-          // Karşı yön karıştırılmaz — eskiden borç+alacak karışık toplanıp
-          // "Vadesi Geçmiş" şişiyordu (code-review bulgusu); sonra yalnız borca
-          // sabitlendi ve bu kez borç carileri hep 0 gösterdi. Tüm hareketler
-          // yine satır olarak listelenir.
-          if (yonAp ? !borc : borc) {
-            if (ageD <= 30)       newBuckets.current += amount;
-            else if (ageD <= 60)  newBuckets.d30     += amount;
-            else if (ageD <= 90)  newBuckets.d60     += amount;
-            else if (ageD <= 120) newBuckets.d90     += amount;
-            else                  newBuckets.over90  += amount;
+          const belgeNo = belgeNoOku(x);
+          const evrakNo = evrakNumarasi(x);
+          const anaMetin = belgeNo ?? (evrakNo || '—');
+          // Evrak no yalnız ana metin belge no iken ek olarak yazılır (aynıysa tekrar edilmez): durum ve ipucu aynı koşul.
+          const ekEvrakNo = belgeNo && belgeNo !== evrakNo ? evrakNo : '';
+          const ipucu = anaMetin === '—' && !finalAciklama ? undefined
+            : [anaMetin, ekEvrakNo && `${t ? 'Evrak' : 'Voucher'} ${ekEvrakNo}`, finalAciklama].filter(Boolean).join(' · ');
+          // Kovalar AÇIK tutarla dolar (KT2): çekirdeğin kuralında yalnız baskın yönün açığı kalır, karşı yön ve kapanmış
+          // kalem 0'dır. Eskiden borç+alacak karışık toplanıp "Vadesi Geçmiş" şişiyordu (code-review bulgusu); sonra yalnız
+          // borca sabitlendi ve bu kez borç carileri hep 0 gösterdi. Tüm hareketler yine satır olarak listelenir.
+          const acikKurus = sonuc.acik.get(String(x.id ?? ''));
+          if (acikKurus !== undefined) {
+            const acik = acikKurus / 100;
+            if (ageD <= 30)       newBuckets.current += acik;
+            else if (ageD <= 60)  newBuckets.d30     += acik;
+            else if (ageD <= 90)  newBuckets.d60     += acik;
+            else if (ageD <= 120) newBuckets.d90     += acik;
+            else                  newBuckets.over90  += acik;
           }
           newRows.push({
             id: String(x.id ?? ''),
-            customerName: anaEtiket,
+            customerName: anaMetin,
+            aciklama: finalAciklama,
+            ipucu,
             amount,
             ageD,
-            // Tip + yön (+ açıklama ana etikette ise evrak no): "Masraf · Borç · BD-12".
-            status: `${tipEtiket} · ${yon}${finalAciklama && evrakNo ? ` · ${evrakNo}` : ''}`,
+            // Tip + yön (+ ana metin belge no ise evrak no): "Masraf · Borç · BD-12".
+            status: `${tipEtiket} · ${yon}${ekEvrakNo ? ` · ${ekEvrakNo}` : ''}`,
             createdAt: tarihYaz(x.cha_tarihi),
             raw: x,
           });
         });
         setBuckets(newBuckets);
+        setOdeme(sonuc);
         setRows(newRows);
         setComputedBalance(balanceAcc);
         setLoading(false);
       })
       .catch(() => { if (!iptal) { setRows([]); setComputedBalance(null); yuklenemedi(); } });
     return () => { iptal = true; };
-  }, [mikroModu, cariKod, t, customerName]);
+  }, [mikroModu, cariKod, t]);
 
   // ── ORDERS MODU (Cetpa, eski davranış — CRM aging) ──────────────────────────
   useEffect(() => {
@@ -323,8 +364,13 @@ export default function CariEkstrePanel({
   const totalAR = Object.values(buckets).reduce((s, v) => s + v, 0) + (!mikroModu && !leadId ? (mikroArTotal ?? 0) : 0);
   const overdueAR = buckets.d30 + buckets.d60 + buckets.d90 + buckets.over90;
 
+  /** Hesaplanamayan cari (KT4): iki kutu «—», çubuk yok, not var. Yükleme hatasında `odeme` sıfırdır. */
+  const hesaplanamadi = mikroModu && odeme.hesaplanamadi;
+  /** Açığı KALMAYAN satır (KT5). Açık bilgisi olmayan satır (sipariş kipi, hesaplanamayan cari) kapalı sayılmaz. */
+  const kapali = (r: AgingRow) => mikroModu && odeme.acik.get(r.id) === 0;
+
   const displayed = [...rows]
-    .filter(r => filter === 'all' || r.ageD > 30)
+    .filter(r => filter === 'all' || (r.ageD > 30 && !kapali(r)))
     .sort((a, b) => {
       const va = a[sortCol]; const vb = b[sortCol];
       if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir;
@@ -338,8 +384,13 @@ export default function CariEkstrePanel({
 
   // ── CSV export ────────────────────────────────────────────────────────────
   const exportCSV = () => {
-    const header = ['Müşteri', 'Tutar (TRY)', 'Vade (Gün)', 'Durum', 'Tarih'];
-    const csvRows = displayed.map(r => [r.customerName, r.amount.toFixed(2), r.ageD, r.status, r.createdAt === '—' ? '' : r.createdAt].map(v => `"${v}"`).join(','));   // CSV: bilinmeyen tarih boş hücre (ekranda '—')
+    // Mikro kipinde numara ve açıklama ayrı hücre, tırnak ikilenir; sipariş kipi satırı eskisi gibi.
+    const header = [...(mikroModu ? ['Belge No', 'Açıklama'] : ['Müşteri']), 'Tutar (TRY)', 'Vade (Gün)', 'Durum', 'Tarih'];
+    const csvRows = displayed.map(r => {
+      const ilk = mikroModu ? [r.customerName === '—' ? '' : r.customerName, r.aciklama] : [r.customerName];
+      return [...ilk, r.amount.toFixed(2), r.ageD, r.status, r.createdAt === '—' ? '' : r.createdAt]   // CSV: bilinmeyen tarih boş hücre (ekranda '—')
+        .map(v => `"${mikroModu ? String(v).replace(/"/g, '""') : v}"`).join(',');
+    });
     const csv = [header.join(','), ...csvRows].join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url  = URL.createObjectURL(blob);
@@ -376,11 +427,11 @@ export default function CariEkstrePanel({
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-blue-50 rounded-xl p-3 text-center">
           <div className="text-[10px] text-blue-500 font-bold uppercase">{mikroModu ? (agingYonu === 'ap' ? (t ? 'Toplam Borcumuz' : 'Total Payable') : (t ? 'Toplam Alacağımız' : 'Total Receivable')) : (t ? 'Toplam Alacak' : 'Total AR')}</div>
-          <div className="text-base font-bold text-blue-700">{hata ? '—' : fmt(totalAR)}</div>
+          <div className="text-base font-bold text-blue-700">{hata || hesaplanamadi ? '—' : fmt(totalAR)}</div>
         </div>
-        <div className={`rounded-xl p-3 text-center ${overdueAR > 0 ? 'bg-red-50' : 'bg-green-50'}`}>
-          <div className={`text-[10px] font-bold uppercase ${overdueAR > 0 ? 'text-red-500' : 'text-green-500'}`}>{mikroModu && agingYonu === 'ap' ? (t ? 'Vadesi Geçmiş (borcumuz)' : 'Overdue (payable)') : (t ? 'Vadesi Geçmiş' : 'Overdue')}</div>
-          <div className={`text-base font-bold ${overdueAR > 0 ? 'text-red-700' : 'text-green-700'}`}>{hata ? '—' : fmt(overdueAR)}</div>
+        <div className={`rounded-xl p-3 text-center ${hesaplanamadi ? 'bg-gray-50' : overdueAR > 0 ? 'bg-red-50' : 'bg-green-50'}`}>
+          <div className={`text-[10px] font-bold uppercase ${hesaplanamadi ? 'text-gray-500' : overdueAR > 0 ? 'text-red-500' : 'text-green-500'}`}>{mikroModu && agingYonu === 'ap' ? (t ? 'Vadesi Geçmiş (borcumuz)' : 'Overdue (payable)') : (t ? 'Vadesi Geçmiş' : 'Overdue')}</div>
+          <div className={`text-base font-bold ${hesaplanamadi ? 'text-gray-700' : overdueAR > 0 ? 'text-red-700' : 'text-green-700'}`}>{hata || hesaplanamadi ? '—' : fmt(overdueAR)}</div>
         </div>
         {mikroModu && hata ? (
           <div className="rounded-xl p-3 text-center bg-gray-50">
@@ -408,8 +459,16 @@ export default function CariEkstrePanel({
         )}
       </div>
 
+      {hesaplanamadi && (
+        <p className="text-[11px] text-gray-500">
+          {t
+            ? 'Ödemeler düşülemedi: bu caride hesaba katılamayan hareket var (tutarı, yönü ya da tarihi okunamayan, eksi tutarlı, dövizli ya da cari hesabı dışı).'
+            : 'Payments could not be applied: this account has an entry that cannot be included (unreadable amount, direction or date, negative amount, foreign currency, or not on the current account).'}
+        </p>
+      )}
+
       {/* Aging bar */}
-      {!loading && rows.length > 0 && (
+      {!loading && rows.length > 0 && !hesaplanamadi && (
         <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-3">
           <h4 className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5" />{t ? 'Vade Dağılımı' : 'Aging Distribution'}
@@ -445,7 +504,10 @@ export default function CariEkstrePanel({
             <CheckCircle2 className="w-8 h-8 text-green-400 mx-auto mb-2" />
             <p className="text-sm text-gray-500 font-medium">
               {mikroModu
-                ? (t ? 'Bu cariye ait hesap hareketi yok.' : 'No entries for this account.')
+                // Satır varken liste boşsa süzgeç boşaltmıştır (KT5): «hareket yok» denmez.
+                ? rows.length > 0
+                  ? (t ? 'Vadesi geçmiş kayıt yok.' : 'No overdue entries.')
+                  : (t ? 'Bu cariye ait hesap hareketi yok.' : 'No entries for this account.')
                 : (!leadId && (mikroArTotal ?? 0) > 0)
                   ? (t ? 'Sipariş bazlı detay yok — üstteki toplam Mikro cari bakiyelerinden.' : 'No order-level detail — total above is from Mikro cari balances.')
                   : (t ? 'Açık alacak yok.' : 'No open receivables.')}
@@ -456,7 +518,7 @@ export default function CariEkstrePanel({
             <table className="w-full text-left text-xs">
               <thead className="bg-gray-50 border-b border-gray-100">
                 <tr>
-                  {!leadId && (
+                  {(mikroModu || !leadId) && (
                     <th
                       onClick={() => handleSort('customerName')}
                       className="px-4 py-2.5 font-bold text-gray-400 uppercase text-[10px] cursor-pointer hover:text-gray-600 select-none"
@@ -486,6 +548,7 @@ export default function CariEkstrePanel({
                   // Satış (63) VE alış (0 + cinsi 6) faturası detay açar: tek yüklem (lib/faturaEvrakKosulu, A6). Alış satırı
                   // `cha_tip` 1 olduğu için aşağıdaki `yon` 'gelen' olur.
                   const isFatura = !!row.raw && faturaEvrakiMi(row.raw.cha_evrak_tip, row.raw.cha_cinsi);
+                  const acigiYok = kapali(row);
                   return (
                   <tr
                     key={row.id}
@@ -505,9 +568,9 @@ export default function CariEkstrePanel({
                       const matrah = baslik ?? NaN;
                       setSelectedInvoice({
                         id: row.id,
-                        faturaNo: [seri, sira].filter(v => v !== '' && v != null).join('-'),
-                        // Mikro `cha_belge_no` (cari-hareket importunun seçim listesinde) — tablonun «Belge No» SÜTUNU değil:
-                        // o sütun açıklamayı / evrak numarasını gösterir. Boş ya da alan yok → undefined → pencerede '—'.
+                        faturaNo: evrakNumarasi(x),
+                        // Mikro `cha_belge_no` (cari-hareket importunun seçim listesinde). Tablonun «Belge No» sütunu bu boşsa
+                        // evrak numarasına düşer; pencere DÜŞMEZ: boş ya da alan yok → undefined → pencerede '—'.
                         belgeNo: belgeNoOku(x),
                         musteri: customerName ?? '—',
                         cariKod: cariKod ?? '—',
@@ -530,12 +593,18 @@ export default function CariEkstrePanel({
                     className={`hover:bg-gray-50/50 transition-colors ${isFatura ? 'cursor-pointer' : ''}`}
                     title={isFatura ? (t ? 'Fatura detayını görüntüle' : 'View invoice details') : undefined}
                   >
-                    {!leadId && (
+                    {mikroModu ? (
+                      // Numara ve açıklama ayrı ayrı kesilir; tam metin hücrenin ipucunda (satır ipucunun yerine geçer).
+                      <td className="px-4 py-2.5 font-medium text-gray-800" title={row.ipucu}>
+                        <div className="max-w-[160px] truncate">{row.customerName}</div>
+                        {row.aciklama && <div className="max-w-[160px] truncate text-[10px] font-normal text-gray-400">{row.aciklama}</div>}
+                      </td>
+                    ) : !leadId && (
                       <td className="px-4 py-2.5 font-medium text-gray-800 max-w-[160px] truncate">{row.customerName}</td>
                     )}
                     <td className="px-4 py-2.5 text-right font-bold text-gray-800">{fmt(row.amount)}</td>
                     <td className="px-4 py-2.5 text-center">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${ageColor(row.ageD)}`}>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${acigiYok ? 'bg-gray-100 text-gray-500' : ageColor(row.ageD)}`}>
                         {ageLabel(row.ageD)} {t ? 'gün' : 'd'}
                       </span>
                     </td>
@@ -544,9 +613,9 @@ export default function CariEkstrePanel({
                     </td>
                     <td className="px-4 py-2.5 text-gray-400">{row.createdAt}</td>
                     <td className="px-4 py-2.5 text-center">
-                      {row.ageD > 90
+                      {!acigiYok && row.ageD > 90
                         ? <span title={t ? 'Kritik gecikme' : 'Critical overdue'}><AlertTriangle className="w-4 h-4 text-red-400 mx-auto" /></span>
-                        : row.ageD > 30
+                        : !acigiYok && row.ageD > 30
                           ? <span title={t ? 'Vadesi geçmiş' : 'Overdue'}><Clock className="w-4 h-4 text-orange-400 mx-auto" /></span>
                           : <CheckCircle2 className="w-4 h-4 text-green-400 mx-auto" />}
                     </td>
