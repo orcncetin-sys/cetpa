@@ -39,7 +39,7 @@ const loadCompanyDocs = vi.fn(async (coll: string, _cid: string) => VERI[coll] ?
 let adminDb: unknown = {};
 const ctx = (): ReportsRouteCtx => ({
   getAdminDb: () => adminDb as ReturnType<ReportsRouteCtx['getAdminDb']>,
-  requireAuth, requireStaff,
+  requireAuth, requireStaff, requireMfaVerified: requireAuth,
   getUserCompanyId: async (uid: string) => `kiraci-${uid}`,
   loadCompanyDocs,
   requireCollectionAccess: kapi as unknown as ReportsRouteCtx['requireCollectionAccess'],

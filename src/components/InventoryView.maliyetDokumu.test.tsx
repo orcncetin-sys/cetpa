@@ -251,13 +251,14 @@ describe('Stok ekranı · sayılacak kartlar listesi', () => {
   });
 
   it('listeden sonra CSV içe aktarma şeridi yazınca liste yok', async () => {
-    const { container } = await listeyiAc([satir('EKSI-1')]);
+    // CSV yüklemesi `inventory` yazma ister (CS4): Muhasebe'de girdi çizilmez, bu yüzden Müdür.
+    const { container } = await listeyiAc([satir('EKSI-1')], UserRole.Manager);
     expect(liste()).not.toBeNull();
     const girdi = container.querySelector('input[type="file"]');
     expect(girdi).not.toBeNull();
     if (girdi) fireEvent.change(girdi, { target: { files: [new File(['sku,name\n,Deneme\n'], 'a.csv', { type: 'text/csv' })] } });
     fireEvent.click(await screen.findByRole('button', { name: oc('tr').ice_aktar }));
-    expect(await screen.findByText('0 ürün başarıyla içe aktarıldı.')).not.toBeNull();
+    expect(await screen.findByText('0 kart güncellendi, 0 kart eklendi, 1 satır atlandı')).not.toBeNull();
     expect(liste()).toBeNull();
   });
 

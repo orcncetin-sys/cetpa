@@ -4725,7 +4725,7 @@ async function startServer() {
   });
 
   reportsRoutes(app, {
-    getAdminDb: adminDbZorunlu, requireAuth, requireStaff, getUserCompanyId, loadCompanyDocs, requireCollectionAccess,
+    getAdminDb: adminDbZorunlu, requireAuth, requireMfaVerified, requireStaff, getUserCompanyId, loadCompanyDocs, requireCollectionAccess,
   });
 
   // Firma kimliği (`GET /api/firma-kimligi`): Şirket Bilgileri formunun okuduğu kapalı alan listesi.

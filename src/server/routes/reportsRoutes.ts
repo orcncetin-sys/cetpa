@@ -20,30 +20,17 @@ import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
 import {
-  cariNumarasi, cariSatiriMi, donemMaliyeti, faturaGunleriHaritasi, kimlikAnahtari, kodSirasi, metin, mikroGideri,
+  cariNumarasi, cariSatiriMi, donemMaliyeti, faturaGunleriHaritasi, kimlikAnahtari, metin, mikroGideri,
   type KartKalemi, type KartSatiri,
 } from '../rapor/donemKarZarar.js';
+import { satinAlmaHarcamasi } from '../rapor/satinAlmaHarcamasi.js';
+import { kodaGoreStokKartlari } from '../rapor/stokKartEslemesi.js';
 import { alisEvraki } from '../../lib/faturaEvrakKosulu.js';
-import { pasifMi } from '../mikro/stokKodGocuKuru.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
 import { faturaOdemeAyrintisi, faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
 
 type Belge = Record<string, unknown>;
-
-/** Kod (`sku`) → o kodun stok kartları; sıra: pasif olmayan, sonra çağıranın kiracısına etiketli, sonra belge kimliği. */
-function kodaGoreStokKartlari(kayitlar: readonly Belge[], cid: string): Map<string, Belge[]> {
-  const oncelik = (a: Belge, b: Belge): number =>
-    Number(pasifMi(a)) - Number(pasifMi(b)) || Number(a.companyId !== cid) - Number(b.companyId !== cid) || kodSirasi(metin(a.id), metin(b.id));
-  const gruplar = new Map<string, Belge[]>();
-  for (const k of [...kayitlar].sort(oncelik)) {
-    const kod = metin(k.sku);
-    if (!kod) continue;
-    const grup = gruplar.get(kod);
-    if (grup) grup.push(k); else gruplar.set(kod, [k]);
-  }
-  return gruplar;
-}
 
 /** Anahtara göre TEK satır; hiç ya da birden çok satır varsa `undefined`. */
 function tekSatirlar(satirlar: readonly Belge[], anahtar: (h: Belge) => string | null): (a: string) => Belge | undefined {
@@ -88,6 +75,8 @@ export interface ReportsRouteCtx {
   getUserCompanyId: (uid: string) => Promise<string>;
   /** Kiraci filtresini SQL'e iten yardimci - tum-koleksiyon taramasi yapmaz. */
   loadCompanyDocs: (coll: string, cid: string, daralt?: DocDaralt) => Promise<Array<Record<string, unknown>>>;
+  /** İki adımlı doğrulaması açık kullanıcıdan doğrulanmış oturum ister (server.ts). */
+  requireMfaVerified: RequestHandler;
   /** RBAC koleksiyon kapısı (server.ts) — rapor ucu kaynak koleksiyonun okuma rolleriyle sınırlanır. */
   requireCollectionAccess: (coll: string, op: 'read') => RequestHandler;
 }
@@ -181,6 +170,35 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[reports/donem-kar-zarar]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Dönem kâr / zarar hesabı üretilemedi.' });
+    }
+  });
+
+  /**
+   * GET /api/reports/satin-alma-harcamasi?aylar=YYYY-MM,YYYY-MM: Satın Alma Bütçesi'nin «Harcanan»ı (şartname HU1, 30.12.2026;
+   * kullanıcı: «mikrodan ya da cetpa/app'ten kategori gelmesi gerekmez mi?»). Satın Alma rolü fatura başlıklarını okuyamaz, bu yüzden
+   * hesap sunucudadır; yanıt yalnız ay × kategori toplamları ve sayaçlardır (fatura, cari, stok kodu, birim fiyat DÖNMEZ).
+   * KAPI: kimlik + iki adımlı doğrulama + `purchaseBudgets` OKUMA (Yönetici, Müdür, Satın Alma, Muhasebe).
+   * SALT OKUMA: çağıranın kiracısının aynasından (inventoryMovements, inventory, mikroFaturalar); Mikro'ya istek ATILMAZ, hiçbir yere
+   * YAZILMAZ. Hesap saf çekirdekte: server/rapor/satinAlmaHarcamasi.ts. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir.
+   */
+  app.get('/api/reports/satin-alma-harcamasi', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('purchaseBudgets', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    const ham = req.query.aylar;
+    const aylar = typeof ham === 'string' ? ham.split(',') : [];
+    if (aylar.length < 1 || aylar.length > 24 || new Set(aylar).size !== aylar.length || !aylar.every(a => /^\d{4}-(0[1-9]|1[0-2])$/.test(a))) {
+      return res.status(400).json({ success: false, error: 'Geçersiz ay listesi.' });
+    }
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const [hareketler, kartlar, basliklar] = await Promise.all([
+        C.loadCompanyDocs('inventoryMovements', cid),
+        C.loadCompanyDocs('inventory', cid),
+        C.loadCompanyDocs('mikroFaturalar', cid),
+      ]);
+      res.json({ success: true, ...satinAlmaHarcamasi({ hareketler, kartlar, faturaToplamlari: faturaToplamlari(basliklar), aylar, cid }) });
+    } catch (e) {
+      console.error('[reports/satin-alma-harcamasi]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Satın alma harcaması hesaplanamadı.' });
     }
   });
 

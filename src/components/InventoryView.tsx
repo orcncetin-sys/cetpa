@@ -46,6 +46,8 @@ import { authFetch } from '../services/authFetch';
 import { isAllowed } from '../lib/rbac';
 import { SAYIM_ADI, stokDokumuMu, stokMaliyetDokumuIndir, type StokDokumSatiri } from '../utils/stokMaliyetCsv';
 import { adetYaz } from '../utils/muhasebe/depoDeger';
+import { bozukKodlamaVarMi, fazlaHucreVarMi, csvBasliklari, csvSatiriOku, guncellemeAlanlari, yeniKartAlanlari } from '../utils/envanterCsv';
+import { envanterCsvMetni } from '../i18n/envanterCsv';
 import { bugunAnahtari } from '../utils/zaman';
 import { type LabelItem } from './LabelSheetModal';
 
@@ -501,9 +503,13 @@ const InventoryView: React.FC<InventoryViewProps> = ({
   // ── CSV Import state ────────────────────────────────────────────────────────
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importRows, setImportRows] = useState<Record<string, string>[]>([]);
+  const [importHeaders, setImportHeaders] = useState<string[]>([]);
   const [importLoading, setImportLoading] = useState(false);
   const [importResult, setImportResult] = useState<string | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
+  const csvMetni = envanterCsvMetni(currentLanguage);
+  const csvBaslik = csvBasliklari(importHeaders);
+  const csvYukleyebilir = isAllowed(depoRolu, 'inventory', 'write');
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -511,7 +517,18 @@ const InventoryView: React.FC<InventoryViewProps> = ({
     Papa.parse<Record<string, string>>(file, {
       header: true,
       skipEmptyLines: true,
+      transformHeader: h => h.trim(),
       complete: (results) => {
+        const basliklar = results.meta.fields ?? [];
+        if (bozukKodlamaVarMi(basliklar, results.data)) {
+          setImportResult(csvMetni.utf8_degil);
+          return;
+        }
+        if (fazlaHucreVarMi(results.data)) {
+          setImportResult(csvMetni.fazla_hucre);
+          return;
+        }
+        setImportHeaders(basliklar);
         setImportRows(results.data);
         setImportModalOpen(true);
       },
@@ -519,57 +536,75 @@ const InventoryView: React.FC<InventoryViewProps> = ({
     e.target.value = '';
   };
 
+  /** 429 (hız sınırı): 60 sn beklenip AYNI yazma yinelenir, en çok 3 kez. */
+  const hizSinirindaBekle = async <T,>(yaz: () => Promise<T>): Promise<T> => {
+    for (let deneme = 0; ; deneme++) {
+      try {
+        return await yaz();
+      } catch (err) {
+        if (deneme >= 3 || (err as { status?: unknown }).status !== 429) throw err;
+        await new Promise(r => setTimeout(r, 60_000));
+      }
+    }
+  };
+
   const handleConfirmImport = async () => {
+    if (!csvYukleyebilir || !csvBaslik.taninan) return;
     setImportLoading(true);
-    let upserted = 0;
+    let guncellenen = 0, eklenen = 0, atlanan = 0, okunamayan = 0;
+    const ayniKodlu = new Set<string>();
+    let kalinan: { sira: number; sku: string } | null = null;
+    const ozet = () => [
+      csvMetni.sonuc(guncellenen, eklenen, atlanan),
+      ...(okunamayan > 0 ? [csvMetni.okunamayan_hucre(okunamayan)] : []),
+      ...(ayniKodlu.size > 0 ? [csvMetni.ayni_kodlu([...ayniKodlu].join(', '))] : []),
+    ].join(' · ');
+    const kapat = () => { setImportModalOpen(false); setImportRows([]); };
     try {
       // Koleksiyonu BİR KEZ çek → SKU haritası (satır başına tam koleksiyon
       // okumak 3000 üründe yüz binlerce gereksiz doküman okuması demekti)
       const snap = await getDocs(collection(db, 'inventory'));
-      const bySku = new Map<string, string>(); // sku → doc id
+      const bySku = new Map<string, string[]>(); // sku → doc id'leri
       snap.docs.forEach(d => {
         const s = ((d.data().sku as string) || '').trim();
-        if (s && !bySku.has(s)) bySku.set(s, d.id);
+        if (s) bySku.set(s, [...(bySku.get(s) ?? []), d.id]);
       });
-      for (const row of importRows) {
-        const sku = (row.sku ?? '').trim();
-        if (!sku) continue;
-        const existingId = bySku.get(sku);
-        const payload = {
-          sku,
-          source: 'csv',
-          name: (row.name ?? '').trim(),
-          category: (row.category ?? '').trim(),
-          stockLevel: Number(row.stockLevel) || 0,
-          lowStockThreshold: Number(row.lowStockThreshold) || 5,
-          prices: {
-            'Retail': Number(row['price_Retail']) || 0,
-            'B2B Standard': Number(row['price_B2B Standard']) || 0,
-            'B2B Premium': Number(row['price_B2B Premium']) || 0,
-            'Dealer': Number(row['price_Dealer']) || 0,
-          } as PriceTier,
-          supplier: (row.supplier ?? '').trim(),
-          warehouseId: (row.warehouseId ?? '').trim(),
-          updatedAt: serverTimestamp(),
-        };
-        if (existingId) {
-          await updateDoc(doc(db, 'inventory', existingId), payload);
-        } else {
-          const newRef = await addDoc(collection(db, 'inventory'), { ...payload, createdAt: serverTimestamp() });
-          bySku.set(sku, newRef.id); // CSV içinde tekrar eden SKU duplike oluşturmasın
-          logAudit('CSV Ürün Ekleme', `${payload.name ?? payload.sku ?? ''} CSV ile eklendi`);
+      for (const [i, row] of importRows.entries()) {
+        const satir = csvSatiriOku(row);
+        const { sku } = satir;
+        const kartlar = bySku.get(sku);
+        if (!sku || (kartlar && kartlar.length > 1)) {
+          if (sku) ayniKodlu.add(sku);
+          atlanan++;
+          continue;
         }
-        upserted++;
+        kalinan = { sira: i + 1, sku };
+        if (kartlar) {
+          okunamayan += satir.okunamayan;
+          const alanlar = guncellemeAlanlari(satir);
+          if (Object.keys(alanlar).length === 0) { atlanan++; continue; }
+          await hizSinirindaBekle(() => updateDoc(doc(db, 'inventory', kartlar[0]), { ...alanlar, updatedAt: serverTimestamp() }));
+          guncellenen++;
+        } else {
+          const kart = yeniKartAlanlari(satir);
+          if (!kart) {
+            if (satir.metin.name) okunamayan += satir.okunamayan;
+            atlanan++;
+            continue;
+          }
+          const newRef = await hizSinirindaBekle(() => addDoc(collection(db, 'inventory'), { ...kart, updatedAt: serverTimestamp(), createdAt: serverTimestamp() }));
+          bySku.set(sku, [newRef.id]); // CSV içinde tekrar eden SKU duplike oluşturmasın
+          logAudit('CSV Ürün Ekleme', `${kart.name} CSV ile eklendi`);
+          eklenen++;
+        }
       }
-      setImportResult(
-        currentLanguage === 'tr'
-          ? `${upserted} ürün başarıyla içe aktarıldı.`
-          : `${upserted} products imported successfully.`,
-      );
-      setImportModalOpen(false);
-      setImportRows([]);
+      setImportResult(ozet());
+      kapat();
     } catch (err) {
-      setImportResult(err instanceof Error ? err.message : 'Hata / Error');
+      const hata = err instanceof Error ? err.message : 'Hata / Error';
+      // Pencere kapanır: sonuç şeridi pencerenin arkasında kalır.
+      setImportResult(kalinan ? `${csvMetni.durdu(kalinan.sira, kalinan.sku, hata)} · ${ozet()}` : hata);
+      kapat();
     } finally {
       setImportLoading(false);
     }
@@ -690,21 +725,25 @@ const InventoryView: React.FC<InventoryViewProps> = ({
             <Scan className="w-4 h-4" />
             <span>{oc(currentLanguage).barkod_qr_tara}</span>
           </button>
-          {/* hidden CSV file picker */}
-          <input
-            ref={importFileRef}
-            type="file"
-            accept=".csv"
-            className="hidden"
-            onChange={handleImportFile}
-          />
-          <button
-            onClick={() => importFileRef.current?.click()}
-            className="apple-button-secondary p-2.5 flex items-center justify-center"
-            title={currentLanguage === 'tr' ? 'CSV olarak içe aktar' : 'Import from CSV'}
-          >
-            <Upload className="w-4 h-4" />
-          </button>
+          {csvYukleyebilir && (
+            <>
+              {/* hidden CSV file picker */}
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".csv"
+                className="hidden"
+                onChange={handleImportFile}
+              />
+              <button
+                onClick={() => importFileRef.current?.click()}
+                className="apple-button-secondary p-2.5 flex items-center justify-center"
+                title={currentLanguage === 'tr' ? 'CSV olarak içe aktar' : 'Import from CSV'}
+              >
+                <Upload className="w-4 h-4" />
+              </button>
+            </>
+          )}
           <button
             onClick={() => exportInventoryCSV(inventory, currentLanguage)}
             className="apple-button-secondary p-2.5 flex items-center justify-center"
@@ -813,19 +852,21 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                       {currentLanguage === 'tr' ? 'CSV İçe Aktarma Önizlemesi' : 'CSV Import Preview'}
                     </h2>
                     <p className="text-xs text-[#86868B]">
-                      {currentLanguage === 'tr'
-                        ? `${importRows.length} satır — SKU eşleşirse güncellenir, yoksa eklenir`
-                        : `${importRows.length} rows — existing SKUs will be updated, new ones added`}
+                      {csvBaslik.adVar ? csvMetni.onizleme_ekler(importRows.length) : csvMetni.onizleme_eklemez(importRows.length)}
                     </p>
                   </div>
                 </div>
-                <button onClick={() => setImportModalOpen(false)} className="p-2 hover:bg-gray-100 rounded-full text-gray-400">
+                <button onClick={() => setImportModalOpen(false)} disabled={importLoading} aria-label={oc(currentLanguage).kapat} className="p-2 hover:bg-gray-100 rounded-full text-gray-400 disabled:opacity-40">
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               {/* table */}
               <div className="flex-1 overflow-auto p-6">
+                {!csvBaslik.taninan && <p role="alert" className="text-xs font-semibold text-red-600 mb-3">{csvMetni.taninan_sutun_yok}</p>}
+                {csvBaslik.taninmayan.length > 0 && (
+                  <p className="text-xs text-amber-700 mb-3 break-words">{csvMetni.taninmayan_basliklar(csvBaslik.taninmayan.join(', '))}</p>
+                )}
                 <div className="text-xs text-gray-400 mb-3 flex items-center gap-2">
                   <span>{currentLanguage === 'tr' ? 'Şablon indir:' : 'Download template:'}</span>
                   <button
@@ -868,19 +909,19 @@ const InventoryView: React.FC<InventoryViewProps> = ({
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded-sm bg-white border border-gray-200 inline-block" />
-                    {currentLanguage === 'tr' ? 'Yeni SKU — eklenecek' : 'New SKU — will be added'}
+                    {csvBaslik.adVar ? csvMetni.yeni_sku_eklenecek : csvMetni.yeni_sku_atlanacak}
                   </span>
                 </div>
               </div>
 
               {/* footer */}
               <div className="px-8 py-5 bg-gray-50/50 border-t border-gray-100 flex items-center justify-end gap-3">
-                <button onClick={() => setImportModalOpen(false)} className="apple-button-secondary">
+                <button onClick={() => setImportModalOpen(false)} disabled={importLoading} className="apple-button-secondary disabled:opacity-40">
                   {oc(currentLanguage).iptal}
                 </button>
                 <button
                   onClick={() => void handleConfirmImport()}
-                  disabled={importLoading}
+                  disabled={importLoading || !csvBaslik.taninan}
                   className="apple-button-primary px-10 flex items-center gap-2"
                 >
                   {importLoading && <RefreshCw className="w-4 h-4 animate-spin" />}

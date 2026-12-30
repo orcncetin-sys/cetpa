@@ -28,7 +28,7 @@ async function ozet(siparisler: Array<Record<string, unknown>>, cariler: Array<R
   const app = sahteApp();
   const C: ReportsRouteCtx = {
     getAdminDb: () => ({}) as ReturnType<ReportsRouteCtx['getAdminDb']>,
-    requireAuth: gecir, requireStaff: gecir,
+    requireAuth: gecir, requireStaff: gecir, requireMfaVerified: gecir,
     getUserCompanyId: async () => 'cid-1',
     loadCompanyDocs: async (coll: string) => (coll === 'orders' ? siparisler : coll === 'leads' ? cariler : []),
     requireCollectionAccess: () => gecir,

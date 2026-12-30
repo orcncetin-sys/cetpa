@@ -190,6 +190,7 @@
   "GET /api/parasut/status :: dis-sistem :: GET /api/parasut/status",
   "GET /api/reports/donem-kar-zarar :: okuma :: GET /api/reports/donem-kar-zarar",
   "GET /api/reports/mikro-cari-alacak :: okuma :: GET /api/reports/mikro-cari-alacak",
+  "GET /api/reports/satin-alma-harcamasi :: okuma :: GET /api/reports/satin-alma-harcamasi",
   "GET /api/reports/stok-fiyat-karsilastirma :: okuma :: GET /api/reports/stok-fiyat-karsilastirma",
   "GET /api/reports/stok-fiyat-karsilastirma/:sku/detay :: okuma :: GET /api/reports/stok-fiyat-karsilastirma/:sku/detay",
   "GET /api/reports/stok-maliyet-dokumu :: okuma :: GET /api/reports/stok-maliyet-dokumu",
