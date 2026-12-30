@@ -630,8 +630,7 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
                      'cha_tip', 'cha_cinsi', 'cha_evrak_tip', 'cha_kod', 'cha_aciklama',
                      'cha_meblag', 'cha_aratoplam', 'cha_ebelge_turu', 'cha_belge_no',
                      'cha_kasa_hizkod', 'cha_kasa_hizmet', 'cha_ettn', 'cha_uuid',
-                     // Vade: Tahsilat & Vade Takibi ekranı gecikme hesabı için kullanır.
-                     // Yoksa istemci fatura tarihine düşer (uydurma vade YAZILMAZ).
+                     // Vade: Tahsilat bu alanı okumaz; vade belge tarihi + 30 gün sayılır (utils/muhasebe/mikroAcikAlacak).
                      'cha_vade_tarihi',
                      // Ödeme durumu hesabı (utils/muhasebe/faturaOdemeDurumu) cari hesabı olmayan ve dövizli satırı bunlardan tanır.
                      'cha_cari_cins', 'cha_d_cins',

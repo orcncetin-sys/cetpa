@@ -23,10 +23,15 @@ import { oc } from '../i18n/ortak';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+/** Formda seçilebilen (elle kayda yazılan) belge tipleri. */
+type BelgeTipi = 'Fatura' | 'İrsaliye' | 'Sözleşme' | 'Diğer';
+const BELGE_TIPLERI: readonly BelgeTipi[] = ['Fatura', 'İrsaliye', 'Sözleşme', 'Diğer'];
+
 interface TahsilatKaydi {
   id: string;
   musteriAdi: string;
-  belgeTipi: 'Fatura' | 'İrsaliye' | 'Sözleşme' | 'Diğer';
+  /** Mikro satırında hareket türünün etiketi de gelir; formdan yalnız `BelgeTipi` yazılır. */
+  belgeTipi: BelgeTipi | (string & {});
   belgeNo: string;
   toplamTutar: number;
   tahsilEdilen: number;
@@ -134,6 +139,8 @@ const T = {
     tahsilEdildi: 'Tahsil Edildi',
     gecikmiş: 'Gecikmiş',
     currency: 'Para Birimi',
+    mikroVadeNotu: 'Mikro kalemlerinde vade bilgisi yok: vade, belge tarihinden 30 gün sonra sayılır.',
+    hesaplanamayanNotu: '{n} carinin açık alacağı hesaplanamadı (dövizli, eksi tutarlı ya da tutarı / yönü / tarihi okunamayan hareket); toplamlara girmedi.',
   },
   en: {
     title: 'Receivables & Collections',
@@ -186,6 +193,8 @@ const T = {
     tahsilEdildi: 'Collected',
     gecikmiş: 'Overdue',
     currency: 'Currency',
+    mikroVadeNotu: 'Mikro entries carry no due date: due date is taken as 30 days after the document date.',
+    hesaplanamayanNotu: 'Open receivables of {n} accounts could not be computed (foreign-currency, negative or unreadable entries); they are not in the totals.',
   },
 } as const;
 
@@ -305,7 +314,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
   const [editingKayit, setEditingKayit] = useState<TahsilatKaydi | null>(null);
   const [formData, setFormData] = useState({
     musteriAdi: '',
-    belgeTipi: 'Fatura' as TahsilatKaydi['belgeTipi'],
+    belgeTipi: 'Fatura' as BelgeTipi,
     belgeNo: '',
     toplamTutar: '',
     faturaTarihi: bugunAnahtari(),
@@ -390,7 +399,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
   // Mikro kalemleri SALT OKUNURDUR: kaynak Mikro'dur, buradan düzenlenip
   // silinemez (yoksa Cetpa ile Mikro sessizce ayrışır). id'leri `mikro-` ile
   // başlar; satır aksiyonları bu öneke bakarak gizlenir.
-  const { acikAlacaklar } = useMikroTahsilat(isAuthenticated);
+  const { acikAlacaklar, hesaplanamayanCari } = useMikroTahsilat(isAuthenticated);
   const cariAd = useCariAdMap(leads);
 
   useEffect(() => {
@@ -407,7 +416,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
   const mikroKayitlar = useMemo<TahsilatKaydi[]>(() => acikAlacaklar.map(a => ({
     id: `mikro-${a.id}`,
     musteriAdi: cariAd.get(a.cariKod) || a.cariKod,
-    belgeTipi: 'Fatura',
+    belgeTipi: a.belgeTipi,
     belgeNo: a.belgeNo || a.aciklama || '—',
     toplamTutar: a.tutar,
     tahsilEdilen: a.tahsilEdilen,
@@ -561,7 +570,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
     setEditingKayit(k);
     setFormData({
       musteriAdi: k.musteriAdi,
-      belgeTipi: k.belgeTipi,
+      belgeTipi: BELGE_TIPLERI.find(v => v === k.belgeTipi) ?? 'Diğer',
       belgeNo: k.belgeNo,
       toplamTutar: String(k.toplamTutar),
       faturaTarihi: k.faturaTarihi,
@@ -865,6 +874,14 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
         </div>
       </div>
 
+      {/* Mikro notları: arama, durum ve para birimi süzgecinden bağımsız. */}
+      {(mikroKayitlar.length > 0 || hesaplanamayanCari > 0) && (
+        <div className="space-y-1 text-[11px] text-[#86868B]">
+          {mikroKayitlar.length > 0 && <p>{t.mikroVadeNotu}</p>}
+          {hesaplanamayanCari > 0 && <p>{t.hesaplanamayanNotu.replace('{n}', String(hesaplanamayanCari))}</p>}
+        </div>
+      )}
+
       {/* Table */}
       <div className="apple-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -1020,7 +1037,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
                     <select
                       className="apple-input w-full px-4 py-2.5 text-sm appearance-none cursor-pointer"
                       value={formData.belgeTipi}
-                      onChange={(e) => setFormData((f) => ({ ...f, belgeTipi: e.target.value as TahsilatKaydi['belgeTipi'] }))}
+                      onChange={(e) => setFormData((f) => ({ ...f, belgeTipi: e.target.value as BelgeTipi }))}
                     >
                       <option>Fatura</option>
                       <option>İrsaliye</option>
