@@ -69,6 +69,7 @@ import {
 } from '../../mikro/seriOzet.js';
 import { zamanAsimiMi } from '../../mikro/adaptifSayfalama.js';
 import { OB1_SORGULARI } from '../../mikro/bankaKasaBakiye.js';
+import { OLCUM_SORGULARI, stokGrupKolonlari, stokGrupDoluluguSql } from '../../mikro/olcumSorgulari.js';
 import { iskontoTutarsizlikRaporu, satirKolonPlani } from '../../mikro/iskontoTutarsizlik.js';
 import type { MikroRouteCtx } from '../mikroRoutes.js';
 import type { ortakKur } from './ortak.js';
@@ -313,12 +314,22 @@ export function taniRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
       // Ö-B1 (şartname «Mikro bağlantı B» § 3.2 + BH3–BH6, 05.11.2026): banka / kasa bakiye kuralı yazılmadan önceki ölçü. Sorgular
       // ve kolon kanıtı tek yerde (server/mikro/bankaKasaBakiye `OB1_SORGULARI`; çit bankaKasaBakiye.test T-B1-8). Salt okuma.
       ...OB1_SORGULARI,
+      // Şartname «ölçüm eki» OE2 (30.12.2026): vade, stok grup ve iş emri ölçüleri (server/mikro/olcumSorgulari). Salt okuma.
+      ...OLCUM_SORGULARI,
     ];
 
     const sonuc: Record<string, unknown> = {};
     for (const q of sorgular) {
       const { rows, hata } = await mikroSql(q.sql);
       sonuc[q.ad] = hata ? { hata } : rows;
+    }
+    // OE3: grup kolonlarının doluluğu. Kolon adı tahmin edilmez: canlı şemadan süzülür, sonra TEK SELECT (yalnız sayılar).
+    const grupKolonlari = stokGrupKolonlari(await mikroKolonlar('STOKLAR'));
+    if (grupKolonlari.length) {
+      const { rows, hata } = await mikroSql(stokGrupDoluluguSql(grupKolonlari));
+      sonuc.stoklarGrupDolulugu = hata ? { hata } : rows;
+    } else {
+      sonuc.stoklarGrupDolulugu = { hata: 'sema okunamadi' };
     }
     res.json({ success: true, sonuc });
   });
