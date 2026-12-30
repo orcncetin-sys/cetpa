@@ -3,7 +3,7 @@ import { Download, Search, Plus, Eye, Edit2, Trash2, Upload, X, Save } from 'luc
 import { type Customer } from '../../types';
 import { paraYaz } from '../../utils/currency';
 import { bilinenSayi } from '../../utils/para';
-import { bakiyeDurumu, bakiyeSayisi } from '../../utils/muhasebe/cariImport';
+import { bakiyeDurumu, bakiyeSayisi, cariKimligi } from '../../utils/muhasebe/cariImport';
 import { SortHeader, exportCSV, type AccountingT } from './shared';
 import CariEkstrePanel from '../CariEkstrePanel';
 import { oc } from '../../i18n/ortak';
@@ -52,6 +52,18 @@ interface MusterilerTabProps {
   setEkstreMusteri: (c: Customer | null) => void;
 }
 
+/** Aynı adlı kayıtları ayıran satır (tabloda ve ekstre başlığında). Boş parça basılmaz; ikisi de boşsa satır yok. */
+function KimlikSatiri({ c, t }: { c: Customer; t: AccountingT }) {
+  const { vergiNoEtiketi, vergiNo, cariKod } = cariKimligi(c);
+  const etiket = { vkn: t.kimlik_vkn, tckn: t.kimlik_tckn, vergiNo: t.kimlik_vergi_no };
+  const parcalar = [
+    vergiNoEtiketi && `${etiket[vergiNoEtiketi]} ${vergiNo}`,
+    cariKod && `${t.kimlik_cari_kodu} ${cariKod}`,
+  ].filter(Boolean);
+  if (parcalar.length === 0) return null;
+  return <div data-testid="cari-kimlik" className="text-[10px] font-normal text-gray-500 tabular-nums mt-0.5">{parcalar.join(' · ')}</div>;
+}
+
 export default function MusterilerTab({
   t, currentLanguage, customers, displayedMusteriler, customerSearch, setCustomerSearch,
   musteriSortKey, musteriSortDir, toggleMusteriSort, cariRol, setDekontHedef,
@@ -83,7 +95,7 @@ export default function MusterilerTab({
               </button>
               <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-full px-3 py-1.5">
                 <Search size={12} className="text-gray-400" />
-                <input value={customerSearch} onChange={e => setCustomerSearch(e.target.value)} placeholder={t.name + '...'} className="text-xs outline-none bg-transparent w-32" />
+                <input value={customerSearch} onChange={e => setCustomerSearch(e.target.value)} placeholder={t.musteri_ara_ipucu} className="text-xs outline-none bg-transparent w-32 sm:w-56" />
               </div>
               <button onClick={() => setShowCustomerModal(true)} className="apple-button-primary">
                 <Plus size={14} /> {t.add}
@@ -141,9 +153,10 @@ export default function MusterilerTab({
                     <td className="py-2.5 px-3 font-medium text-gray-800">
                       <button onClick={() => setEkstreMusteri(c)} className="text-left hover:text-[#ff4000] hover:underline transition-colors block"
                         title={ac(currentLanguage).cari_ekstre_hareketleri_gor}>
-                        {c.name}
+                        {cariKimligi(c).tamAd}
                       </button>
                       {(() => { const r = cariRol(c); return r ? <span className={`inline-block mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded ${r.cls}`}>{r.label}</span> : null; })()}
+                      <KimlikSatiri c={c} t={t} />
                     </td>
                     <td className="py-2.5 px-3 text-gray-500 hidden sm:table-cell">{c.company || '—'}</td>
                     <td className="py-2.5 px-3 text-gray-500 hidden lg:table-cell text-xs">{c.email || '—'}</td>
@@ -182,7 +195,7 @@ export default function MusterilerTab({
                           if (!cariKod || !dekontGirebilir) return null; // cari kod yoksa Mikro'ya gidemez; rol kapıdan geçemiyorsa düğme çizilmez
                           return (
                             <button
-                              onClick={() => setDekontHedef({ cariKod, ad: c.name, bakiye: bakiyeSayisi(c.balance), id: c.id })}
+                              onClick={() => setDekontHedef({ cariKod, ad: cariKimligi(c).tamAd, bakiye: bakiyeSayisi(c.balance), id: c.id })}
                               title="Mikro'ya dekont/masraf gir"
                               className="p-2.5 -m-1 hover:bg-gray-100 rounded-lg transition-colors text-gray-600 flex flex-col items-center"
                             >
@@ -212,7 +225,8 @@ export default function MusterilerTab({
               <div className="flex items-start justify-between p-5 border-b border-gray-100 shrink-0">
                 <div>
                   <h3 className="font-bold text-[#1D1D1F]">{oc(currentLanguage).cari_ekstre}</h3>
-                  <p className="text-xs text-gray-500 mt-0.5">{ekstreMusteri.name}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{cariKimligi(ekstreMusteri).tamAd}</p>
+                  <KimlikSatiri c={ekstreMusteri} t={t} />
                 </div>
                 <button onClick={() => setEkstreMusteri(null)} className="p-1 rounded-lg hover:bg-gray-100 text-gray-400"><X size={18} /></button>
               </div>
@@ -224,8 +238,8 @@ export default function MusterilerTab({
                     || (ekstreMusteri as unknown as { code?: string }).code
                     || ekstreMusteri.taxNo || '';
                   return cariKod
-                    ? <CariEkstrePanel currentLanguage={currentLanguage} cariKod={cariKod} balance={ekstreMusteri.balance} customerName={ekstreMusteri.name} />
-                    : <CariEkstrePanel currentLanguage={currentLanguage} leadId={ekstreMusteri.id} customerName={ekstreMusteri.name} />;
+                    ? <CariEkstrePanel currentLanguage={currentLanguage} cariKod={cariKod} balance={ekstreMusteri.balance} customerName={cariKimligi(ekstreMusteri).tamAd} />
+                    : <CariEkstrePanel currentLanguage={currentLanguage} leadId={ekstreMusteri.id} customerName={cariKimligi(ekstreMusteri).tamAd} />;
                 })()}
               </div>
             </div>

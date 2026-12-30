@@ -50,6 +50,8 @@ const RISK_SIRA: Record<RiskGrubu, number> = { 'Düşük': 0, 'Orta': 1, 'Yükse
 /** Alış faturalı cari → tedarikçi ve leads → cari eşlemesinin ortak alanları. Supplier/Customer'a yapısal uyar. */
 export interface CariKaydi {
   id: string; name: string; company: string; email: string; phone: string; address: string; taxNo: string;
+  /** Mikro kartının ikinci unvan satırı (`cari_unvan2`). Yoksa ''. */
+  unvan2: string;
   /** Bilinmiyorsa undefined (0 DEĞİL) — paraYaz '—', bakiyeDurumu 'bilinmiyor', sıralamada sona. */
   balance?: number;
   riskGroup: RiskGrubu;
@@ -85,6 +87,7 @@ export function mikroCariOku(id: string, x: Record<string, unknown>): MikroCari 
   const ortak: MikroTedarikci = {
     id,
     name:      metin(x.name) || metin(x.company) || '—',
+    unvan2:    metin(x.unvan2),
     company:   metin(x.company),
     email:     metin(x.email),
     phone:     metin(x.phone),
@@ -175,12 +178,28 @@ export function cariKarsilastirici<T extends object>(anahtar: keyof T & string, 
   };
 }
 
-/** Ad/firma araması — Türkçe küçük harf (`toLocaleLowerCase('tr-TR')`: İ→i, I→ı). Boş arama herkesi geçirir. */
-export function cariEslesir(c: { name?: unknown; company?: unknown }, arama: string): boolean {
+/** Ekranda aynı adlı carileri ayırt eden kimlik: birleşik ad, vergi no (haneye göre etiketli), Mikro cari kodu. */
+export interface CariKimligi { tamAd: string; vergiNoEtiketi: 'vkn' | 'tckn' | 'vergiNo' | null; vergiNo: string; cariKod: string }
+export function cariKimligi(c: { name?: unknown; unvan2?: unknown; taxNo?: unknown; mikroCariKod?: unknown }): CariKimligi {
+  const hamAd = metin(c.name).trim();
+  const ad = hamAd === '—' ? '' : hamAd;   // mikroCariOku adsız kayda '—' koyar
+  const ikinci = metin(c.unvan2).trim();
+  const ekle = ikinci.toLocaleLowerCase('tr-TR') !== ad.toLocaleLowerCase('tr-TR') ? ikinci : '';
+  const vergiNo = metin(c.taxNo).trim();
+  const vergiNoEtiketi = !vergiNo ? null : /^\d{10}$/.test(vergiNo) ? 'vkn' : /^\d{11}$/.test(vergiNo) ? 'tckn' : 'vergiNo';
+  // cariKod YALNIZ Mikro kodu: `cariKodu` zinciri gibi `code` / vergi noya düşmez.
+  return { tamAd: [ad, ekle].filter(Boolean).join(' ') || '—', vergiNoEtiketi, vergiNo, cariKod: metin(c.mikroCariKod).trim() };
+}
+
+/** Ad, firma, ikinci satır, vergi no, cari kodu ve birleşik ad araması — Türkçe küçük harf (`toLocaleLowerCase('tr-TR')`:
+ *  İ→i, I→ı). Boş arama herkesi geçirir. */
+export function cariEslesir(
+  c: { name?: unknown; company?: unknown; unvan2?: unknown; taxNo?: unknown; mikroCariKod?: unknown }, arama: string,
+): boolean {
   const q = arama.trim().toLocaleLowerCase('tr-TR');
   if (!q) return true;
-  return metin(c.name).toLocaleLowerCase('tr-TR').includes(q)
-    || metin(c.company).toLocaleLowerCase('tr-TR').includes(q);
+  return [c.name, c.company, c.unvan2, c.taxNo, c.mikroCariKod, cariKimligi(c).tamAd]
+    .some(v => metin(v).toLocaleLowerCase('tr-TR').includes(q));
 }
 
 /**
@@ -191,11 +210,12 @@ export function cariEslesir(c: { name?: unknown; company?: unknown }, arama: str
  */
 export function musteridenTedarikci(c: {
   id: string; name: string; company?: unknown; email?: unknown; phone?: unknown; taxNo?: unknown;
-  address?: unknown; balance?: unknown; riskGroup?: unknown; mikroCariKod?: unknown;
+  address?: unknown; balance?: unknown; riskGroup?: unknown; mikroCariKod?: unknown; unvan2?: unknown;
 }): CariKaydi {
   return {
     id: c.id,
     name: c.name,
+    unvan2: metin(c.unvan2),
     company: metin(c.company),
     email: metin(c.email),
     phone: metin(c.phone),

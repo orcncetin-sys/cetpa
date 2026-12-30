@@ -51,6 +51,7 @@ describe('cariEsle — parite', () => {
       mikroSynced: true,
       mikroSyncedAt: 'TS',
       companyId: 'A',
+      unvan2: '',
     });
     expect(e!.bilinmeyen).toEqual([]);
   });
@@ -183,6 +184,64 @@ describe('cariEsle — bilinmeyen alan YAZILMAZ', () => {
     expect(e.yeniKayitAlanlari.name).toBe('120.01.0042');
     expect(e.alanlar).not.toHaveProperty('company');
     expect(e.bilinmeyen).toContain('company');
+  });
+});
+
+describe('cariEsle — ikinci unvan satırı (unvan2)', () => {
+  const esle = (ek: Record<string, unknown>) => cariEsle({ ...SIRIN, ...ek }, SECENEK)!;
+  const ANAHTARSIZ: Record<string, unknown> = { ...SIRIN };
+  delete ANAHTARSIZ.cari_unvan2;
+
+  it('dolu satır kırpılarak yazılır', () => {
+    expect(esle({ cari_unvan2: ' AYŞE ' }).alanlar.unvan2).toBe('AYŞE');
+  });
+
+  it("boş dizge, yalnız boşluk ve null → '' (bilinen boş: Mikro'da silinen satır kayıtta da boşalır)", () => {
+    for (const ham of ['', '   ', null]) {
+      expect(esle({ cari_unvan2: ham }).alanlar.unvan2).toBe('');
+    }
+  });
+
+  it('anahtar yoksa alan HİÇ yazılmaz (kayıttaki değer korunur)', () => {
+    for (const e of [cariEsle(ANAHTARSIZ, SECENEK)!, esle({ cari_unvan2: undefined })]) {
+      expect('unvan2' in e.alanlar).toBe(false);
+    }
+  });
+
+  it('başka türdeki değer (sayı / nesne / mantıksal) yazılmaz', () => {
+    for (const ham of [0, 42, {}, ['AYŞE'], true, false]) {
+      expect('unvan2' in esle({ cari_unvan2: ham }).alanlar).toBe(false);
+    }
+  });
+
+  it('hiçbir durumda yeniKayitAlanlari ya da bilinmeyen listesine girmez', () => {
+    const haller = [...[' AYŞE ', '', '   ', null, undefined, 42, {}, true].map(ham => esle({ cari_unvan2: ham })), cariEsle(ANAHTARSIZ, SECENEK)!];
+    for (const e of haller) {
+      expect('unvan2' in e.yeniKayitAlanlari).toBe(false);
+      expect(e.bilinmeyen).not.toContain('unvan2');
+    }
+  });
+
+  it('name / company ve öbür alanlar ikinci satırdan etkilenmez', () => {
+    const { unvan2, ...kalan } = esle({ cari_unvan2: 'AYŞE' }).alanlar;
+    expect(unvan2).toBe('AYŞE');
+    expect(kalan).toEqual(cariEsle(ANAHTARSIZ, SECENEK)!.alanlar);
+  });
+
+  it('birinci satır boşken: name yazılmaz (yeni kayıtta cari kodu), unvan2 yine bu satırdan yazılır', () => {
+    const e = esle({ cari_unvan1: '', cari_unvan2: 'AYŞE' });
+    expect('name' in e.alanlar).toBe(false);
+    expect(e.yeniKayitAlanlari.name).toBe('120.01.0042');
+    expect(e.alanlar.unvan2).toBe('AYŞE');
+  });
+
+  it('özet (sayaç / arıza / not) unvan2’den etkilenmez', () => {
+    const ozet = (ham: unknown) => cariEslemeOzeti(
+      Array.from({ length: ARIZA_ESIGI }, (_, i) => esle({ cari_kod: `C${i}`, cari_unvan2: ham })),
+    );
+    for (const ham of ['AYŞE', '', null, undefined, 42]) {
+      expect(ozet(ham)).toEqual({ sayac: {}, okumaArizasi: [], not: '', satir: ARIZA_ESIGI });
+    }
   });
 });
 

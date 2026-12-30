@@ -36,6 +36,8 @@
  *
  * ── BİLİNÇLİ FARKLAR (bilinen girdide görünmez) ─────────────────────────────
  *  1. Boş metin (`''`, yalnız boşluk) = BİLİNMEYEN → yazılmaz. Eski kod `''` yazardı.
+ *     İSTİSNA: `unvan2` yalnız Mikro'nun sahip olduğu alandır; boş değeri (`''` / `null`) bilinen boştur
+ *     ve `''` yazılır (Mikro'da silinen ikinci satır kayıtta da boşalır).
  *  2. Metin değerleri kırpılır — SQL Server CHAR kolonları sağdan boşlukla döner;
  *     ' İstanbul ' şehri Satış Bölgesi eşleşmesini bozuyordu.
  *  3. `company`: `/cari/listesi` unvan yokken `''`, `/import/cari` cari kodunu
@@ -223,6 +225,11 @@ export function cariEsle(satir: Satir, secenek: CariEslemeSecenek): CariEsleme |
   // (2026-09-19 kapanış incelemesi; stok tarafındaki "Mikro ad boşsa mevcut kaydı EZME" kuralının cari karşılığı).
   if (unvan) alanlar.name = unvan; else yeniKayitAlanlari.name = cariKod;
   metinAlani('company', unvan);
+
+  // İkinci unvan satırı: `metin()` / `metinAlani` ile OKUNMAZ (bkz. dosya başı, BİLİNÇLİ FARKLAR 1).
+  // Anahtar yoksa ya da değer başka türdeyse alan yazılmaz; `bilinmeyen`e de düşmez (boş olması meşru).
+  const unvan2 = satir.cari_unvan2;
+  if (typeof unvan2 === 'string' || unvan2 === null) alanlar.unvan2 = (unvan2 ?? '').trim();
 
   const metinAlanlari: Array<[lead: string, mikro: string]> = [
     ['email', 'cari_EMail'],

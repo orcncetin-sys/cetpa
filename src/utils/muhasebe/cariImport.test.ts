@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   mikroCariOku, mikroCarileriAyir, bakiyeSayisi, bakiyeDurumu, bakiyeliCariKodlari,
-  cariKarsilastirici, cariEslesir, musteridenTedarikci, cariKodu,
+  cariKarsilastirici, cariEslesir, musteridenTedarikci, cariKodu, cariKimligi,
 } from './cariImport';
 
 type Veri = Record<string, unknown>;
@@ -45,7 +45,7 @@ describe('mikroCariOku — leads dokümanı → müşteri/tedarikçi (satır 838
       id: 'L1', name: 'Şirin İnşaat', company: 'Şirin İnşaat A.Ş.', email: 'muhasebe@sirin.com.tr',
       phone: '0212 555 11 22', address: 'Kağıthane/İstanbul', taxNo: '1234567890', taxOffice: 'Kağıthane',
       notes: 'İnşaat malzemesi', creditLimit: 50000, balance: 15250.5, riskGroup: 'Orta',
-      mikroCariKod: '120.01.001', createdAt: 'ts',
+      mikroCariKod: '120.01.001', unvan2: '', createdAt: 'ts',
     });
   });
 
@@ -57,8 +57,8 @@ describe('mikroCariOku — leads dokümanı → müşteri/tedarikçi (satır 838
     expect(mikroCariOku('t', { taxNo: '987' }).kayit.taxNo).toBe('987');
     expect(mikroCariOku('t2', { taxId: '111', taxNo: '987' }).kayit.taxNo).toBe('111');
     const bos = mikroCariOku('b', {}).kayit;
-    expect([bos.company, bos.email, bos.phone, bos.address, bos.taxNo, bos.taxOffice, bos.notes, bos.mikroCariKod])
-      .toEqual(['', '', '', '', '', '', '', '']);
+    expect([bos.company, bos.email, bos.phone, bos.address, bos.taxNo, bos.taxOffice, bos.notes, bos.mikroCariKod, bos.unvan2])
+      .toEqual(['', '', '', '', '', '', '', '', '']);
   });
 
   it('riskGroup yoksa/bozuksa "Düşük" (sayfa varsayılanı); geçerli değer aynen', () => {
@@ -226,14 +226,14 @@ describe('musteridenTedarikci — alış faturalı cari aynı kayıt (satır 190
     });
     expect(t).toEqual({
       id: 'L1', name: 'Çelik Yapı', company: 'Çelik Yapı Ltd.', email: 'x@celik.com', phone: '0312',
-      taxNo: '555', address: 'Ankara', balance: -4000, riskGroup: 'Yüksek', mikroCariKod: '320.01.005',
+      taxNo: '555', address: 'Ankara', balance: -4000, riskGroup: 'Yüksek', mikroCariKod: '320.01.005', unvan2: '',
     });
   });
   it('eksik metinler ""; risk yoksa "Düşük"; bakiye bilinmiyorsa BİLİNMİYOR (0 DEĞİL) — mutasyon ayırt edici', () => {
     const t = musteridenTedarikci({ id: 'L2', name: 'Ateş Beton' });
     expect(t.balance).toBeUndefined();
     expect(t.riskGroup).toBe('Düşük');
-    expect([t.company, t.email, t.phone, t.taxNo, t.address, t.mikroCariKod]).toEqual(['', '', '', '', '', '']);
+    expect([t.company, t.email, t.phone, t.taxNo, t.address, t.mikroCariKod, t.unvan2]).toEqual(['', '', '', '', '', '', '']);
     expect(musteridenTedarikci({ id: 'L3', name: 'x', balance: NaN }).balance).toBeUndefined();
   });
 });
@@ -245,5 +245,78 @@ describe('cariKodu — mikroCariKod → code → taxNo → "" (satır 1878-1879,
     expect(cariKodu({ taxNo: '9' })).toBe('9');
     expect(cariKodu({})).toBe('');
     expect(cariKodu({ mikroCariKod: null, code: undefined, taxNo: '' })).toBe('');
+  });
+});
+
+describe('ikinci unvan satırı (MK2)', () => {
+  it('mikroCariOku `unvan2`yi metin olarak taşır (müşteri ve tedarikçide aynı); yoksa ""', () => {
+    expect(mikroCariOku('a', { unvan2: 'AYŞE' }).kayit.unvan2).toBe('AYŞE');
+    expect(mikroCariOku('b', { unvan2: 'AYŞE', type: 'Supplier' }).kayit.unvan2).toBe('AYŞE');
+    expect(mikroCariOku('c', {}).kayit.unvan2).toBe('');
+    expect(mikroCariOku('d', { unvan2: null }).kayit.unvan2).toBe('');
+  });
+  it('musteridenTedarikci ikinci satırı düşürmez', () => {
+    expect(musteridenTedarikci({ id: '1', name: 'YILMAZ', unvan2: 'AYŞE' }).unvan2).toBe('AYŞE');
+  });
+});
+
+describe('cariKimligi — ekranda ayırt edici kimlik (MK2)', () => {
+  it.each([
+    ['ad + ikinci satır', { name: 'YILMAZ', unvan2: 'AYŞE' }, 'YILMAZ AYŞE'],
+    ['baştaki / sondaki boşluk', { name: '  YILMAZ ', unvan2: ' AYŞE  ' }, 'YILMAZ AYŞE'],
+    ['ikinci satır ada eşit', { name: 'YILMAZ', unvan2: 'YILMAZ' }, 'YILMAZ'],
+    ['harf büyüklüğü farkı (Türkçe kural: I → ı, İ → i)', { name: 'IŞIK İNŞAAT', unvan2: 'ışık inşaat' }, 'IŞIK İNŞAAT'],
+    ['ikinci satır yok', { name: 'YILMAZ' }, 'YILMAZ'],
+    ['ad boş', { name: '  ', unvan2: 'AYŞE' }, 'AYŞE'],
+    ['ad "—"', { name: '—', unvan2: 'AYŞE' }, 'AYŞE'],
+    ['ikisi boş', { name: '', unvan2: ' ' }, '—'],
+    ['hiç alan yok', {}, '—'],
+  ])('tamAd — %s', (_durum, girdi, beklenen) => {
+    expect(cariKimligi(girdi).tamAd).toBe(beklenen);
+  });
+
+  it.each([
+    ['10 hane', '1234567890', 'vkn', '1234567890'],
+    ['11 hane', '12345678901', 'tckn', '12345678901'],
+    ['9 hane', '123456789', 'vergiNo', '123456789'],
+    ['harf içeren (10 karakter)', 'TR34567890', 'vergiNo', 'TR34567890'],
+    ['boşluklu uçlar', ' 1234567890 ', 'vkn', '1234567890'],
+    ['boş', '   ', null, ''],
+    ['yok', undefined, null, ''],
+  ])('vergi no — %s', (_durum, taxNo, etiket, vergiNo) => {
+    const k = cariKimligi({ name: 'x', taxNo });
+    expect([k.vergiNoEtiketi, k.vergiNo]).toEqual([etiket, vergiNo]);
+  });
+
+  it('cari kodu YALNIZ mikroCariKod: `code` ya da vergi noya düşmez', () => {
+    expect(cariKimligi({ mikroCariKod: ' 120.01.001 ' }).cariKod).toBe('120.01.001');
+    const kodsuz = { name: 'x', code: 'C1', taxNo: '1234567890' };
+    expect(cariKimligi(kodsuz).cariKod).toBe('');
+  });
+
+  it('adsız Mikro kaydı ("—") ikinci satırla "— AYŞE" OLMAZ', () => {
+    expect(cariKimligi(mikroCariOku('a', { unvan2: 'AYŞE' }).kayit).tamAd).toBe('AYŞE');
+  });
+});
+
+describe('cariEslesir — ikinci satır, vergi no, cari kodu, birleşik ad (MK2)', () => {
+  const k = { name: 'ÇELİK', company: 'ÇELİK', unvan2: 'AYŞE', taxNo: '12345678901', mikroCariKod: '120.01.007' };
+  it.each([
+    ['vergi nonun parçası', '456789'],
+    ['cari kodu', '120.01.007'],
+    ['ikinci satır', 'ayşe'],
+    ['ekrandaki birleşik ad', 'çelik ayşe'],
+  ])('%s ile bulur', (_durum, arama) => {
+    expect(cariEslesir(k, arama)).toBe(true);
+  });
+  it('ikinci satırda Türkçe «İ» / «ı» kuralı', () => {
+    expect(cariEslesir({ name: 'x', unvan2: 'IŞIL' }, 'ışıl')).toBe(true);
+    expect(cariEslesir({ name: 'x', unvan2: 'İLKNUR' }, 'ilknur')).toBe(true);
+    expect(cariEslesir({ name: 'x', unvan2: 'IŞIL' }, 'işil')).toBe(false);
+  });
+  it('boş arama herkesi geçirir; eşleşmeyen arama kimseyi geçirmez', () => {
+    expect(cariEslesir(k, '  ')).toBe(true);
+    expect(cariEslesir(k, 'fatma')).toBe(false);
+    expect(cariEslesir({}, 'fatma')).toBe(false);
   });
 });
