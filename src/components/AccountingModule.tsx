@@ -28,6 +28,7 @@ import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDeta
 // SortHeader / formatTRY / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
 import { formatTRY, HESAP_PLANI } from './accounting/shared';
 import CeklerTab from './accounting/CeklerTab';
+import { bosCekFormu, cekKayitGovdesi, type CekFormu } from '../utils/muhasebe/cekler';
 import CalisanlarTab from './accounting/CalisanlarTab';
 import ButceTab from './accounting/ButceTab';
 import IsletmeSermayesiTab from './accounting/IsletmeSermayesiTab';
@@ -478,7 +479,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [supplierForm, setSupplierForm] = useState<{ name: string; company: string; email: string; phone: string; address: string; taxNo: string; notes: string; balance: number | null; riskGroup: 'Düşük' | 'Orta' | 'Yüksek' }>({ name: '', company: '', email: '', phone: '', address: '', taxNo: '', notes: '', balance: null, riskGroup: 'Düşük' });
   const [serviceForm, setServiceForm] = useState({ code: '', name: '', type: 'Ürün' as 'Ürün' | 'Hizmet', unitPrice: 0, vatRate: 18, unit: 'Adet', notes: '' });
   const [transferForm, setTransferForm] = useState({ fromWarehouse: '', toWarehouse: '', productName: '', quantity: 0, date: format(new Date(), 'yyyy-MM-dd'), notes: '', status: 'Bekliyor' as Transfer['status'] });
-  const [checkForm, setCheckForm] = useState({ checkNo: '', bankName: '', amount: 0, dueDate: format(new Date(), 'yyyy-MM-dd'), drawer: '', type: 'Alınan' as Check['type'], status: 'Aktif' as Check['status'] });
+  const [checkForm, setCheckForm] = useState<CekFormu>(() => bosCekFormu());
   const [employeeForm, setEmployeeForm] = useState<{ name: string; employeeId: string; tcId: string; position: string; department: string; salary: number | null; startDate: string; email: string; phone: string }>({ name: '', employeeId: '', tcId: '', position: '', department: '', salary: null, startDate: format(new Date(), 'yyyy-MM-dd'), email: '', phone: '' });
   const [budgetForm, setBudgetForm] = useState({ category: 'Genel Gider', amount: 0, period: format(new Date(), 'yyyy-MM') });
   const [waybillForm, setWaybillForm] = useState<{
@@ -1283,18 +1284,18 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   const saveCheck = async () => {
     if (!isAuthenticated) return showToast(t.loginRequired, 'error');
-    if (!checkForm.checkNo.trim()) return showToast(t.bankNameRequired, 'error');
+    if (!checkForm.checkNo.trim()) return showToast(t.cek_numarasi_gerekli, 'error');
     if (!pozitifSayi(checkForm.amount)) return showToast(ac(currentLanguage).cek_tutari_sifirdan_buyuk_olmali, 'error');
     try {
       if (editingCheck) {
-        await updateDoc(doc(db, 'checks', editingCheck.id), { ...checkForm, updatedAt: serverTimestamp() });
+        await updateDoc(doc(db, 'checks', editingCheck.id), { ...cekKayitGovdesi(checkForm, true), updatedAt: serverTimestamp() });
         showToast(t.accountUpdated);
       } else {
-        await addDoc(collection(db, 'checks'), { ...checkForm, createdAt: serverTimestamp() });
+        await addDoc(collection(db, 'checks'), { ...cekKayitGovdesi(checkForm, false), createdAt: serverTimestamp() });
         showToast(t.accountAdded);
       }
       setShowCheckModal(false);
-      setCheckForm({ checkNo: '', bankName: '', amount: 0, dueDate: format(new Date(), 'yyyy-MM-dd'), drawer: '', type: 'Alınan', status: 'Aktif' });
+      setCheckForm(bosCekFormu());
       setEditingCheck(null);
     } catch { showToast(t.errorOccurred, 'error'); }
   };
@@ -1775,7 +1776,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   // Çekler computed
   const displayedCekler = checks
-    .filter(c => !checkSearch || alanMetni(c.checkNo).toLowerCase().includes(checkSearch.toLowerCase()) || alanMetni(c.drawer).toLowerCase().includes(checkSearch.toLowerCase()))
+    .filter(c => !checkSearch || alanMetni(c.checkNo).toLowerCase().includes(checkSearch.toLowerCase()) || alanMetni(c.drawer).toLowerCase().includes(checkSearch.toLowerCase()) || alanMetni(c.alinanKisi).toLowerCase().includes(checkSearch.toLowerCase()) || alanMetni(c.ciroEdilen).toLowerCase().includes(checkSearch.toLowerCase()))
     .sort((a, b) => {
       if (cekSortKey === 'amount') { const cmp = a.amount - b.amount; return cekSortDir === 'asc' ? cmp : -cmp; }
       const desc = cekSortDir === 'desc';

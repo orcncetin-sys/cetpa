@@ -677,7 +677,12 @@ export interface Supplier { id: string; name: string; company?: string; email?: 
 export interface Service { id: string; code: string; name: string; type: 'Ürün' | 'Hizmet'; unitPrice: number; vatRate: number; unit: string; notes?: string; createdAt?: unknown; }
 export interface WarehouseItem { id: string; productName: string; sku?: string; quantity: number; warehouseId?: string; location?: string; category?: string; notes?: string; updatedAt?: unknown; }
 export interface Transfer { id: string; fromWarehouse: string; toWarehouse: string; productName: string; quantity: number; date: string; notes?: string; status: 'Bekliyor' | 'Tamamlandı' | 'İptal'; createdAt?: unknown; }
-export interface Check { id: string; checkNo: string; bankName: string; amount: number; dueDate: string; drawer: string; type: 'Alınan' | 'Verilen'; status: 'Aktif' | 'Tahsil Edildi' | 'İade'; createdAt?: unknown; }
+export interface Check { id: string; checkNo: string; bankName: string; amount: number; dueDate: string; drawer: string; type: 'Alınan' | 'Verilen'; status: 'Aktif' | 'Bankada' | 'Ciro Edildi' | 'Tahsil Edildi' | 'İade';
+  /** Alan yoksa çek sayılır. */ belgeTuru?: 'cek' | 'senet';
+  /** Belgeyi veren; keşideci / borçludan farklı olabilir. Silinen metin alanı `null` yazılır (güncelleme birleştirir). */ alinanKisi?: string | null;
+  not?: string | null;
+  /** Ciro bilgisi yalnız durum «Ciro Edildi» iken doludur; tarih 'YYYY-AA-GG'. */ ciroEdilen?: string | null; ciroTarihi?: string | null;
+  createdAt?: unknown; }
 export interface WaybillItem { productName: string; sku: string; quantity: number; unitPrice: number; taxRate: number; }
 export interface Waybill { id: string; waybillNo: string; invoiceNo?: string; party: string; date: string; items: WaybillItem[]; total?: number; status: 'Bekliyor' | 'Tamamlandı' | 'İptal'; type: 'giden' | 'gelen'; warehouseId?: string; createdAt?: unknown; }
 export interface Budget { id: string; category: string; amount: number; period: string; }
