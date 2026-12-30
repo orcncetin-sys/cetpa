@@ -18,7 +18,9 @@ import ReadOnlyBanner from '../components/ReadOnlyBanner';
 import ModuleHeader from '../components/ModuleHeader';
 import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { Order, InventoryItem, Supplier, Lead } from '../types';
-import { useMikroFaturalar } from '../hooks/useMikroFaturalar';
+import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
+import { gecmisAlislar } from '../utils/satinAlma/gecmisAlislar';
+import { APP_ROLES, isAllowed } from '../lib/rbac';
 import { useMikroTedarikciler } from '../hooks/useMikroTedarikciler';
 import { paraYaz, tlYaz } from '../utils/currency';
 import { eslesir } from '../utils/arama';
@@ -160,6 +162,14 @@ export default function SatinAlmaPage(props: Props) {
   const mikroFaturalarSA = useMikroFaturalar(!!user && canAccess('satin-alma'));
   const mikroTedarikciler = useMikroTedarikciler(tedarikciLeads, mikroFaturalarSA, suppliers);
   const allSuppliers = [...suppliers, ...mikroTedarikciler];
+  // Geçmiş alışlar (GA2b / GA10): Satın Alma Siparişleri'ne faturadan türetilen salt okunur satırlar. Ad haritası cari listesinin
+  // TAMAMINDAN kurulur (tedarikçi tipliler dâhil). Kapı EKRANDAKİ role sorulur (rol simülasyonunda simüle edilen rol).
+  const cariAdHaritasi = useCariAdMap(tedarikciLeads as unknown as Array<Record<string, unknown>>);
+  const gecmisAlisYetkisiz = !isAllowed(APP_ROLES.find(r => r === userRole) ?? null, 'mikroFaturalar', 'read');
+  const gecmisAlisSatirlari = React.useMemo(
+    () => (gecmisAlisYetkisiz ? [] : gecmisAlislar(mikroFaturalarSA, cariAdHaritasi)),
+    [gecmisAlisYetkisiz, mikroFaturalarSA, cariAdHaritasi],
+  );
   /** Karta tıklanınca açılan tedarikçi cari ekstresi (2026-08-28 isteği:
    *  "tedarikçilerde detaya gidemiyorum karta basınca"). */
   const [acikTedarikci, setAcikTedarikci] = useState<{ ad: string; cariKod?: string } | null>(null);
@@ -269,6 +279,8 @@ export default function SatinAlmaPage(props: Props) {
                         setKpiCurrency={setKpiCurrency}
                         prefillProduct={quickPOProduct ?? undefined}
                         onPrefillConsumed={() => setQuickPOProduct(null)}
+                        gecmisAlislar={gecmisAlisSatirlari}
+                        gecmisAlisYetkisiz={gecmisAlisYetkisiz}
                       />
 
                       {/* ── Phase 126: 3-Way Match Indicator ── */}

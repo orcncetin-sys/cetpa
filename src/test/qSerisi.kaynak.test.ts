@@ -74,6 +74,9 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
     'src/pages/MuhasebePage.tsx', 'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx', 'src/server/routes/mikro/tani.ts',
     'src/utils/muhasebe/faturaUstBilgisi.ts', 'src/utils/muhasebe/finansalOranlar.ts', 'src/utils/muhasebe/gelirGider.ts',
     'src/utils/muhasebe/kdvBeyan.ts', 'src/utils/pano/mikroBirlesim.ts',
+    // 2026-12-30 (şartname satin-alma-gecmis-alislar GA2): Satın Alma'nın geçmiş alış satırları. Yalnız ALIŞ faturası okur
+    // (`evrakTuru === 'alis'`, iade hariç); faturasız seri satıştadır, Q kuralı bu kümeye uygulanacak satır bırakmaz.
+    'src/utils/satinAlma/gecmisAlislar.ts',
     ]);
   });
   it('çit kendi yorumuna ve dize içi metne takılmaz', () => {

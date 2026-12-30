@@ -20,6 +20,9 @@ import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
 import { isAllowed, rolMu } from '../lib/rbac';
 import { isimAnahtari } from '../lib/isimAnahtari';
 import { useMikroSiparisler } from '../hooks/useMikroSiparisler';
+import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
+import { siparisListedeMi, type GecmisAlisSatiri } from '../utils/satinAlma/gecmisAlislar';
+import { ayAnahtari, gunBasi, zamanMs } from '../utils/zaman';
 import { kurCevir, paraYaz } from '../utils/currency';
 import { toplaBilinen, ekranTutari, sayiSirala } from '../utils/para';
 import { basHarf } from '../utils/buyukHarf';
@@ -64,7 +67,12 @@ interface PurchaseOrder {
   /** Kayıtta tedarikçi bağı (`suppliers` id'si) — yeni / güncellenen siparişte yazılır; eski siparişte YOK, bağsızsa `null`. */
   supplierId?: string | null;
   mikroCariKod?: string | null;
+  /** Yalnız Mikro alış faturasından türetilen SALT OKUNUR satırda dolu; `purchaseOrders`'ta karşılığı yoktur. */
+  gecmis?: GecmisAlisSatiri;
 }
+
+/** Listenin bir seferde çizdiği satır sayısı. */
+const SAYFA = 50;
 
 interface PurchasingModuleProps {
   /** GLOBAL döviz seçimi (2026-09-04): modül kendi lokal `kpiCurrency` state'ini
@@ -82,9 +90,13 @@ interface PurchasingModuleProps {
   exchangeRates?: Record<string, number> | null;
   prefillProduct?: { name: string; sku: string };
   onPrefillConsumed?: () => void;
+  /** Mikro alış faturalarından türetilmiş geçmiş alış satırları (sayfa türetir; bu modül fatura listesini okumaz). */
+  gecmisAlislar?: GecmisAlisSatiri[];
+  /** Rol Mikro alış faturasını okuyamıyor: satırlar yok sayılır, Mikro sekmesinde adet yerine not çizilir. */
+  gecmisAlisYetkisiz?: boolean;
 }
 
-export default function PurchasingModule({ currentLanguage, isAuthenticated, userRole, inventory = [], onNavigate, exchangeRates, prefillProduct, onPrefillConsumed, kpiCurrency: kpiCurrencyProp, setKpiCurrency: setKpiCurrencyProp }: PurchasingModuleProps) {
+export default function PurchasingModule({ currentLanguage, isAuthenticated, userRole, inventory = [], onNavigate, exchangeRates, prefillProduct, onPrefillConsumed, kpiCurrency: kpiCurrencyProp, setKpiCurrency: setKpiCurrencyProp, gecmisAlislar = [], gecmisAlisYetkisiz = false }: PurchasingModuleProps) {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [isAddingOrder, setIsAddingOrder] = useState(false);
 
@@ -106,8 +118,41 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     expectedDate: ms.tarih,
     notes: ms.satirAciklamasi
   })) as PurchaseOrder[];
-  
-  const activePurchaseOrders = poSourceTab === 'cetpa' ? purchaseOrders : mappedMikroSiparisler;
+
+  // Geçmiş alışlar: faturadan türeyen satır. Fatura mal alımının gerçekleştiğidir → «Teslim Alındı» (borç hesaplarında da kapalı).
+  const gecmisSatirlari: PurchaseOrder[] = (gecmisAlisYetkisiz ? [] : gecmisAlislar).map(g => ({
+    id: g.id,
+    orderNumber: g.numara,
+    supplier: g.tedarikci,
+    status: 'Teslim Alındı',
+    items: [],
+    ...(g.tutar !== undefined ? { totalAmount: g.tutar } : {}),
+    createdAt: g.tarih,
+    gecmis: g,
+  }));
+  /** Mikro sekmesinin listesi: alış siparişleri + geçmiş alışlar, tarih yeniden eskiye (tarihi çözülemeyen sonda). */
+  const mikroListesi = [...mappedMikroSiparisler, ...gecmisSatirlari]
+    .sort((a, b) => sayiSirala(zamanMs(a.createdAt), zamanMs(b.createdAt), true));
+
+  /** Mikro sekmesi salt okunurdur: satırların `purchaseOrders`'ta kaydı yok (sunucuda `updateDoc` upsert → hayalet belge). */
+  const saltOkunur = poSourceTab === 'mikro';
+  const activePurchaseOrders = saltOkunur ? mikroListesi : purchaseOrders;
+  const [incelenenFatura, setIncelenenFatura] = useState<MikroFaturaDetayVerisi | null>(null);
+
+  // Sekme adetleri ve açılış. `purchaseOrders` yalnız `isAuthenticated` iken okunur; ilk anlık görüntü gelmeden adet ve geçiş yok.
+  const [cetpaGeldi, setCetpaGeldi] = useState(false);
+  /** Açılış kuralı artık uygulanmaz: kullanıcı sekme seçti YA DA Cetpa'nın ilk anlık görüntüsü DOLU geldi (kural yalnız ilk
+   *  görüntüye bakar; sonradan boşalan liste sekmeyi değiştirmez). Otomatik geçiş yalnız 'mikro'ya gittiğinden, seçim yapılmadan
+   *  Cetpa'ya geri dönülemez — ikinci bir geçiş etkisiz kalır. */
+  const sekmeBelli = useRef(false);
+  const ilkGoruntuGeldi = useRef(false);
+  const sekmeSec = (sekme: 'cetpa' | 'mikro') => { sekmeBelli.current = true; setPoSourceTab(sekme); };
+  const cetpaBos = !isAuthenticated || (cetpaGeldi && purchaseOrders.length === 0);
+  const mikroDolu = mikroListesi.length > 0;
+  useEffect(() => {
+    if (sekmeBelli.current || !cetpaBos || !mikroDolu) return;
+    setPoSourceTab('mikro');
+  }, [cetpaBos, mikroDolu]);
 
   const [editingOrder, setEditingOrder] = useState<PurchaseOrder | null>(null);
   const [viewingOrder, setViewingOrder] = useState<PurchaseOrder | null>(null);
@@ -422,6 +467,9 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
           notes: newOrder.notes,
           createdAt: serverTimestamp()
         });
+        // Kayıt Cetpa listesine düşer. Pencere Mikro sekmesindeyken açıldıysa (uygulamada sipariş yokken ekran orada açılır)
+        // yeni sipariş görünsün diye Cetpa sekmesine geçilir; yoksa kullanıcı kaydı göremeyip ikinci kez açabilir.
+        sekmeSec('cetpa');
       } else {
         // Other roles → route through approval queue (eBA)
         await submitApprovalRequest({
@@ -466,6 +514,11 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
 
   const handleUpdateOrder = async () => {
     if (!editingOrder) return;
+    // Pencere açıkken kayıt listeden çıkmış olabilir (başka kullanıcı sildi): yazmak hayalet belge açardı.
+    if (!siparisListedeMi(purchaseOrders, editingOrder.id)) {
+      showValidationError(currentLanguage === 'tr' ? 'Bu sipariş artık listede yok.' : 'This order is no longer in the list.');
+      return;
+    }
     if (!(newOrder.supplier ?? '').trim()) {
       showValidationError(oc(currentLanguage).lutfen_tedarikci_adi_girin);
       return;
@@ -503,6 +556,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   };
 
   const handleUpdateStatus = async (orderId: string, newStatus: string) => {
+    if (!siparisListedeMi(purchaseOrders, orderId)) return;
     try {
       await updateDoc(doc(db, 'purchaseOrders', orderId), {
         status: newStatus,
@@ -541,7 +595,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       confirmLabel: oc(currentLanguage).sil,
       variant: 'danger',
     });
-    if (!ok) return;
+    if (!ok || !siparisListedeMi(purchaseOrders, id)) return;
     try {
       await deleteDoc(doc(db, 'purchaseOrders', id));
     } catch (error) {
@@ -557,7 +611,10 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
         id: doc.id,
         ...doc.data()
       })) as PurchaseOrder[];
+      if (!ilkGoruntuGeldi.current && ordersData.length > 0) sekmeBelli.current = true;
+      ilkGoruntuGeldi.current = true;
       setPurchaseOrders(ordersData);
+      setCetpaGeldi(true);
     }, (error) => {
       logFirestoreError(error, OperationType.LIST, 'purchaseOrders');
     });
@@ -574,11 +631,16 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     setSortConfig({ key, direction });
   };
 
+  // 50'lik gösterim: arama, durum süzgeci, sıralama ya da sekme değişince başa döner (render sırasında state ayarı).
+  const listeAnahtari = JSON.stringify([poSourceTab, searchTerm, statusFilter, sortConfig]);
+  const [gosterim, setGosterim] = useState({ anahtar: listeAnahtari, adet: SAYFA });
+  if (gosterim.anahtar !== listeAnahtari) setGosterim({ anahtar: listeAnahtari, adet: SAYFA });
+
   const filteredOrders = activePurchaseOrders.filter(order => {
     // Türkçe-duyarlı + null-korumalı arama (2026-08-30 canlı çökme +
     // 2026-08-31 code-review): eksik alan modülü düşürmesin, "istanbul"
     // sorgusu "İSTANBUL"u bulsun.
-    const matchesSearch = eslesir(searchTerm, order.orderNumber, order.supplier);
+    const matchesSearch = eslesir(searchTerm, order.orderNumber, order.supplier, order.gecmis?.belgeNo);
     const matchesStatus = statusFilter === 'All' || order.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -610,6 +672,9 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     // kıyaslayınca 0 döndürüyor, karşılaştırıcı geçişsiz oluyor ve [₺50, —, ₺100] azalan
     // sıralandığında ₺100 en altta kalıyordu. Sonucu `-fark` ile ÇEVİRME: bilinmeyen başa gelir.
     if (key === 'totalAmount') return sayiSirala(a.totalAmount, b.totalAmount, direction === 'desc');
+
+    // Mikro sekmesinde tarih METİN'dir: boş / çözülemeyen tarih iki yönde de sonda.
+    if (key === 'createdAt' && saltOkunur) return sayiSirala(zamanMs(a.createdAt), zamanMs(b.createdAt), direction === 'desc');
 
     if (key === 'createdAt') {
       aVal = a.createdAt && typeof (a.createdAt as { toDate?: () => Date }).toDate === 'function' ? (a.createdAt as { toDate: () => Date }).toDate() : (a.createdAt || 0);
@@ -661,6 +726,13 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     eta: oc(currentLanguage).son_tarih,
   };
 
+  /** Tarih sütunu: zaman damgası ya da metin tarih, aynı biçim; çözülemeyen '-'. Metin tarih YEREL gün olarak kurulur. */
+  const tarihMetni = (v: PurchaseOrder['createdAt']): string => {
+    const d = typeof v === 'string' ? gunBasi(v)
+      : typeof v === 'object' && v !== null && 'toDate' in v && typeof v.toDate === 'function' ? v.toDate() : null;
+    return d ? format(d, 'dd MMM yyyy', { locale: currentLanguage === 'tr' ? tr : undefined }) : '-';
+  };
+
   // ── Phase 44: ETA badge helper ────────────────────────────────────────────
   const getEtaBadge = (order: PurchaseOrder) => {
     const done = order.status === 'Teslim Alındı' || order.status === 'İptal Edildi';
@@ -704,18 +776,18 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             <div className="flex bg-gray-100/50 p-1 rounded-xl">
               <button
-                onClick={() => setPoSourceTab('cetpa')}
+                onClick={() => sekmeSec('cetpa')}
                 className={cn("px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2", poSourceTab === 'cetpa' ? "bg-white text-brand shadow-sm" : "text-gray-500 hover:text-gray-700")}
               >
                 <Package className="w-4 h-4" />
-                {currentLanguage === 'tr' ? 'Cetpa' : 'Cetpa'}
+                {currentLanguage === 'tr' ? 'Cetpa' : 'Cetpa'}{isAuthenticated && cetpaGeldi ? ` (${purchaseOrders.length})` : ''}
               </button>
               <button
-                onClick={() => setPoSourceTab('mikro')}
+                onClick={() => sekmeSec('mikro')}
                 className={cn("px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2", poSourceTab === 'mikro' ? "bg-white text-brand shadow-sm" : "text-gray-500 hover:text-gray-700")}
               >
                 <DollarSign className="w-4 h-4" />
-                {currentLanguage === 'tr' ? 'Mikro' : 'Mikro'}
+                {currentLanguage === 'tr' ? 'Mikro' : 'Mikro'}{gecmisAlisYetkisiz ? '' : ` (${mikroListesi.length})`}
               </button>
             </div>
             <button
@@ -734,8 +806,15 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
         // `|| 0` KALDIRILDI (2026-09-19): tutarı bilinmeyen sipariş toplama 0 olarak giriyor,
         // KPI "eksik ama dolu" bir rakam basıyordu. `ekranTutari` kısmi toplamı verir, hiç bilinen
         // yoksa NaN döner ve `kurCevir`/`paraYaz` zinciri '—' gösterir; sayaç da altta yazılır.
-        const alisTutar = toplaBilinen(activePurchaseOrders, o => o.totalAmount);
-        const totalTRY = ekranTutari(alisTutar);
+        // Mikro sekmesinde yalnız içinde bulunulan ayın (İstanbul) FATURA satırları toplanır; Mikro siparişleri girmez
+        // (faturalanmış sipariş ile faturası iki kez sayılmasın). Cetpa sekmesi bütün listeyi toplar.
+        const buAy = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date()).slice(0, 7);
+        const satirAyi = (v: PurchaseOrder['createdAt']) =>
+          typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 7) : ayAnahtari(v);
+        const toplanacak = saltOkunur ? gecmisSatirlari.filter(o => satirAyi(o.createdAt) === buAy) : purchaseOrders;
+        const alisTutar = toplaBilinen(toplanacak, o => o.totalAmount);
+        // Fatura okuyamayan rolde Mikro toplamı BİLİNMİYOR: ₺0 basılmaz.
+        const totalTRY = saltOkunur && gecmisAlisYetkisiz ? NaN : ekranTutari(alisTutar);
         // KUR UYDURMA YOK (2026-08-26). Eskiden `exchangeRates?.USD || 1` vardı:
         // kur gelmemişse TL tutar OLDUĞU GİBİ kalıp başına '$' konuyordu
         // (₺40.000 → "$40.000", ~38× şişkin). `kurCevir` kur yoksa null döner,
@@ -828,6 +907,14 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
         </div>
       </div>
 
+      {saltOkunur && gecmisAlisYetkisiz && (
+        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+          {currentLanguage === 'tr'
+            ? 'Mikro alış faturalarını görme yetkiniz yok; geçmiş alışlar listelenmiyor.'
+            : 'You are not allowed to view Mikro purchase invoices; past purchases are not listed.'}
+        </p>
+      )}
+
       {/* Orders List */}
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
@@ -844,13 +931,13 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {sortedOrders.map((order) => (
+              {sortedOrders.slice(0, gosterim.adet).map((order) => (
                 <tr key={order.id} className="hover:bg-gray-50/50 transition-colors group">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-2">
                       {/* Numarasız eski kayıtlar '#' basıyordu (2026-08-31) — SKU'ya düş. */}
                       <span className="text-sm font-bold text-gray-900">#{order.orderNumber || (order as unknown as { sku?: string }).sku || '—'}</span>
-                      <MikroPushButton
+                      {!saltOkunur && <MikroPushButton
                         compact
                         method="SatinAlmaTalepKaydetV2"
                         entityType="purchaseOrder"
@@ -865,7 +952,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                             requestedBy: order.supplier,
                           });
                         }}
-                      />
+                      />}
                     </div>
                   </td>
                   <td className="px-6 py-4">
@@ -887,7 +974,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   </td>
                   <td className="px-6 py-4">
                     <span className="text-xs text-gray-500">
-                      {typeof order.createdAt === 'object' && order.createdAt !== null && 'toDate' in order.createdAt && typeof order.createdAt.toDate === 'function' ? format(order.createdAt.toDate(), 'dd MMM yyyy', { locale: currentLanguage === 'tr' ? tr : undefined }) : '-'}
+                      {tarihMetni(order.createdAt)}
                     </span>
                   </td>
                   <td className="px-6 py-4">
@@ -900,6 +987,11 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                         order.status === 'İptal Edildi' ? 'İptal Edildi' : order.status
                       ) : order.status}
                     </span>
+                    {order.gecmis && (
+                      <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-50 text-emerald-700 whitespace-nowrap">
+                        {currentLanguage === 'tr' ? 'Mikro faturası' : 'Mikro invoice'}
+                      </span>
+                    )}
                   </td>
                   {/* Phase 44: ETA badge */}
                   <td className="px-4 py-4">
@@ -910,7 +1002,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
-                      {order.status === 'Taslak' && (
+                      {!saltOkunur && order.status === 'Taslak' && (
                         <button 
                           onClick={() => handleUpdateStatus(order.id, 'Beklemede')}
                           className="p-2 hover:bg-orange-50 rounded-xl text-orange-600 transition-all"
@@ -919,7 +1011,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                           <Clock className="w-4 h-4" />
                         </button>
                       )}
-                      {order.status === 'Beklemede' && (
+                      {!saltOkunur && order.status === 'Beklemede' && (
                         <button 
                           onClick={() => handleUpdateStatus(order.id, 'Sipariş Edildi')}
                           className="p-2 hover:bg-blue-50 rounded-xl text-blue-600 transition-all"
@@ -928,7 +1020,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                           <Package className="w-4 h-4" />
                         </button>
                       )}
-                      {order.status === 'Sipariş Edildi' && (
+                      {!saltOkunur && order.status === 'Sipariş Edildi' && (
                         <button 
                           onClick={() => handleUpdateStatus(order.id, 'Teslim Alındı')}
                           className="p-2 hover:bg-green-50 rounded-xl text-green-600 transition-all"
@@ -939,13 +1031,16 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                       )}
                       <button 
                         onClick={() => {
-                          setViewingOrder(order);
+                          // Geçmiş alış satırı sipariş durumlarına YAZILMAZ: faturanın kendi penceresi açılır.
+                          if (order.gecmis) setIncelenenFatura(order.gecmis.fatura);
+                          else setViewingOrder(order);
                         }}
                         className="p-2 hover:bg-blue-50 rounded-xl text-blue-500 transition-all"
                         title={oc(currentLanguage).incele}
                       >
                         <Eye className="w-4 h-4" />
                       </button>
+                      {!saltOkunur && (<>
                       <button 
                         onClick={() => {
                           setNewOrder({
@@ -970,6 +1065,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
+                      </>)}
                     </div>
                   </td>
                 </tr>
@@ -987,7 +1083,21 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
             </tbody>
           </table>
         </div>
+        {sortedOrders.length > gosterim.adet && (
+          <button
+            onClick={() => setGosterim(g => ({ ...g, adet: g.adet + SAYFA }))}
+            className="w-full py-3 text-xs font-bold text-brand border-t border-gray-100 hover:bg-gray-50"
+          >
+            {currentLanguage === 'tr'
+              ? `Daha fazla göster (${sortedOrders.length - gosterim.adet} kaldı)`
+              : `Show more (${sortedOrders.length - gosterim.adet} left)`}
+          </button>
+        )}
       </div>
+
+      {incelenenFatura && !gecmisAlisYetkisiz && (
+        <MikroFaturaDetay fatura={incelenenFatura} currentLanguage={currentLanguage} onClose={() => setIncelenenFatura(null)} />
+      )}
 
       {/* Add/Edit/View Order Modal */}
       <AnimatePresence>

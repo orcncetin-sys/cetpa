@@ -41,7 +41,7 @@ const KUME_BOS: ReadonlySet<string> = new Set<string>();
 /** Tam okunan giden e-Fatura — öteki fikstürler bunun üstüne yazar. */
 const fatura = (ek: Partial<MikroFatura> = {}): MikroFatura => ({
   id: FATURA_KIMLIK, cariKod: '120.01.0042', tarih: '2026-12-05', tutar: 12450.9, faturaNo: 'A-411', seri: 'A', faturasiz: false,
-  kdv: 2075.15, matrah: 10375.75, oran: 20, oranKarma: false, yon: 'giden', uuid: ETTN, ebelgeTuru: 0, subeNo: 0, ...ek,
+  kdv: 2075.15, matrah: 10375.75, oran: 20, oranKarma: false, yon: 'giden', uuid: ETTN, ebelgeTuru: 0, subeNo: 0, evrakTuru: 'satis', iade: false, ...ek,
 });
 
 const turet = (faturalar: MikroFatura[], kume: ReadonlySet<string> = KUME_BOS) => gidenEBelgeler(faturalar, CARI, kume);

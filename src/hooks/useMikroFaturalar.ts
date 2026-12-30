@@ -7,6 +7,7 @@ import { gibReddedildi } from '../lib/gibDurum';
 import { mikroFaturaAnahtari } from '../lib/mfKaynagi';
 import { faturasizMikroFaturaMi } from '../lib/faturasizSeri';
 import { guidAnahtari } from '../lib/ettn';
+import { faturaTuruEvraktan } from '../lib/faturaEvrakKosulu';
 
 /** Mikro faturası — istemci tarafı normalize edilmiş şekil.
  *  KAYNAK: `mikroFaturalar` koleksiyonu (server: /api/mikro/import/fatura-listesi).
@@ -39,6 +40,11 @@ export interface MikroFatura {
   oran: number | null;           // vergiPntr indeksinden; çözülemezse null
   oranKarma: boolean;            // true: faturada birden fazla KDV oranı var (ör. %10 + %20) — oran tek başına yanıltıcı
   yon: 'gelen' | 'giden';        // cha_tip 1=gelen(alış), 0=giden(satış)
+  /** Evrak tipinden fatura türü (`lib/faturaEvrakKosulu.faturaTuruEvraktan(cha_evrak_tip, cha_cinsi)`). `yon`un vekili DEĞİL.
+   *  `null` «fatura değil» demek değildir: belge evrak tipi taşımıyor olabilir — alan yalnız `=== 'alis'` sorusu için okunur. */
+  evrakTuru: 'satis' | 'alis' | null;
+  /** `cha_normal_Iade` = 1. Mikro'da iade faturası karşı yönün evrakıyla kesilir: iade işaretli alış evrakı alış DEĞİLDİR. */
+  iade: boolean;
   uuid?: string;                 // GİB belge kimliği (e-belge XML/PDF)
   /** Mikro `cha_belge_no` — GELEN faturada tedarikçinin fatura numarası; giden faturada boş olabilir (ne taşıdığı canlıda
    *  ölçülmedi). `undefined` = Mikro'da boş / null ya da dokümanda alan yok (şemada kolon yoksa hiç gelmez) → ekranda '—';
@@ -143,6 +149,8 @@ export function mapMikroFatura(id: string, x: Record<string, unknown>): MikroFat
     // durumu olmadığı için düzeltmesi tüm tüketicileri değiştirir — Açık İşler.
     yon:      Number(x.cha_tip ?? 0) === 1 ? 'gelen' : 'giden',
     faturasiz: faturasizMikroFaturaMi({ yon: Number(x.cha_tip ?? 0) === 1 ? 'gelen' : 'giden', seri }),
+    evrakTuru: faturaTuruEvraktan(x.cha_evrak_tip, x.cha_cinsi),
+    iade:     Number(x.cha_normal_Iade) === 1,
     // Şube no da BİLİNMEYEBİLİR: `?? 0` okunamayan şubeyi "şube 0" (merkez) yapıyordu ve
     // faturanın cirosu YANLIŞ şubenin P&L'ine yazılabiliyordu. NaN eşleşmez → o fatura hiçbir
     // şubeye eklenmez (SubeModule'ün "yanlış şubeye yazmaktansa görünür boşluk" kararı).
