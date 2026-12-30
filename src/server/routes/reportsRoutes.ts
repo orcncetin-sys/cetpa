@@ -20,9 +20,10 @@ import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
 import {
-  alisEvraki, cariNumarasi, cariSatiriMi, donemMaliyeti, faturaGunleriHaritasi, kimlikAnahtari, kodSirasi, metin, mikroGideri,
+  cariNumarasi, cariSatiriMi, donemMaliyeti, faturaGunleriHaritasi, kimlikAnahtari, kodSirasi, metin, mikroGideri,
   type KartKalemi, type KartSatiri,
 } from '../rapor/donemKarZarar.js';
+import { alisEvraki } from '../../lib/faturaEvrakKosulu.js';
 import { pasifMi } from '../mikro/stokKodGocuKuru.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';

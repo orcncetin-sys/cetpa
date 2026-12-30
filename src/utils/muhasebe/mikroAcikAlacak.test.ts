@@ -4,7 +4,8 @@
  */
 import { describe, it, expect, vi, afterAll, beforeAll } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { mikroAcikAlacaklar, VADE_GUNU } from './mikroAcikAlacak';
+import { mikroAcikAlacaklar, mikroAcikBorclar, VADE_GUNU } from './mikroAcikAlacak';
+import { faturaOdemeDurumlari, odemeleriDagit } from './faturaOdemeDurumu';
 import { useMikroTahsilat } from '../../hooks/useMikroTahsilat';
 
 type Belge = Record<string, unknown>;
@@ -147,6 +148,139 @@ describe('mikroAcikAlacaklar — vade (Europe/Istanbul)', () => {
   it('ay ve yıl sonu', () => {
     expect(kalem('2027-01-31', BUGUN).vade).toBe('2027-03-02');
     expect(kalem('2026-12-15', BUGUN).vade).toBe('2027-01-14');
+  });
+});
+
+// Şartname «Ödeme Takvimi» OT1–OT2 (30.12.2026): borç listesi, alacakla aynı gövde.
+/** Alış faturası (cinsi 6). */
+const F = (id: string, tutar: unknown, ek: Belge = {}) => satir(id, { cha_evrak_tip: 0, cha_cinsi: 6, cha_tip: 1, cha_meblag: tutar, ...ek });
+/** Gider faturası (cinsi 8). */
+const G = (id: string, tutar: unknown, ek: Belge = {}) => F(id, tutar, { cha_cinsi: 8, ...ek });
+/** Tedarikçiye ödeme. */
+const O = (id: string, tutar: unknown, ek: Belge = {}) => satir(id, { cha_evrak_tip: 35, cha_cinsi: 0, cha_tip: 0, cha_meblag: tutar, ...ek });
+
+const borc = (belgeler: Belge[], iadeler: string[] = []) => mikroAcikBorclar(belgeler, BUGUN, new Set(iadeler));
+const borclar = (belgeler: Belge[], iadeler: string[] = []) => borc(belgeler, iadeler).acikBorclar.map(b => [b.id, b.acik]);
+const YOK = { adet: 0, tutar: 0 };
+
+describe('mikroAcikBorclar — liste', () => {
+  it('ödenmemiş alış: bütün alanlar; tedarikçi belge no ayrı alanda', () => {
+    const sonuc = borc([F('f', 1000, { cha_tarihi: gun(1), cha_belge_no: ' TD-7 ', cha_aciklama: ' örnek ' })]);
+    expect(sonuc).toEqual({
+      acikBorclar: [{
+        id: 'f', cariKod: CARI, belgeNo: 'A-1', tedarikciBelgeNo: 'TD-7', aciklama: 'örnek', tarih: '2026-01-01', vade: '2026-01-31',
+        tutar: 1000, odenen: 0, acik: 1000, gecikmeGun: 15, tur: 'Alış faturası',
+      }],
+      hesaplanamayanCari: 0,
+      disarida: YOK,
+    });
+  });
+
+  it('kısmen ödenmiş: ödenen kısım düşülür, ilk tutar korunur', () => {
+    const liste = borc([F('f', 1000, { cha_tarihi: gun(1) }), O('o', 400, { cha_tarihi: gun(2) })]).acikBorclar;
+    expect(liste.map(b => [b.tutar, b.odenen, b.acik])).toEqual([[1000, 400, 600]]);
+  });
+
+  it('ödenmiş alış listede yok', () => {
+    expect(borc([F('f', 1000), O('o', 1000)])).toEqual({ acikBorclar: [], hesaplanamayanCari: 0, disarida: YOK });
+  });
+
+  it('iade işaretli alış evrakı (cinsi 6 ve 8) listede yok', () => {
+    const belgeler = [F('asil', 100, { cha_tarihi: gun(1) }), F('iade', 40, { cha_tarihi: gun(2) }), G('giderIade', 5, { cha_tarihi: gun(3) })];
+    expect(borclar(belgeler, ['iade', 'giderIade'])).toEqual([['asil', 100]]);
+  });
+
+  it('gider faturası listede, türü «Gider faturası»', () => {
+    expect(borc([G('g', 250)]).acikBorclar.map(b => [b.id, b.tur, b.acik])).toEqual([['g', 'Gider faturası', 250]]);
+  });
+
+  it('tedarikçi belge no boşsa alan tanımsız', () => {
+    expect(borc([F('f', 1, { cha_belge_no: '  ' })]).acikBorclar[0].tedarikciBelgeNo).toBeUndefined();
+  });
+
+  it('borç yönünde olmayan alış evrakı (cha_tip 0) borç sayılmaz', () => {
+    expect(borclar([F('ters', 100, { cha_tip: 0 })])).toEqual([]);
+  });
+
+  it('net alacaklı olduğumuz tedarikçi: bizim satışımız alışını düşer, kalan borç listede', () => {
+    expect(borclar([F('alis', 1000, { cha_tarihi: gun(1) }), B('satis', 300, { cha_tarihi: gun(2) })])).toEqual([['alis', 700]]);
+  });
+
+  it('liste gecikme günü azalan sıradadır', () => {
+    expect(borclar([F('yeni', 1, { cha_tarihi: gun(20), cha_kod: 'ORNEK-CARI-2' }), F('eski', 2, { cha_tarihi: gun(2) })]))
+      .toEqual([['eski', 2], ['yeni', 1]]);
+  });
+
+  it('hesaplanamayan carinin hiçbir kalemi listede ve «dışarıda»da yok, sayılır', () => {
+    expect(borc([F('f', 100), O('x', null), A('av', 5, { cha_tarihi: gun(11) })]))
+      .toEqual({ acikBorclar: [], hesaplanamayanCari: 1, disarida: YOK });
+  });
+});
+
+describe('mikroAcikBorclar — vade', () => {
+  const vade = (tarih: string) => borc([F('f', 1, { cha_tarihi: `${tarih}T00:00:00` })]).acikBorclar[0].vade;
+  it.each([
+    ['2026-01-01', '2026-01-31'],
+    ['2026-01-02', '2026-02-01'],
+    ['2028-01-30', '2028-02-29'],
+    ['2028-01-31', '2028-03-01'],
+    ['2027-01-31', '2027-03-02'],
+  ])('%s → %s', (tarih, beklenen) => { expect(vade(tarih)).toBe(beklenen); });
+});
+
+describe('mikroAcikBorclar — listeye girmeyen kalemler («dışarıda»)', () => {
+  it('açılış fişi, dekont, virman, cinsi 14 / 15 ve iade işaretli alış: tedarikçi carisinde sayılır, listede yok', () => {
+    const disi = (id: string, tutar: number, evrakTip: number, cinsi: number) =>
+      A(id, tutar, { cha_evrak_tip: evrakTip, cha_cinsi: cinsi, cha_tarihi: gun(11) });
+    const sonuc = borc([
+      F('f', 100, { cha_tarihi: gun(1) }),
+      disi('acilis', 0.1, 29, 0), disi('dekont', 0.2, 31, 0), disi('virman', 3, 33, 0),
+      disi('c14', 4, 0, 14), disi('c15', 5, 0, 15), F('iade', 6, { cha_tarihi: gun(12) }),
+    ], ['iade']);
+    expect(sonuc.acikBorclar.map(b => b.id)).toEqual(['f']);
+    expect(sonuc.disarida).toEqual({ adet: 6, tutar: 18.3 });
+  });
+
+  it('tutar AÇIK tutardır; alışı ödenmiş tedarikçide açılış fişinin kalanı sayılır', () => {
+    expect(borc([
+      F('f', 100, { cha_tarihi: gun(1) }),
+      A('acilis', 80, { cha_evrak_tip: 29, cha_tarihi: gun(2) }),
+      O('o', 130, { cha_tarihi: gun(3) }),
+    ])).toEqual({ acikBorclar: [], hesaplanamayanCari: 0, disarida: { adet: 1, tutar: 50 } });
+  });
+
+  it('hiç alışı olmayan müşterinin avansı sayılmaz', () => {
+    expect(borc([B('satis', 100, { cha_tarihi: gun(1) }), A('avans', 500, { cha_tarihi: gun(2) })]))
+      .toEqual({ acikBorclar: [], hesaplanamayanCari: 0, disarida: YOK });
+  });
+
+  it('yalnız iade işaretli alışı olan müşterinin avansı ve iadesi sayılmaz', () => {
+    expect(borc([A('avans', 500, { cha_tarihi: gun(1) }), F('iade', 40, { cha_tarihi: gun(2) })], ['iade']))
+      .toEqual({ acikBorclar: [], hesaplanamayanCari: 0, disarida: YOK });
+  });
+
+  it('cari hesabı olmayan alış satırı cariyi tedarikçi yapmaz', () => {
+    expect(borc([F('banka', 10, { cha_cari_cins: 2 }), A('avans', 500)]).disarida).toEqual(YOK);
+  });
+});
+
+describe('mikroAcikBorclar — ortak çekirdekle eşlik', () => {
+  const belgeler = [
+    F('f1', 100.55, { cha_tarihi: gun(1) }), G('g1', 70.1, { cha_tarihi: gun(2) }), F('f2', 200.45, { cha_tarihi: gun(3) }),
+    O('o', 130.3, { cha_tarihi: gun(4) }),
+  ];
+
+  it("cinsi 6'da açık tutar Faturalar'daki ödeme durumuyla aynı", () => {
+    const { durumlar } = faturaOdemeDurumlari(belgeler);
+    const liste = borc(belgeler).acikBorclar.filter(b => b.tur === 'Alış faturası');
+    expect(liste.map(b => [b.id, b.acik])).toEqual([['f2', durumlar.f2.acik]]);
+    expect(durumlar.f1.acik).toBe(0);
+  });
+
+  it("cinsi 8'de açık tutar `odemeleriDagit` ile aynı", () => {
+    const kalem = odemeleriDagit(belgeler).cariler.get(CARI)!.find(k => k.id === 'g1')!;
+    expect(borc(belgeler).acikBorclar.find(b => b.id === 'g1')!.acik).toBe(kalem.acikKurus / 100);
+    expect(kalem.acikKurus).toBe(4035);
   });
 });
 

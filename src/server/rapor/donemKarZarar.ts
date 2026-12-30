@@ -28,7 +28,7 @@ import { donemSuzgeci, type GgDonem } from '../../utils/muhasebe/gelirGider.js';
 import { faturaAnahtari, netCozumleri, type NetCozumleri } from '../../lib/stokFiyat.js';
 import { hareketSinifi, type HareketSinifi } from '../../lib/stokHareketSinifi.js';
 import { faturasizSeriMi } from '../../lib/faturasizSeri.js';
-import { evrakKodu } from '../../lib/faturaEvrakKosulu.js';
+import { alisEvraki, evrakKodu } from '../../lib/faturaEvrakKosulu.js';
 import { baslikMatrahi } from '../../lib/faturaMatrahi.js';
 import { cozulmusSatirNeti, iadeyiDus, katmanlariBirlestir, yuvarla, type FifoKatmani } from './stokMaliyetDokumu.js';
 
@@ -476,9 +476,6 @@ export interface MikroGideriGirdisi {
 
 type CariSatir = Record<string, unknown>;
 
-/** Alış yönlü (evrak tipi 0, `cha_tip` 1) verilen cinsten fatura satırı. */
-export const alisEvraki = (h: CariSatir, cinsi: number): boolean =>
-  evrakKodu(h.cha_evrak_tip) === 0 && evrakKodu(h.cha_cinsi) === cinsi && evrakKodu(h.cha_tip) === 1;
 /** Cari hesabı satırı: `cha_cari_cins` alanı yok ya da 0 (emsal: faturaOdemeDurumu). */
 export const cariSatiriMi = (h: CariSatir): boolean => h.cha_cari_cins === undefined || h.cha_cari_cins === null || evrakKodu(h.cha_cari_cins) === 0;
 /** Cari satırının numara anahtarı; sırası boş satır `null` (hiçbir şeyle eşleşmez). Biçim `faturaAnahtari` ile aynı: seri|sıra. */

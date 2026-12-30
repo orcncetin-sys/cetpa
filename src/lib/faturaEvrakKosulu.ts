@@ -36,6 +36,13 @@ export function faturaTuruEvraktan(evrakTip: unknown, cinsi: unknown): 'satis' |
 }
 
 /**
+ * ALIŞ yönlü (evrak tipi 0, `cha_tip` 1) verilen cinsten fatura satırı: 6 = mal alışı, 8 = masraf / hizmet (gider) faturası.
+ * Kullananlar: Gelir/Gider dönem hesabı (`server/rapor/donemKarZarar`, `reportsRoutes`) ve Ödeme Takvimi borç listesi.
+ */
+export const alisEvraki = (h: Readonly<Record<string, unknown>>, cinsi: number): boolean =>
+  evrakKodu(h.cha_evrak_tip) === 0 && evrakKodu(h.cha_cinsi) === cinsi && evrakKodu(h.cha_tip) === 1;
+
+/**
  * Anahtar katlaması — YALNIZ kod kimliği karşılaştırması (ekran metni değil): uyumluluk biçimi (NFKC; ör. Kelvin «K», uzun «ſ»),
  * Türkçe `İ` / `ı` → `i`, ASCII küçük harf, birleşik nokta (U+0307) ayıklanır.
  */

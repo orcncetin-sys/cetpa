@@ -3,7 +3,7 @@ const CariEkstrePanel = React.lazy(() => import('../components/CariEkstrePanel')
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Building2, Plus, Award, ShoppingCart, AlertTriangle, Search, Calendar,
-  X, Trash2, Phone, Mail, FileText, Edit2, CheckCircle2, BarChart3, Eye, Wallet, Clock,
+  X, Trash2, Phone, Mail, FileText, Edit2, BarChart3, Eye, Wallet, Clock,
 } from 'lucide-react';
 import { useModalErisilebilirlik } from '../hooks/useModalErisilebilirlik';
 import { Coins, Globe, ShieldAlert } from 'lucide-react';
@@ -11,7 +11,7 @@ import { SATIN_ALMA_MENU, type SatinAlmaSekmesi } from '../lib/satinAlmaMenu';
 const FiyatKarsilastirmaPanel = React.lazy(() => import('../components/FiyatKarsilastirmaPanel'));
 import SatinAlmaAjaniPanel from '../components/SatinAlmaAjaniPanel';
 import { db } from '../firebase';
-import { doc, updateDoc, addDoc, collection, deleteDoc, serverTimestamp, query, where, onSnapshot } from '../lib/dbClient';
+import { doc, updateDoc, addDoc, collection, deleteDoc, serverTimestamp, query, where, onSnapshot, isCollectionReady } from '../lib/dbClient';
 import { cn } from '../lib/utils';
 import UnauthorizedView from '../components/UnauthorizedView';
 import ReadOnlyBanner from '../components/ReadOnlyBanner';
@@ -19,6 +19,7 @@ import ModuleHeader from '../components/ModuleHeader';
 import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { Order, InventoryItem, Supplier, Lead } from '../types';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
+import OdemeTakvimi from '../components/satinAlma/OdemeTakvimi';
 import { gecmisAlislar } from '../utils/satinAlma/gecmisAlislar';
 import type { AlisSiparisiSatiri } from '../utils/satinAlma/alisSiparisiSatiri';
 import { skorkart, tedarikciHarcamasi, teslimSureleri, portalOzeti } from '../utils/satinAlma/tedarikciOzeti';
@@ -171,6 +172,9 @@ export default function SatinAlmaPage(props: Props) {
     () => (gecmisAlisYetkisiz ? [] : gecmisAlislar(mikroFaturalarSA, cariAdHaritasi)),
     [gecmisAlisYetkisiz, mikroFaturalarSA, cariAdHaritasi],
   );
+  // Ödeme Takvimi'nin fatura başlıkları (OT3) ve iade kimlikleri (OT1): liste cari hareketlerden kurulur, başlık bilgisi buradan.
+  const alisBasliklari = React.useMemo(() => mikroFaturalarSA.filter(f => f.yon === 'gelen'), [mikroFaturalarSA]);
+  const iadeKimlikleri = React.useMemo(() => new Set(mikroFaturalarSA.filter(f => f.iade).map(f => f.id)), [mikroFaturalarSA]);
   /** Karta tıklanınca açılan tedarikçi cari ekstresi (2026-08-28 isteği:
    *  "tedarikçilerde detaya gidemiyorum karta basınca"). */
   const [acikTedarikci, setAcikTedarikci] = useState<{ ad: string; cariKod?: string } | null>(null);
@@ -628,70 +632,18 @@ export default function SatinAlmaPage(props: Props) {
                   })()}
 
                   {/* ── Phase 134: Vendor Payment Schedule ── */}
-                  {purchasingSubTab === 'odeme-takvimi' && (() => {
-                    const openPOs = apPurchaseOrders.filter(acikTaahhut);
-                    if (openPOs.length === 0) return (
-                      <div className="text-center py-16 bg-white border border-gray-100 rounded-2xl">
-                        <CheckCircle2 size={40} className="mx-auto mb-3 text-emerald-200" />
-                        <p className="text-sm text-gray-400">{currentLanguage === 'tr' ? 'Bekleyen ödeme yok.' : 'No pending payments.'}</p>
-                      </div>
-                    );
-                    // Group by month using expectedDelivery or createdAt + 30 days
-                    type PayGroup = { month: string; pos: typeof openPOs; total: number };
-                    const groupMap: Record<string, PayGroup> = {};
-                    for (const po of openPOs) {
-                      const raw = (po as Record<string, unknown>).expectedDelivery ?? (po as Record<string, unknown>).createdAt;
-                      // Tarihi çözülemeyen PO plandan DÜŞER — eski "bugün+30" yedeği sahte kesinlikti (zaman.ts B tuzağı).
-                      let dueDate = zamanDate(raw);
-                      if (!dueDate) continue;
-                      // If no expected delivery, add 30 days to creation
-                      if (!(po as Record<string, unknown>).expectedDelivery) dueDate = new Date(dueDate.getTime() + 30 * 86400000);
-                      const key = ayAnahtari(dueDate);
-                      if (!key) continue;
-                      const label = dueDate.toLocaleString(currentLanguage === 'tr' ? 'tr-TR' : 'en-US', { month: 'long', year: 'numeric' });
-                      if (!groupMap[key]) groupMap[key] = { month: label, pos: [], total: 0 };
-                      groupMap[key].pos.push(po);
-                      groupMap[key].total += po.totalAmount || 0;
-                    }
-                    const groups = Object.entries(groupMap).sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v);
-                    const grandTotal = groups.reduce((s, g) => s + g.total, 0);
-                    // Başlık sayımı = plana GİREN PO'lar; tarihsiz olanlar (629'da düşenler) toplamda da yok, sayımda da olmamalı.
-                    const planlananAdet = groups.reduce((s, g) => s + g.pos.length, 0);
-                    const tarihsizAdet = openPOs.length - planlananAdet;
-                    const tarihsizNotu = tarihsizAdet > 0
-                      ? (currentLanguage === 'tr' ? ` · ${tarihsizAdet} tarihsiz plandan düştü` : ` · ${tarihsizAdet} undated excluded`)
-                      : '';
-                    return (
-                      <div className="space-y-4">
-                        <ModuleHeader
-                          title={currentLanguage === 'tr' ? 'Tedarikçi Ödeme Takvimi' : 'Vendor Payment Schedule'}
-                          subtitle={currentLanguage === 'tr' ? `${planlananAdet} açık sipariş · Toplam ${paraYaz(grandTotal, { ondalik: 0 })}${tarihsizNotu}` : `${planlananAdet} open POs · Total ${paraYaz(grandTotal, { ondalik: 0 })}${tarihsizNotu}`}
-                          icon={Calendar}
-                        />
-                        {groups.map(g => (
-                          <div key={g.month} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-                            <div className="px-5 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
-                              <span className="text-sm font-bold text-gray-700 capitalize">{g.month}</span>
-                              <span className="text-sm font-black text-brand">{fmtKpi(g.total,'full',0)}</span>
-                            </div>
-                            <div className="divide-y divide-gray-50">
-                              {g.pos.map(po => (
-                                <div key={po.id} className="flex items-center gap-4 px-5 py-3">
-                                  <div className="flex-1 min-w-0">
-                                    <p className="text-xs font-bold text-gray-800">{po.supplier || '—'}</p>
-                                  </div>
-                                  <span className={cn('text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0', SATIN_ALMA_DURUM_RENGI[gorunenDurum(po)])}>
-                                    {satinAlmaDurumMetni(gorunenDurum(po), po.status, currentLanguage)}
-                                  </span>
-                                  <span className="text-sm font-bold text-gray-800 flex-shrink-0">{fmtKpi((po.totalAmount || 0),'full',0)}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
+                  {purchasingSubTab === 'odeme-takvimi' && (
+                    <OdemeTakvimi
+                      currentLanguage={currentLanguage}
+                      userRole={userRole}
+                      siparisler={apPurchaseOrders}
+                      alisBasliklari={alisBasliklari}
+                      iadeKimlikleri={iadeKimlikleri}
+                      basliklarHazir={isCollectionReady('mikroFaturalar')}
+                      cariAdlari={cariAdHaritasi}
+                      fmtKpi={fmtKpi}
+                    />
+                  )}
                   {/* ── Phase 153: Supplier Lead Time Analysis ── */}
                   {purchasingSubTab === 'scorecard' && apPurchaseOrders.length > 0 && (() => {
                     const stats = teslimSureleri(apPurchaseOrders);

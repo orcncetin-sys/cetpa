@@ -60,7 +60,14 @@ export function koleksiyonAyarla(ad: string, satirlar: { id: string; veri: Recor
   koleksiyonlar.set(ad, satirlar);
 }
 
+/** `isCollectionReady` sahtesi: varsayılan HAZIR; `hazirlikAyarla(ad, false)` ile «ilk veri gelmedi» yapılır. */
+const hazirOlmayanlar = new Set<string>();
+export function hazirlikAyarla(ad: string, hazir: boolean): void {
+  if (hazir) hazirOlmayanlar.delete(ad); else hazirOlmayanlar.add(ad);
+}
+
 export function sifirla(): void {
+  hazirOlmayanlar.clear();
   dokumanlar.clear();
   dinleyiciler.clear();
   koleksiyonlar.clear();
@@ -70,6 +77,7 @@ export function sifirla(): void {
 /** `../lib/dbClient` yerine geçen modül gövdesi. Koleksiyon/sorgu abonelikleri `koleksiyonAyarla` ile
  *  verilen satırları (yoksa BOŞ) alır; doküman abonelikleri `yayinla` ile beslenir. */
 export const dbClientSahtesi = {
+  isCollectionReady: (ad: string): boolean => !hazirOlmayanlar.has(ad),
   doc: (_db: unknown, coll: string, id: string): SahteRef => ({ type: 'doc', coll, id, path: `${coll}/${id}` }),
   collection: (_db: unknown, path: string): SahteRef => ({ type: 'collection', path, id: path }),
   query: (target: SahteRef, ...constraints: unknown[]) => ({ type: 'query', coll: target.path ?? target.coll, constraints }),
