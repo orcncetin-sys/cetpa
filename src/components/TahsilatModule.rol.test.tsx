@@ -18,6 +18,7 @@ import { UserRole } from '../types';
 import { APP_ROLES } from '../lib/rbac';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
 import { authFetch } from '../services/authFetch';
+import { gunAnahtari } from '../utils/zaman';
 import { addDoc, updateDoc } from '../lib/dbClient';
 import { sifirla, koleksiyonAyarla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 
@@ -38,9 +39,13 @@ const ROLLER = Object.values(UserRole);
 const GECEN: UserRole[] = [UserRole.Admin, UserRole.Manager, UserRole.Accounting];
 const UC = '/api/mikro/tahsilat/kaydet';
 
+/** Vadesi GELMEMİŞ kayıt (bugünden 30 gün sonrası): ödeme sonrası durum beklentisi takvime bağlı kalmasın.
+ *  Sabit tarih yazılıyken vade geçince kayıt «Gecikmiş» oluyor ve «Kısmi Tahsilat» beklentisi düşüyordu. */
+const VADESI_GELMEMIS = gunAnahtari(new Date(Date.now() + 30 * 86_400_000)) ?? '';
+
 const KAYIT = {
   musteriAdi: 'Şahin Yapı', belgeTipi: 'Fatura', belgeNo: 'F-2026-001', toplamTutar: 1000, tahsilEdilen: 0,
-  vadeTarihi: '2026-12-31', faturaTarihi: '2026-10-01', durum: 'Bekliyor', notlar: '', faizOrani: 0, currency: 'TRY',
+  vadeTarihi: VADESI_GELMEMIS, faturaTarihi: '2026-10-01', durum: 'Bekliyor', notlar: '', faizOrani: 0, currency: 'TRY',
 };
 const bekle = async () => { await act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); }); };
 
