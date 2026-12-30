@@ -35,6 +35,11 @@ const satirlar = () => Array.from(document.querySelectorAll('tbody tr')).filter(
 const duzenle = (dugme: number) => fireEvent.click(within(satirlar()[0].querySelectorAll('td')[7] as HTMLElement).getAllByRole('button')[dugme]);
 const ekle = () => fireEvent.click(screen.getByRole('button', { name: 'Ekle' }));
 const yaz = (etiket: string, deger: string) => fireEvent.change(screen.getByLabelText(etiket), { target: { value: deger } });
+/** Cari alanı serbest metin almaz: yazılır ve listeden seçilir. */
+function cariSec(etiket: string, ad: string) {
+  yaz(etiket, ad);
+  fireEvent.mouseDown(screen.getByRole('option', { name: new RegExp(ad) }));
+}
 async function kaydet() {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Kaydet' })); });
 }
@@ -52,10 +57,11 @@ describe('kayıt gövdesi', () => {
   });
 
   it('yeni kayıt: boş yeni alan ve gizlenen ciro girdisi gövdede YOK; belge türü var', async () => {
+    koleksiyonAyarla('suppliers', [{ id: 's1', veri: { name: 'Örnek Satıcı' } }]);
     await ciz();
     ekle(); numaraYaz('ORN-9'); tutarYaz('50');
     yaz('Vade Tarihi', '2026-04-01');
-    yaz('Durum', 'Ciro Edildi'); yaz('Ciro Edilen', 'Örnek Satıcı'); yaz('Ciro Tarihi', '2026-02-09'); yaz('Durum', 'Aktif');
+    yaz('Durum', 'Ciro Edildi'); cariSec('Ciro Edilen', 'Örnek Satıcı'); yaz('Ciro Tarihi', '2026-02-09'); yaz('Durum', 'Aktif');
     await kaydet();
     expect(govde(addDoc)).toStrictEqual({
       checkNo: 'ORN-9', bankName: '', amount: 50, dueDate: '2026-04-01', drawer: '', belgeTuru: 'cek', type: 'Alınan', status: 'Aktif',
@@ -69,7 +75,7 @@ describe('kayıt gövdesi', () => {
     await ciz([dolu]);
     duzenle(dugme as number);
     await kaydet();
-    expect(govde(updateDoc)).toStrictEqual({ ...dolu, updatedAt: 'şimdi' });
+    expect(govde(updateDoc)).toStrictEqual({ ...dolu, alinanKisiCariKod: null, ciroEdilenCariKod: null, updatedAt: 'şimdi' });
     expect(addDoc).not.toHaveBeenCalled();
   });
 
@@ -78,7 +84,8 @@ describe('kayıt gövdesi', () => {
     duzenle(1);
     await kaydet();
     expect(govde(updateDoc)).toStrictEqual({
-      ...TEMEL, belgeTuru: 'cek', alinanKisi: null, not: null, ciroEdilen: null, ciroTarihi: null, updatedAt: 'şimdi',
+      ...TEMEL, belgeTuru: 'cek', alinanKisi: null, not: null, ciroEdilen: null, ciroTarihi: null,
+      alinanKisiCariKod: null, ciroEdilenCariKod: null, updatedAt: 'şimdi',
     });
   });
 

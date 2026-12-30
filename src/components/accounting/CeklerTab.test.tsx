@@ -26,7 +26,7 @@ function Duzenek({ kayitlar, dil }: { kayitlar: Check[]; dil: 'tr' | 'en' }) {
       t={ac(dil)} checks={kayitlar} displayedCekler={kayitlar} checkSearch="" setCheckSearch={bos}
       cekSortKey="dueDate" cekSortDir="asc" toggleCekSort={bos}
       showCheckModal={acik} setShowCheckModal={setAcik} editingCheck={duzenlenen} setEditingCheck={setDuzenlenen}
-      checkForm={form} setCheckForm={setForm} saveCheck={bos} deleteCheck={bos}
+      checkForm={form} setCheckForm={setForm} saveCheck={bos} deleteCheck={bos} cariler={[]} currentLanguage={dil}
     />
   );
 }
@@ -202,11 +202,11 @@ describe('form', () => {
   it('«Ekle» düzenlenen kaydı bırakır ve boş formla açar', async () => {
     ciz([kayit({ belgeTuru: 'senet', not: 'Örnek not' })]);
     duzenle(0, 1);
-    expect(screen.getByRole('heading', { name: 'Çekler — Hesabı Düzenle' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Çeki / Senedi Düzenle' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'İptal' }));
     await waitFor(() => expect(screen.queryByLabelText('Not')).toBeNull());
     ekle();
-    expect(screen.getByRole('heading', { name: 'Çekler — Ekle' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Çek / Senet Ekle' })).toBeInTheDocument();
     expect(alan('Not').value).toBe('');
     expect(alan('Belge Türü').value).toBe('cek');
   });

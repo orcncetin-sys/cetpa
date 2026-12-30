@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save } from 'lucide-react';
 import { type Check } from '../../types';
+import CariSecici, { type CariKaynagi } from '../ortak/CariSecici';
 import { SortHeader, formatTRY, exportCSV, type AccountingT } from './shared';
 import { alanMetni } from '../../utils/eksikAlan';
 import { gunBasi, tarihYaz } from '../../utils/zaman';
@@ -41,11 +42,15 @@ interface CeklerTabProps {
   setCheckForm: React.Dispatch<React.SetStateAction<CekFormu>>;
   saveCheck: () => void;
   deleteCheck: (id: string) => void;
+  /** Müşteriler + Mikro tedarikçileri + elle girilen tedarikçiler (seçici birleştirir). */
+  cariler: readonly CariKaynagi[];
+  currentLanguage: 'tr' | 'en';
 }
 
 export default function CeklerTab({
   t, checks, displayedCekler, checkSearch, setCheckSearch, cekSortKey, cekSortDir, toggleCekSort,
   showCheckModal, setShowCheckModal, editingCheck, setEditingCheck, checkForm, setCheckForm, saveCheck, deleteCheck,
+  cariler, currentLanguage,
 }: CeklerTabProps) {
   return (
     <>
@@ -173,7 +178,7 @@ export default function CeklerTab({
             <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowCheckModal(false)} />
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-white rounded-2xl shadow-2xl w-full max-w-md relative z-10 overflow-hidden">
               <div className="flex items-center justify-between p-5 border-b border-gray-100">
-                <h3 className="font-semibold text-gray-800">{t.cekler} — {editingCheck ? t.editAccount : t.add}</h3>
+                <h3 className="font-semibold text-gray-800">{editingCheck ? t.cek_baslik_duzenle : t.cek_baslik_ekle}</h3>
                 <button onClick={() => setShowCheckModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors"><X size={16} /></button>
               </div>
               <div className="p-5 space-y-3 max-h-[70vh] overflow-y-auto">
@@ -208,16 +213,18 @@ export default function CeklerTab({
                   </div>
                 </div>
                 {checkForm.status === 'Ciro Edildi' && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <>
                     <div>
                       <label htmlFor="cek-ciro-edilen" className="block text-xs font-medium text-gray-600 mb-1">{t.cek_ciro_edilen}</label>
-                      <input id="cek-ciro-edilen" type="text" value={checkForm.ciroEdilen} onChange={e => setCheckForm(prev => ({ ...prev, ciroEdilen: e.target.value }))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
+                      <CariSecici id="cek-ciro-edilen" ad={checkForm.ciroEdilen} kod={checkForm.ciroEdilenCariKod} cariler={cariler} dil={currentLanguage}
+                        onSec={(ciroEdilen, ciroEdilenCariKod) => setCheckForm(prev => ({ ...prev, ciroEdilen, ciroEdilenCariKod }))}
+                        kodsuzNotu={t.cek_cari_kodsuz} dahaFazlaMetni={t.cek_cari_daha_fazla} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
                     </div>
                     <div>
                       <label htmlFor="cek-ciro-tarihi" className="block text-xs font-medium text-gray-600 mb-1">{t.cek_ciro_tarihi}</label>
                       <input id="cek-ciro-tarihi" type="date" value={checkForm.ciroTarihi} onChange={e => setCheckForm(prev => ({ ...prev, ciroTarihi: e.target.value }))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
                     </div>
-                  </div>
+                  </>
                 )}
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">{t.bank2}</label>
@@ -239,7 +246,9 @@ export default function CeklerTab({
                 </div>
                 <div>
                   <label htmlFor="cek-kimden" className="block text-xs font-medium text-gray-600 mb-1">{t.cek_kimden_alindi}</label>
-                  <input id="cek-kimden" type="text" value={checkForm.alinanKisi} onChange={e => setCheckForm(prev => ({ ...prev, alinanKisi: e.target.value }))} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
+                  <CariSecici id="cek-kimden" ad={checkForm.alinanKisi} kod={checkForm.alinanKisiCariKod} cariler={cariler} dil={currentLanguage}
+                    onSec={(alinanKisi, alinanKisiCariKod) => setCheckForm(prev => ({ ...prev, alinanKisi, alinanKisiCariKod }))}
+                    kodsuzNotu={t.cek_cari_kodsuz} dahaFazlaMetni={t.cek_cari_daha_fazla} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
                 </div>
                 <div>
                   <label htmlFor="cek-not" className="block text-xs font-medium text-gray-600 mb-1">{t.cek_not}</label>

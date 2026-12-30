@@ -666,6 +666,7 @@ export interface Check { id: string; checkNo: string; bankName: string; amount: 
   /** Belgeyi veren; keşideci / borçludan farklı olabilir. Silinen metin alanı `null` yazılır (güncelleme birleştirir). */ alinanKisi?: string | null;
   not?: string | null;
   /** Ciro bilgisi yalnız durum «Ciro Edildi» iken doludur; tarih 'YYYY-AA-GG'. */ ciroEdilen?: string | null; ciroTarihi?: string | null;
+  /** Listeden seçilen carinin Mikro cari kodu (`alinanKisi` / `ciroEdilen` ile birlikte yazılır). */ alinanKisiCariKod?: string | null; ciroEdilenCariKod?: string | null;
   createdAt?: unknown; }
 export interface WaybillItem { productName: string; sku: string; quantity: number; unitPrice: number; taxRate: number; }
 export interface Waybill { id: string; waybillNo: string; invoiceNo?: string; party: string; date: string; items: WaybillItem[]; total?: number; status: 'Bekliyor' | 'Tamamlandı' | 'İptal'; type: 'giden' | 'gelen'; warehouseId?: string; createdAt?: unknown; }

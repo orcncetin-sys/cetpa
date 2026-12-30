@@ -25,6 +25,9 @@ export interface CekFormu {
   not: string;
   ciroEdilen: string;
   ciroTarihi: string;
+  /** Listeden seçilen carinin Mikro kodu; kodsuz cari / eski serbest ad → `''`. */
+  alinanKisiCariKod: string;
+  ciroEdilenCariKod: string;
 }
 
 /** `addDoc` / `updateDoc` gövdesi (zaman damgası çağıranda eklenir). Konmayan anahtar kayıttaki değeri korur. */
@@ -41,6 +44,8 @@ export interface CekKayitGovdesi {
   not?: string | null;
   ciroEdilen?: string | null;
   ciroTarihi?: string | null;
+  alinanKisiCariKod?: string | null;
+  ciroEdilenCariKod?: string | null;
 }
 
 const ALINAN_DURUMLARI: readonly CekDurumu[] = ['Aktif', 'Bankada', 'Ciro Edildi', 'Tahsil Edildi', 'İade'];
@@ -77,6 +82,7 @@ export function bosCekFormu(simdi: Date = new Date()): CekFormu {
   return {
     checkNo: '', bankName: '', amount: 0, dueDate: format(simdi, 'yyyy-MM-dd'), drawer: '', type: 'Alınan', status: 'Aktif',
     belgeTuru: 'cek', alinanKisi: '', not: '', ciroEdilen: '', ciroTarihi: '',
+    alinanKisiCariKod: '', ciroEdilenCariKod: '',
   };
 }
 
@@ -96,6 +102,8 @@ export function kayittanForma(c: Partial<Check>): CekFormu {
     not: alanMetni(c.not),
     ciroEdilen: alanMetni(c.ciroEdilen),
     ciroTarihi: alanMetni(c.ciroTarihi),
+    alinanKisiCariKod: alanMetni(c.alinanKisiCariKod),
+    ciroEdilenCariKod: alanMetni(c.ciroEdilenCariKod),
   };
 }
 
@@ -118,16 +126,19 @@ export function cekKayitGovdesi(form: CekFormu, duzenleme: boolean): CekKayitGov
   if (form.type) govde.type = form.type;
   if (form.status) govde.status = form.status;
 
-  const metinYaz = (alan: 'alinanKisi' | 'not' | 'ciroEdilen' | 'ciroTarihi', deger: string) => {
+  type MetinAlani = 'alinanKisi' | 'alinanKisiCariKod' | 'not' | 'ciroEdilen' | 'ciroEdilenCariKod' | 'ciroTarihi';
+  const metinYaz = (alan: MetinAlani, deger: string) => {
     const dolu = deger.trim();
     if (dolu) govde[alan] = dolu;
     else if (duzenleme) govde[alan] = null;
   };
   metinYaz('alinanKisi', form.alinanKisi);
+  metinYaz('alinanKisiCariKod', form.alinanKisiCariKod);
   metinYaz('not', form.not);
   if (form.status) {
     const ciro = form.status === 'Ciro Edildi';
     metinYaz('ciroEdilen', ciro ? form.ciroEdilen : '');
+    metinYaz('ciroEdilenCariKod', ciro ? form.ciroEdilenCariKod : '');
     metinYaz('ciroTarihi', ciro ? form.ciroTarihi : '');
   }
   return govde;

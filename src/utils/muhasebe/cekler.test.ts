@@ -33,7 +33,7 @@ describe('bosCekFormu', () => {
   it('bugünkü başlangıç değerleri; yalnız yeni metin alanları boş', () => {
     expect(bosCekFormu(SIMDI)).toEqual({
       checkNo: '', bankName: '', amount: 0, dueDate: '2026-03-05', drawer: '', type: 'Alınan', status: 'Aktif',
-      belgeTuru: 'cek', alinanKisi: '', not: '', ciroEdilen: '', ciroTarihi: '',
+      belgeTuru: 'cek', alinanKisi: '', not: '', ciroEdilen: '', ciroTarihi: '', alinanKisiCariKod: '', ciroEdilenCariKod: '',
     });
   });
   it('saat verilmezse bugünün tarihi', () => {
@@ -80,6 +80,7 @@ describe('kayittanForma', () => {
     expect(kayittanForma(ESKI)).toEqual({
       checkNo: 'ORN-1', bankName: 'Örnek Banka', amount: 100, dueDate: '2026-04-10', drawer: 'Örnek Borçlu',
       type: 'Alınan', status: 'Aktif', belgeTuru: 'cek', alinanKisi: '', not: '', ciroEdilen: '', ciroTarihi: '',
+      alinanKisiCariKod: '', ciroEdilenCariKod: '',
     });
   });
   it('yeni alanlar forma taşınır; `null` boş sayılır', () => {
@@ -119,6 +120,7 @@ describe('cekKayitGovdesi', () => {
     expect(g).toEqual({
       checkNo: 'ORN-1', bankName: 'Örnek Banka', amount: 100, dueDate: '2026-04-10', drawer: 'Örnek Borçlu',
       type: 'Alınan', status: 'Aktif', belgeTuru: 'cek', alinanKisi: null, not: null, ciroEdilen: null, ciroTarihi: null,
+      alinanKisiCariKod: null, ciroEdilenCariKod: null,
     });
     expect(cekKayitGovdesi(form({ not: '  ' }), DUZENLEME).not).toBeNull();
   });

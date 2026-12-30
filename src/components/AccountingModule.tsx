@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Papa from 'papaparse';
 import { eslesir } from '../utils/arama';
 import { parseTRNumber, parseTRDate } from '../utils/trParse';
@@ -442,6 +442,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [faturaDetay, setFaturaDetay] = useState<MikroFaturaDetayVerisi | null>(null);
   const [mikroSuppliers, setMikroSuppliers] = useState<Supplier[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  /** Çek formundaki cari seçicisinin kaynağı; sıra tekilleştirme sırasıdır (`cariSecenekleri`). */
+  const cekCarileri = useMemo(() => [...customers, ...mikroSuppliers, ...suppliers], [customers, mikroSuppliers, suppliers]);
   const [services, setServices] = useState<Service[]>([]);
   const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>([]);
   // Cari bakiyeleri (cariBalances) — Müşteri/Tedarikçi OLMAYAN ama bakiyesi olan
@@ -2255,6 +2257,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           editingCheck={editingCheck} setEditingCheck={setEditingCheck}
           checkForm={checkForm} setCheckForm={setCheckForm}
           saveCheck={saveCheck} deleteCheck={deleteCheck}
+          cariler={cekCarileri} currentLanguage={currentLanguage}
         />
       )}
 
