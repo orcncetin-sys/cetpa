@@ -10,7 +10,7 @@
  * `cid()` GETTER'dır (tembel): USER_SCOPED ve sınıfsız koleksiyonlarda kiracı sorgusu HİÇ
  * yapılmaz — eski davranış korunur (getUserCompanyId 60 sn önbellekli ama ilk çağrı DB'ye gider).
  */
-import { TENANT_COLLECTIONS as TENANT_LIST, USER_SCOPED_COLLECTIONS as USER_SCOPED_LIST, SERVER_ONLY_COLLECTIONS as SERVER_ONLY_LIST, DIS_ROL_SATIR_ALANI, DIS_ROL_YAZAMAZ, SAHIP_SATIR_ALANI, SUNUCU_TURETILEN_ALANLAR, SUNUCU_KAYNAK_DEGERLERI } from './collections';
+import { TENANT_COLLECTIONS as TENANT_LIST, USER_SCOPED_COLLECTIONS as USER_SCOPED_LIST, SERVER_ONLY_COLLECTIONS as SERVER_ONLY_LIST, DIS_ROL_SATIR_ALANI, DIS_ROL_YAZAMAZ, SAHIP_SATIR_ALANI, SUNUCU_TURETILEN_ALANLAR, SUNUCU_KAYNAK_DEGERLERI, KOLEKSIYON_SUNUCU_ALANLARI, SESLI_RET_KOLEKSIYONLARI } from './collections';
 import { STAFF_ROLES, type AppRole } from './rbac';
 import { MF_KIMLIK_ONEKI } from './mfKaynagi';
 
@@ -271,9 +271,10 @@ export async function kiraciDamgala(coll: string, gelen: Record<string, unknown>
   return data;
 }
 
-/** Sunucunun türettiği alanların adları (yoksa boş). Ad SQL'e gömülür → yalnız `[A-Za-z0-9_]` kabul edilir (fırlatır). */
+/** Sunucunun türettiği alanların adları (yoksa boş): `SUNUCU_TURETILEN_ALANLAR` ile `KOLEKSIYON_SUNUCU_ALANLARI` BİRLEŞİMİ.
+ *  Ad SQL'e gömülür → yalnız `[A-Za-z0-9_]` kabul edilir (fırlatır). */
 export function sunucuTuretilenAlanlar(coll: string): readonly string[] {
-  const alanlar = SUNUCU_TURETILEN_ALANLAR.get(coll) ?? [];
+  const alanlar = [...(SUNUCU_TURETILEN_ALANLAR.get(coll) ?? []), ...(KOLEKSIYON_SUNUCU_ALANLARI.get(coll) ?? [])];
   for (const a of alanlar) if (!/^[A-Za-z0-9_]+$/.test(a)) throw new Error(`SUNUCU_TURETILEN_ALANLAR: geçersiz alan adı '${a}'`);
   return alanlar;
 }
@@ -285,6 +286,17 @@ export function sunucuAlanlariniDusur(coll: string, data: Record<string, unknown
   const alanlar = sunucuTuretilenAlanlar(coll);
   if (alanlar.length === 0) return data;
   return Object.fromEntries(Object.entries(data).filter(([ad]) => !alanlar.some(a => ad === a || ad.startsWith(`${a}.`))));
+}
+
+/**
+ * Genel `/api/db` yazımı bu koleksiyonda sesli olarak reddedilmeli mi (collections.SESLI_RET_KOLEKSIYONLARI; saf)? `satirVar`
+ * false ise her gövde; true ise sunucu alanı (nokta yollu anahtar dâhil) taşıyan HAM istek gövdesi (cas'ta `set`).
+ */
+export function sesliRetGerekli(coll: string, hamGovde: unknown, satirVar: boolean): boolean {
+  if (!SESLI_RET_KOLEKSIYONLARI.has(coll)) return false;
+  if (!satirVar) return true;
+  const alanlar = sunucuTuretilenAlanlar(coll);
+  return Object.keys(hamGovde ?? {}).some(ad => alanlar.some(a => ad === a || ad.startsWith(`${a}.`)));
 }
 
 /**

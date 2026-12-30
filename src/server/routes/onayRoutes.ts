@@ -1,18 +1,32 @@
 /**
- * onayRoutes.ts — onay talebinin sunucu uçları (Onay Yönetimi C1a: SU1 aç, SU2 karar ver, SU3 listele).
+ * onayRoutes.ts — onay talebinin sunucu uçları (Onay Yönetimi C1a: SU1 aç, SU2 karar ver, SU3 listele; C2: SU4–SU6 satın alma).
  *
  *   • `POST /api/onay/talep` — damgaları (durum, talep eden, kiracı, zaman) sunucu yazar.
  *   • `POST /api/onay/:id/karar` — satır kilidi, geçiş tablosu, «kendi talebi» kuralı ve koşullu yazım TEK PG işleminde.
  *   • `GET /api/onay/talepler` — Yönetici / Müdür kiracının hepsini, öbür iç roller yalnız kendi talebini alır.
+ *   • `POST /api/satin-alma/siparis` — sipariş ve onay talebi TEK işlemde doğar.
+ *   • `POST /api/satin-alma/siparis/:id` — içerik güncellenir ve YENİ talep açılır (iptal edilmiş sipariş böyle geri alınır).
+ *   • `POST /api/satin-alma/siparis/:id/durum` — ilerletme ve iptal.
  *
- * Kural kararları `src/lib/onayKurali.ts`'tedir; burada kopyası yoktur. Yazım doğrudan SQL'dir (zaman alanları ISO dizesi).
+ * Satın alma siparişinde kilit sırası her yolda: önce onay talebi satırı, sonra sipariş satırı. Her UPDATE okunan durumu koşul
+ * olarak taşır; 0 satırda 409 ve işlemin TAMAMI geri alınır.
+ *
+ * Kural kararları `src/lib/onayKurali.ts` ve `src/lib/satinAlmaDurumu.ts`'tedir; burada kopyası yoktur. Yazım doğrudan SQL'dir (zaman alanları ISO dizesi).
  * Yayın ve denetim kaydı COMMIT'ten SONRA; denetim işlemin parçası değildir ve içerik (başlık, tutar, not) taşımaz.
  * Rotalar `express.json` ve `apiLimiter`'dan SONRA kayıtlıdır (server.ts).
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { kendiTalebineKararVerebilir, onayGecisiGecerli, onayKararRoluMu, onayOnceligi } from '../../lib/onayKurali.js';
-import { OnayKarariGovdesi, OnayTalebiGovdesi } from '../schemas.js';
+import type { DbOp } from '../../lib/rbac.js';
+import { duzenlenebilir, iptalEdilebilir, onayliMi, sonrakiDurum, SIPARIS_ACAN_ROLLER } from '../../lib/satinAlmaDurumu.js';
+import { satinAlmaTalebi, type TalepSiparisi } from '../../lib/satinAlmaTalebi.js';
+import { kurusaYuvarla } from '../../utils/para.js';
+import { yaziciyiIstegeBagla } from '../bakimKilidi.js';
+import { bakimKilidiMesaji } from '../mikro/arkaPlanIsi.js';
+import {
+  OnayKarariGovdesi, OnayTalebiGovdesi, SatinAlmaDurumGovdesi, SatinAlmaGuncellemeGovdesi, SatinAlmaSiparisGovdesi,
+} from '../schemas.js';
 
 interface Sorgu {
   query: (sql: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number | null }>;
@@ -27,6 +41,7 @@ export interface OnayRouteCtx {
   requireAuth: RequestHandler;
   requireMfaVerified: RequestHandler;
   requireStaff: RequestHandler;
+  requireCollectionAccess: (coll: string, op: DbOp) => RequestHandler;
   getUserRole: (uid: string) => Promise<string | null>;
   reqCompanyId: (req: Request) => Promise<string>;
   reqActor: (req: Request) => { uid: string; email: string };
@@ -43,12 +58,23 @@ const YANIT_ALANLARI = [
   'fileSize', 'requestedByUid', 'requestedBy', 'requestedByRole', 'decidedByUid', 'approvedBy', 'managerNote', 'createdAt', 'resolvedAt',
 ] as const;
 const HAVUZ_YOK = { success: false, error: 'Veritabanı yok.' } as const;
+const SIPARIS = 'purchaseOrders';
+const GECERSIZ_SIPARIS = { success: false, error: 'Sipariş bilgileri geçersiz.' } as const;
+/** `totalAmount` bu değerden küçük olmalı. */
+const TOPLAM_SINIRI = 1e12;
+
+type Veri = Record<string, unknown>;
+/** Yazılan bir belge: COMMIT'ten sonra yayınlanır. */
+interface Yazilan { coll: string; id: string; data: unknown }
+type SiparisIcerigi = ReturnType<typeof SatinAlmaGuncellemeGovdesi.parse>;
 
 /** İşlem içinde verilen ret: ROLLBACK edilir ve bu durum + sabit ileti yanıt olur. */
 class Ret extends Error {
   constructor(readonly durum: 403 | 404 | 409, ileti: string) { super(ileti); }
 }
 const bulunamadi = (): Ret => new Ret(404, 'Onay talebi bulunamadı.');
+const siparisBulunamadi = (): Ret => new Ret(404, 'Sipariş bulunamadı.');
+const siparisDegisti = (): Ret => new Ret(409, 'Sipariş bu sırada değişti. Listeyi yenileyin.');
 
 /** Tek PG işlemi: hata olursa ROLLBACK ve hata çağırana. */
 async function islemde<T>(havuz: OnayPgHavuzu, is: (client: Sorgu) => Promise<T>): Promise<T> {
@@ -73,6 +99,88 @@ async function gorunenAd(client: Sorgu, aktor: { uid: string; email: string }): 
   return typeof ad === 'string' && ad.trim() !== '' ? ad.trim() : aktor.email;
 }
 
+/** Siparişin `onay` bağı; yoksa ya da nesne değilse `null`. */
+const onayBagi = (s: Veri): Veri | null => (typeof s.onay === 'object' && s.onay !== null ? s.onay as Veri : null);
+const bagliTalepId = (s: Veri): string | null => {
+  const id = onayBagi(s)?.talepId;
+  return typeof id === 'string' && id !== '' ? id : null;
+};
+const acikMi = (t: Veri): boolean => t.status === 'pending' || t.status === 'in_review';
+
+/** Siparişin kiracı süzgeçli okuması; `kilitle` ise `FOR UPDATE`. Yoksa `null`. */
+async function siparisOku(client: Sorgu, id: string, cid: string, kilitle: boolean): Promise<Veri | null> {
+  const r = await client.query(
+    `SELECT data FROM docs WHERE coll = 'purchaseOrders' AND id = $1 AND data->>'companyId' = $2${kilitle ? ' FOR UPDATE' : ''}`,
+    [id, cid],
+  );
+  return r.rows.length ? r.rows[0].data as Veri : null;
+}
+
+/** Kilit sırası: önce bağlı talep satırı, sonra sipariş satırı. Bağ okuma ile kilit arasında değişmişse 409. */
+async function siparisVeTalebiKilitle(client: Sorgu, id: string, cid: string): Promise<{ siparis: Veri; talepId: string | null; talep: Veri | null }> {
+  const once = await siparisOku(client, id, cid, false);
+  if (!once) throw siparisBulunamadi();
+  const talepId = bagliTalepId(once);
+  let talep: Veri | null = null;
+  if (talepId !== null) {
+    const r = await client.query(
+      "SELECT data FROM docs WHERE coll = 'approvalRequests' AND id = $1 AND data->>'companyId' = $2 FOR UPDATE",
+      [talepId, cid],
+    );
+    if (r.rows.length) talep = r.rows[0].data as Veri;
+  }
+  const siparis = await siparisOku(client, id, cid, true);
+  if (!siparis) throw siparisBulunamadi();
+  if (bagliTalepId(siparis) !== talepId) throw siparisDegisti();
+  return { siparis, talepId, talep };
+}
+
+/** Siparişe koşullu yazım: `okunanDurum` hâlâ geçerliyse `silinen` alanlar düşer, `yama` üstüne yazılır. */
+async function siparisYaz(client: Sorgu, id: string, cid: string, okunanDurum: unknown, yama: Veri, silinen: string[] = []): Promise<Yazilan> {
+  const r = await client.query(
+    "UPDATE docs SET data = (data - $4::text[]) || $5::jsonb, updated_at = now() WHERE coll = 'purchaseOrders' AND id = $1 AND data->>'companyId' = $2 AND data->>'status' = $3 RETURNING data",
+    [id, cid, okunanDurum, silinen, JSON.stringify(yama)],
+  );
+  if (!r.rows.length) throw siparisDegisti();
+  return { coll: SIPARIS, id, data: r.rows[0].data };
+}
+
+/**
+ * SİSTEM KAPATMASI: bekleyen talep sistem notuyla `rejected` olur. Bu bir onaylayan kararı değildir: `approvedBy` ve
+ * `decidedByUid` yazılmaz, satırda varsa düşer (kimin yaptığı denetim kaydındadır).
+ */
+async function sistemKapatmasi(client: Sorgu, id: string, cid: string, okunanDurum: unknown, not: string): Promise<Yazilan> {
+  const yama = { status: 'rejected', resolvedAt: new Date().toISOString(), managerNote: not };
+  const r = await client.query(
+    "UPDATE docs SET data = (data - 'approvedBy' - 'decidedByUid') || $4::jsonb, updated_at = now() WHERE coll = 'approvalRequests' AND id = $1 AND data->>'companyId' = $2 AND data->>'status' = $3 RETURNING data",
+    [id, cid, okunanDurum, JSON.stringify(yama)],
+  );
+  if (!r.rows.length) throw siparisDegisti();
+  return { coll: KOLEKSIYON, id, data: r.rows[0].data };
+}
+
+/** Gövdeden siparişin içerik alanları; toplam sunucuda hesaplanır ve BİR kez yuvarlanır. Sınır dışı toplamda `null`. */
+function siparisIcerigi(g: SiparisIcerigi): (SiparisIcerigi & { totalAmount: number }) | null {
+  const totalAmount = kurusaYuvarla(g.items.reduce((t, k) => t + k.quantity * k.purchasePrice, 0));
+  return Number.isFinite(totalAmount) && totalAmount < TOPLAM_SINIRI ? { ...g, totalAmount } : null;
+}
+
+/** Siparişin onay talebini yazar (SD5 özeti + damgalar). */
+async function talepYaz(
+  client: Sorgu, talepId: string, siparisId: string, ozet: TalepSiparisi,
+  damga: { requestedByUid: string; requestedBy: string; requestedByRole: string; companyId: string; createdAt: string },
+): Promise<Yazilan> {
+  const alanlar = satinAlmaTalebi(ozet);
+  // Numarası olmayan eski kayıtta `payload`'a boş numara konmaz.
+  if (ozet.orderNumber === '') delete alanlar.payload.orderNumber;
+  const belge = {
+    type: 'purchase_order', ...alanlar, status: 'pending', ...damga,
+    kaynak: { tur: SIPARIS, kimlik: siparisId },
+  };
+  await client.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3)', [KOLEKSIYON, talepId, JSON.stringify(belge)]);
+  return { coll: KOLEKSIYON, id: talepId, data: belge };
+}
+
 export function onayRoutes(app: Express, C: OnayRouteCtx): void {
   const kapilar = [C.requireAuth, C.requireMfaVerified, C.requireStaff];
   /** Denetim işlemin parçası değildir: başarısızlığı yanıtı bozmaz. */
@@ -83,6 +191,21 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
     if (e instanceof Ret) { res.status(e.durum).json({ success: false, error: e.message }); return; }
     console.error(yol, e instanceof Error ? e.message : String(e));
     res.status(500).json({ success: false, error: ileti });
+  };
+  const yayinla = (yazilanlar: Yazilan[]): void => {
+    for (const y of yazilanlar) C.broadcastDocChange(y.coll, 'set', y.id, y.data);
+  };
+  /** Kalem yazan uçlar bakım kilidine uyar: kilit varken 423 verilir ve `true` döner; yoksa uç yazıcı olarak kaydolur. */
+  const bakimda = async (havuz: OnayPgHavuzu, res: Response): Promise<boolean> => {
+    const kilit = await yaziciyiIstegeBagla(havuz, `satin-alma:${randomUUID()}`, res);
+    if (kilit) res.status(423).json({ success: false, error: bakimKilidiMesaji(kilit) });
+    return kilit !== null;
+  };
+  /** Sipariş açan / düzenleyen rol kapısı; rol değilse 403 fırlatır. */
+  const siparisRolu = async (uid: string): Promise<string> => {
+    const rol = await C.getUserRole(uid);
+    if (rol === null || !SIPARIS_ACAN_ROLLER.includes(rol)) throw new Ret(403, 'Satın alma siparişi açma ve düzenleme yetkiniz yok.');
+    return rol;
   };
 
   app.post('/api/onay/talep', ...kapilar, async (req: Request, res: Response) => {
@@ -136,16 +259,22 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
       const cid = await C.reqCompanyId(req);
       // Rol işlemden ÖNCE okunur: satır kilidi tutulurken havuzdan ikinci bağlantı istenmez.
       const rol = await C.getUserRole(aktor.uid);
-      const belge = await islemde(havuz, async client => {
+      const { belge, siparisYazimi } = await islemde(havuz, async client => {
         const okunan = await client.query(
           "SELECT data FROM docs WHERE coll = 'approvalRequests' AND id = $1 AND data->>'companyId' = $2 FOR UPDATE",
           [id, cid],
         );
         if (!okunan.rows.length) throw bulunamadi();
-        const kayit = okunan.rows[0].data as { status?: unknown; requestedByUid?: unknown };
+        const kayit = okunan.rows[0].data as { status?: unknown; requestedByUid?: unknown; type?: unknown; kaynak?: { tur?: unknown; kimlik?: unknown } };
         if (!onayKararRoluMu(rol)) throw new Ret(403, 'Talebe yalnız Yönetici ya da Müdür karar verebilir.');
         if (!onayGecisiGecerli(kayit, karar)) throw new Ret(409, 'Talep bu duruma geçirilemez.');
-        if (kayit.requestedByUid === aktor.uid) {
+        // Siparişe bağlı satın alma talebi: karar AYNI işlemde siparişe işlenir.
+        const kaynakId = kayit.type === 'purchase_order' && kayit.kaynak?.tur === SIPARIS ? kayit.kaynak.kimlik : undefined;
+        const siparisId = typeof kaynakId === 'string' && KIMLIK.test(kaynakId) ? kaynakId : null;
+        const siparis = siparisId === null ? null : await siparisOku(client, siparisId, cid, true);
+        // Siparişi açan ve düzenleyen herkes «talep eden» sayılır.
+        const katki = siparis?.katkiUidler;
+        if (kayit.requestedByUid === aktor.uid || (Array.isArray(katki) && katki.includes(aktor.uid))) {
           // Kiracı = `companyId`, yoksa belge kimliği. Durum ve son giriş BAKILMAZ (davet edilmiş hesap da sayılır).
           const sayim = await client.query(
             "SELECT count(*)::int AS n FROM docs WHERE coll = 'users' AND COALESCE(NULLIF(data->>'companyId', ''), id) = $1 AND data->>'role' IN ('Admin', 'Manager') AND id <> $2",
@@ -154,6 +283,10 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           if (!kendiTalebineKararVerebilir({ rol, talepEdenMi: true, baskaYetkiliSayisi: Number(sayim.rows[0].n) })) {
             throw new Ret(403, 'Kendi talebinizi onaylayamazsınız.');
           }
+        }
+        const bagli = siparis !== null && bagliTalepId(siparis) === id && siparis.status === 'Taslak';
+        if (siparisId !== null && !bagli && karar !== 'rejected') {
+          throw new Ret(409, 'Bağlı sipariş onay beklemiyor; talep yalnız reddedilebilir.');
         }
         const sonuclandi = karar !== 'in_review';
         const yama = {
@@ -168,13 +301,177 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           [id, cid, kayit.status, JSON.stringify(yama)],
         );
         if (!yazilan.rows.length) throw new Ret(409, 'Talep bu sırada değişti. Listeyi yenileyin.');
-        return yazilan.rows[0].data;
+        const siparisYazimi = siparisId !== null && siparis !== null && bagli
+          ? await siparisYaz(client, siparisId, cid, siparis.status, {
+            ...(karar === 'approved' ? { status: 'Beklemede' } : karar === 'rejected' ? { status: 'İptal Edildi' } : {}),
+            onay: { ...onayBagi(siparis), durum: karar },
+            updatedAt: new Date().toISOString(),
+          })
+          : null;
+        return { belge: yazilan.rows[0].data, siparisYazimi };
       });
       C.broadcastDocChange(KOLEKSIYON, 'set', id, belge);
+      if (siparisYazimi) yayinla([siparisYazimi]);
       await denetle(req, 'Onay talebi karar verildi', `${id}: ${karar}, karar veren ${aktor.email || aktor.uid}`, cid);
       res.json({ success: true, status: karar });
     } catch (e) {
       hata(res, '[/api/onay/karar]', e, 'Karar kaydedilemedi.');
+    }
+  });
+
+  app.post('/api/satin-alma/siparis', ...kapilar, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const havuz = C.getPgPool();
+    if (!havuz) { res.status(503).json(HAVUZ_YOK); return; }
+    const cozum = SatinAlmaSiparisGovdesi.safeParse(req.body);
+    if (!cozum.success) { res.status(400).json(GECERSIZ_SIPARIS); return; }
+    const { istekKimligi, ...govde } = cozum.data;
+    const icerik = siparisIcerigi(govde);
+    if (!icerik) { res.status(400).json(GECERSIZ_SIPARIS); return; }
+    // Özet ham gövdeden değil şema çıktısından: anahtar sırası ve kırpma farkı yanlış ret üretmesin.
+    const istekOzeti = createHash('sha256').update(JSON.stringify(govde)).digest('hex');
+    try {
+      const aktor = C.reqActor(req);
+      const rol = await siparisRolu(aktor.uid);
+      const cid = await C.reqCompanyId(req);
+      if (await bakimda(havuz, res)) return;
+      const sonuc = await islemde(havuz, async client => {
+        // Tekrar anahtarı: aynı kiracı + anahtar istekleri sıraya girer (emsal: depo transferi).
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`satin-alma:${cid}:${istekKimligi}`]);
+        const tekrar = await client.query(
+          "SELECT id, data FROM docs WHERE coll = 'purchaseOrders' AND data->>'companyId' = $1 AND data->>'istekKimligi' = $2 LIMIT 1",
+          [cid, istekKimligi],
+        );
+        if (tekrar.rows.length) {
+          const eski = tekrar.rows[0].data as Veri;
+          if (eski.istekOzeti !== istekOzeti) {
+            throw new Ret(409, 'Bu sipariş önceki denemede kaydedildi. Listeyi yenileyip siparişi düzenleyin.');
+          }
+          return { id: String(tekrar.rows[0].id), talepId: bagliTalepId(eski), orderNumber: eski.orderNumber, yazilanlar: [] as Yazilan[] };
+        }
+        const id = randomUUID();
+        const talepId = randomUUID();
+        const orderNumber = `PO-${id.slice(0, 8).toUpperCase()}`;
+        const createdAt = new Date().toISOString();
+        const ad = await gorunenAd(client, aktor);
+        const talep = await talepYaz(client, talepId, id, { ...icerik, orderNumber },
+          { requestedByUid: aktor.uid, requestedBy: ad, requestedByRole: rol, companyId: cid, createdAt });
+        const belge = {
+          ...icerik, orderNumber, status: 'Taslak', onay: { talepId, durum: 'pending' }, istekKimligi, istekOzeti,
+          katkiUidler: [aktor.uid], createdByUid: aktor.uid, createdBy: ad, companyId: cid, createdAt,
+        };
+        await client.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3)', [SIPARIS, id, JSON.stringify(belge)]);
+        return { id, talepId, orderNumber, yazilanlar: [talep, { coll: SIPARIS, id, data: belge }] };
+      });
+      yayinla(sonuc.yazilanlar);
+      if (sonuc.yazilanlar.length) await denetle(req, 'Satın alma siparişi açıldı', `${sonuc.id}, talep ${sonuc.talepId}`, cid);
+      res.json({ success: true, id: sonuc.id, talepId: sonuc.talepId, orderNumber: sonuc.orderNumber });
+    } catch (e) {
+      hata(res, '[/api/satin-alma/siparis]', e, 'Sipariş açılamadı.');
+    }
+  });
+
+  app.post('/api/satin-alma/siparis/:id', ...kapilar, async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const havuz = C.getPgPool();
+    if (!havuz) { res.status(503).json(HAVUZ_YOK); return; }
+    const id = String(req.params.id);
+    if (!KIMLIK.test(id)) { hata(res, '[/api/satin-alma/siparis/:id]', siparisBulunamadi(), ''); return; }
+    const cozum = SatinAlmaGuncellemeGovdesi.safeParse(req.body);
+    if (!cozum.success) { res.status(400).json(GECERSIZ_SIPARIS); return; }
+    const icerik = siparisIcerigi(cozum.data);
+    if (!icerik) { res.status(400).json(GECERSIZ_SIPARIS); return; }
+    try {
+      const aktor = C.reqActor(req);
+      const rol = await siparisRolu(aktor.uid);
+      const cid = await C.reqCompanyId(req);
+      if (await bakimda(havuz, res)) return;
+      const sonuc = await islemde(havuz, async client => {
+        const { siparis, talepId: eskiId, talep: eski } = await siparisVeTalebiKilitle(client, id, cid);
+        // Bağlı talebi bulunamayan sipariş yalnız iptal edilmişse (geri alma) yeni taleple sürer.
+        if (onayBagi(siparis) && !eski && siparis.status !== 'İptal Edildi') throw new Ret(409, 'Bağlı talep bulunamadı.');
+        if (!duzenlenebilir(siparis)) throw new Ret(409, 'Bu sipariş artık düzenlenemez.');
+        if (siparis.status === 'Taslak' && eski && !acikMi(eski)) throw new Ret(409, 'Bağlı talep sonuçlanmış.');
+
+        const ad = await gorunenAd(client, aktor);
+        const simdi = new Date().toISOString();
+        const yazilanlar: Yazilan[] = [];
+        // Bekleyen eski talep kapanır (onaylayan açık penceresindeki ESKİ içeriğe karar veremez); sonuçlanmışa dokunulmaz.
+        if (eskiId !== null && eski && acikMi(eski)) {
+          yazilanlar.push(await sistemKapatmasi(client, eskiId, cid, eski.status, `Sipariş düzenlendi; yeni talep açıldı. (${ad})`));
+        }
+        const talepId = randomUUID();
+        const orderNumber = typeof siparis.orderNumber === 'string' ? siparis.orderNumber : '';
+        yazilanlar.push(await talepYaz(client, talepId, id, { ...icerik, orderNumber },
+          { requestedByUid: aktor.uid, requestedBy: ad, requestedByRole: rol, companyId: cid, createdAt: simdi }));
+
+        const silinen: string[] = [];
+        if (icerik.expectedDate === undefined) silinen.push('expectedDate');
+        if (icerik.notes === undefined) silinen.push('notes');
+        // Tedarikçi bağı ÇİFT olarak: gövdede biri varsa ikisi de gövdedeki gibi; ikisi de yoksa yalnız ad aynıysa korunur.
+        if (icerik.supplierId !== undefined || icerik.mikroCariKod !== undefined) {
+          if (icerik.supplierId === undefined) silinen.push('supplierId');
+          if (icerik.mikroCariKod === undefined) silinen.push('mikroCariKod');
+        } else if (typeof siparis.supplier !== 'string' || siparis.supplier.trim() !== icerik.supplier) {
+          silinen.push('supplierId', 'mikroCariKod');
+        }
+        const katki: unknown[] = Array.isArray(siparis.katkiUidler) ? siparis.katkiUidler : [];
+        yazilanlar.push(await siparisYaz(client, id, cid, siparis.status, {
+          ...icerik, status: 'Taslak', onay: { talepId, durum: 'pending' },
+          katkiUidler: katki.includes(aktor.uid) ? katki : [...katki, aktor.uid], updatedAt: simdi,
+        }, silinen));
+        return { talepId, yazilanlar };
+      });
+      yayinla(sonuc.yazilanlar);
+      await denetle(req, 'Satın alma siparişi güncellendi', `${id}, talep ${sonuc.talepId}`, cid);
+      res.json({ success: true, talepId: sonuc.talepId });
+    } catch (e) {
+      hata(res, '[/api/satin-alma/siparis/:id]', e, 'Sipariş güncellenemedi.');
+    }
+  });
+
+  app.post('/api/satin-alma/siparis/:id/durum', ...kapilar, C.requireCollectionAccess('purchaseOrders', 'write'), async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const havuz = C.getPgPool();
+    if (!havuz) { res.status(503).json(HAVUZ_YOK); return; }
+    const id = String(req.params.id);
+    if (!KIMLIK.test(id)) { hata(res, '[/api/satin-alma/durum]', siparisBulunamadi(), ''); return; }
+    const cozum = SatinAlmaDurumGovdesi.safeParse(req.body);
+    if (!cozum.success) { res.status(400).json({ success: false, error: 'Durum bilgisi geçersiz.' }); return; }
+    const { durum } = cozum.data;
+    try {
+      const aktor = C.reqActor(req);
+      const cid = await C.reqCompanyId(req);
+      const yazilanlar = await islemde(havuz, async client => {
+        const simdi = new Date().toISOString();
+        if (durum !== 'İptal Edildi') {
+          const siparis = await siparisOku(client, id, cid, true);
+          if (!siparis) throw siparisBulunamadi();
+          if (sonrakiDurum(siparis) !== durum) {
+            throw new Ret(409, onayliMi(siparis) ? 'Sipariş bu duruma geçirilemez.' : 'Onaylanmamış sipariş ilerletilemez.');
+          }
+          return [await siparisYaz(client, id, cid, siparis.status, { status: durum, updatedAt: simdi })];
+        }
+        const { siparis, talepId, talep } = await siparisVeTalebiKilitle(client, id, cid);
+        if (!iptalEdilebilir(siparis)) throw new Ret(409, 'Bu sipariş artık iptal edilemez.');
+        const yazilan: Yazilan[] = [];
+        const acik = talep !== null && acikMi(talep);
+        if (talepId !== null && talep && acik) {
+          yazilan.push(await sistemKapatmasi(client, talepId, cid, talep.status, `Sipariş iptal edildi. (${await gorunenAd(client, aktor)})`));
+        }
+        // Onaylı (ya da sonuçlanmış) talebin bağı olduğu gibi kalır; açık ya da bulunamayan talepte bağ «cancelled» olur.
+        const bagKapanir = acik || (talep === null && siparis.onay !== undefined && siparis.onay !== null);
+        yazilan.push(await siparisYaz(client, id, cid, siparis.status, {
+          status: durum, updatedAt: simdi,
+          ...(bagKapanir ? { onay: { ...onayBagi(siparis), durum: 'cancelled' } } : {}),
+        }));
+        return yazilan;
+      });
+      yayinla(yazilanlar);
+      await denetle(req, 'Satın alma siparişi durumu değişti', `${id}: ${durum}`, cid);
+      res.json({ success: true, status: durum });
+    } catch (e) {
+      hata(res, '[/api/satin-alma/durum]', e, 'Sipariş durumu değiştirilemedi.');
     }
   });
 

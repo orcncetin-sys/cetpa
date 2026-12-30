@@ -68,7 +68,7 @@ import {
   SAHIP_SATIR_ALANI,
   SUNUCU_TURETILEN_ALANLAR,
 } from "./src/lib/collections.js";
-import { kiraciWhere, kiraciDamgala, sunucuAlanKorumaSql, sunucuKorumaVar, sunucuTuretilenAlanlar, baskasininSahipKaydiMi, dokumanSahibiMi, sahiplikDenetimli, akisSatiriGorunur, akisKovalari, ayarSahibi, ayarAnahtari, ayarSatirlari, AYAR_AYRACI, satirAlani, ayrilmisKimlikMi, ayrilmisKimlikAdayi, sahipsizDurumKodu, akisOlayKarari, type KiraciKimligi } from './src/lib/tenantErisim.js';
+import { kiraciWhere, kiraciDamgala, sunucuAlanKorumaSql, sunucuKorumaVar, sunucuTuretilenAlanlar, sesliRetGerekli, baskasininSahipKaydiMi, dokumanSahibiMi, sahiplikDenetimli, akisSatiriGorunur, akisKovalari, ayarSahibi, ayarAnahtari, ayarSatirlari, AYAR_AYRACI, satirAlani, ayrilmisKimlikMi, ayrilmisKimlikAdayi, sahipsizDurumKodu, akisOlayKarari, type KiraciKimligi } from './src/lib/tenantErisim.js';
 import { esikBelgesiMi, onayLimitiDegisti } from './src/lib/muhasebeEsikleri.js';
 import { rolIcinMaskele, maskeyiGeriYukle, farkDegeriMaskele, ayarAdresAlaniDegisti } from './src/lib/sirMaske.js';
 import { kimlikYuzeyiKarari, KIMLIK_YUZEYI_RETLERI, ROL_OKUNAMADI_YANITI } from './src/lib/kimlikYuzeyi.js';
@@ -2366,11 +2366,20 @@ async function startServer() {
       return true;
     }
 
+    // SESLİ RET (şartname «Onay Yönetimi C2» SD3; küme ve yüklem: lib/collections + lib/tenantErisim.sesliRetGerekli): yanıt 409 ve
+    // hiçbir şey yazılmaz. Rolden bağımsız; yetki (`denied`) ve sahiplik kapılarından SONRA sorulur.
+    const sesliRet = (res: Response, coll: string, hamGovde: unknown, satirVar: boolean): boolean => {
+      if (!sesliRetGerekli(coll, hamGovde, satirVar)) return false;
+      res.status(409).json({ error: 'Bu kayıt bu yoldan yazılamaz. Sayfayı yenileyin.' });
+      return true;
+    };
+
     app.post('/api/db/:coll', dbLimiter, conditionalPublicLimiter, requireAuth, requireMfaVerified, dbJson, async (req: Request, res: Response) => {
       const coll = String(req.params.coll);
       if (!validColl(coll, res)) return;
       if (!validateCollectionWrite(coll, req.body, res)) return;
       if (await denied(req, res, coll, 'write')) return;
+      if (sesliRet(res, coll, req.body, false)) return;   // POST hep yeni satır açar
       try {
         const id = genDocId();
         let data = await injectTenant(req, coll, resolveSentinels(req.body ?? {}) as Record<string, unknown>);
@@ -2421,6 +2430,7 @@ async function startServer() {
           if (baskasininSahipKaydiMi(coll, before, (req as Request & { uid?: string }).uid || '')) { res.status(403).json({ error: 'Bu kayıt başka bir kullanıcıya ait.' }); return; }
           if (await yoneticiKaydiYazimEngeli(req, res, coll, realId, before, 'write')) return;   // `users` sahiplikDenetimli: bu blok hep koşar
           if (kendiKaydiniAcmaEngeli(req, res, coll, realId, rows.length > 0)) return;          // A4: rolsüz hesap kendi belgesini AÇAMAZ
+          if (sesliRet(res, coll, req.body, rows.length > 0)) return;
           // P4-2: maskeli (***REDACTED***) gelen gizli alan gerçek sırrı EZMEZ ve SİLMEZ — önceki değer geri konur (derin).
           incoming = maskeyiGeriYukle(coll, ham, before);
           if (await ayarYazimiEngeli(req, res, coll, incoming, before)) return;
@@ -2475,6 +2485,7 @@ async function startServer() {
         if (rows.length && !gorunur) { res.status(403).json({ error: 'Bu kayıt başka bir firmaya ait.' }); return; }
         if (await yoneticiKaydiYazimEngeli(req, res, coll, realId, before, 'write')) return;
         if (kendiKaydiniAcmaEngeli(req, res, coll, realId, rows.length > 0)) return;   // A4: rolsüz hesap kendi belgesini AÇAMAZ
+        if (sesliRet(res, coll, req.body, rows.length > 0)) return;
         // P4-2: maskeli gelen gizli alan gerçek sırrı EZMEZ ve SİLMEZ — önceki değer geri konur (derin; lib/sirMaske).
         const patch = maskeyiGeriYukle(coll, resolveSentinels(req.body ?? {}) as Record<string, unknown>, before);
         if (await ayarYazimiEngeli(req, res, coll, patch, before)) return;
@@ -2560,6 +2571,8 @@ async function startServer() {
       // SAHİPLİK ALANLARI artırılamaz (2026-10-02): `companyId` / `userId` / satır sahibi alanı sayıya çevrilirse doküman
       // sahipsizleşir ya da başka bir kapsamın "etiketsiz" kaydı gibi görünür.
       if (SAHIPLIK_ALANLARI.has(field)) return res.status(400).json({ error: 'Bu alan artırılamaz.' });
+      // Koleksiyona özel sunucu alanları yalnız kendi koleksiyonunda artırılamaz (collections.KOLEKSIYON_SUNUCU_ALANLARI).
+      if (sunucuTuretilenAlanlar(coll).includes(field)) return res.status(400).json({ error: 'Bu alan artırılamaz.' });
       if (await denied(req, res, coll, 'write', id)) return;
       try {
         // Sahiplik kontrolü
@@ -2613,6 +2626,7 @@ async function startServer() {
           return sahipsizYanit(req, res, coll);
         }
         if (await yoneticiKaydiYazimEngeli(req, res, coll, id, rows[0].data as Record<string, unknown>, 'write')) return;
+        if (sesliRet(res, coll, set, true)) return;
         // KİRACI SINIRI (2026-08-25 denetimi): CAS'in `set` gövdesi POST/PUT/PATCH
         // gibi keyfi alan yazar, ama o üçünün aksine `pinProtectedUserFields`ten
         // GEÇMİYORDU. Üstteki `guardRoleEscalation` yalnız 'role' alanına bakar
@@ -4626,9 +4640,10 @@ async function startServer() {
   });
 
   // Onay talepleri (Onay Yönetimi C1a): `POST /api/onay/talep`, `POST /api/onay/:id/karar`, `GET /api/onay/talepler`.
+  // Satın alma siparişi (C2): `POST /api/satin-alma/siparis`, `…/:id`, `…/:id/durum` (sipariş onay talebiyle birlikte doğar).
   // KONUM: express.json + apiLimiter'dan SONRA. Ayrıntı: routes/onayRoutes.ts.
   onayRoutes(app, {
-    getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireStaff, getUserRole, reqCompanyId, reqActor,
+    getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireStaff, requireCollectionAccess, getUserRole, reqCompanyId, reqActor,
     writeAuditLog, broadcastDocChange,
   });
 

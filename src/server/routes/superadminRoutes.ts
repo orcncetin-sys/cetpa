@@ -84,7 +84,7 @@ export function superadminRoutes(app: Express, C: SuperadminRouteCtx): void {
   /** Otomatik SAS çöp temizliği (2026-08-31 canlı bulgu: dedup'sız auto-reorder
    *  2218 numarasız/tedarikçisiz taslak yazmıştı). YALNIZ makine imzalı kayıtları
    *  siler: source='auto-reorder' AND status='Taslak'. Elle açılan taslaklar
-   *  source taşımadığından kapsam DIŞI. Varsayılan dry-run — silme için gövdede
+   *  source taşımadığından kapsam DIŞI. Onaya gönderilmiş taslak (`onay` alanı var) silinmez. Varsayılan dry-run — silme için gövdede
    *  { dryRun: false } gönderilmeli. Kayıtlar yeniden üretilebilir (Otomatik SAS
    *  düğmesi, artık dedup'lı) — geri dönüşü olan bir temizliktir. */
   app.post('/api/superadmin/temizlik/auto-reorder-taslak',
@@ -93,7 +93,7 @@ export function superadminRoutes(app: Express, C: SuperadminRouteCtx): void {
       const pool = C.getPgPool();
       if (!pool) return res.status(503).json({ success: false, error: 'PG yok (Firestore fallback) — bu temizlik yalnız PG üzerinde çalışır.' });
       const dryRun = (req.body as { dryRun?: boolean } | undefined)?.dryRun !== false;
-      const KOSUL = `coll = 'purchaseOrders' AND data->>'source' = 'auto-reorder' AND data->>'status' = 'Taslak'`;
+      const KOSUL = `coll = 'purchaseOrders' AND data->>'source' = 'auto-reorder' AND data->>'status' = 'Taslak' AND NOT (data ? 'onay')`;
       try {
         if (dryRun) {
           const r = await pool.query(`SELECT COUNT(*)::int AS n FROM docs WHERE ${KOSUL}`);

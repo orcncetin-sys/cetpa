@@ -323,7 +323,7 @@ else
   # `xRoutes(app, ...)` cagrisiyla kaydolur ve o cagri zincirde yanlis yere
   # konabilir. 2026-08-24'te kirilan yalniz mikro grubuydu; digerleri dogruydu
   # ve tek sondali kontrol bu farki goremezdi.
-  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu /api/istemci-hatasi /api/banka/ekstre-ice-aktar /api/onay/talep /api/onay/00000000-0000-4000-8000-000000000000/karar}"
+  BODY_PROBES="${VERIFY_BODY_PROBE:-/api/mikro/gelen-fatura/kabul /api/tracking/fedex /api/ops/watchdog/run /api/dynamics/export/siparis /api/superadmin/tenants/test/status /api/parasut/import/stok /api/ai/lead-score /api/shopify/sync /api/shopify/baglanti /api/iyzico/payment-link /api/email/send /api/magaza-panel/yetki-kodu /api/magaza-talepleri/mt-00000000000000000000000000000000/durum /api/magaza-talepleri/mt-00000000000000000000000000000000/kalem-teslim /api/magaza-talepleri/mt-00000000000000000000000000000000/bildirim-gonder /api/magaza-talepleri /api/magaza-talepleri/mt-00000000000000000000000000000000/icerik /api/magaza-talepleri/mt-00000000000000000000000000000000/sil /api/magaza-bayi/yetki-kodu /api/istemci-hatasi /api/banka/ekstre-ice-aktar /api/onay/talep /api/onay/00000000-0000-4000-8000-000000000000/karar /api/satin-alma/siparis /api/satin-alma/siparis/00000000-0000-4000-8000-000000000000 /api/satin-alma/siparis/00000000-0000-4000-8000-000000000000/durum}"
   for BODY_PROBE in $BODY_PROBES; do
     PCODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
       -X POST -H 'Content-Type: application/json' --data-binary '{bozuk' \
@@ -493,6 +493,21 @@ POST|/api/onay/00000000-0000-4000-8000-000000000000/karar"
       *)   fail "onay ucu sondası beklenmedik yanıt: $OKOD ($OYONTEM $OYOL; 200/400/403 = kimlik kapısı zincirde değil)" ;;
     esac
   done <<<"$ONAY_SONDALARI"
+
+  # 4d-7) SATIN ALMA SİPARİŞİ UÇLARI KAYITLI MI? (aç, güncelle, durum)
+  #
+  # 4d-6 ile aynı gerekçe: rota modülünde kayıtlı (`onayRoutes(app, …)`). Üçü de düz POST; geçerli `{}` gövdeyle sorulur.
+  # Kimliksiz: 401 = kayıtlı ve kimlik kapısı arkasında · 404 = uç YOK. Kayıt okumaz / yazmaz; kimlik hiçbir siparişe karşılık gelmez.
+  for SYOL in /api/satin-alma/siparis /api/satin-alma/siparis/00000000-0000-4000-8000-000000000000 /api/satin-alma/siparis/00000000-0000-4000-8000-000000000000/durum; do
+    SKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+      -X POST -H 'Content-Type: application/json' --data-binary '{}' "$BASE_URL$SYOL" 2>/dev/null || echo 000)
+    case "$SKOD" in
+      401) pass "satın alma ucu kayıtlı ve kimlik kapısı arkasında: POST $SYOL (kimliksiz -> 401)" ;;
+      404) fail "SATIN ALMA UCU KAYITLI DEĞİL: POST $SYOL -> 404 (server.ts: onayRoutes(app, …) çağrısı / uç adı)" ;;
+      429) fail "POST $SYOL -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+      *)   fail "satın alma ucu sondası beklenmedik yanıt: $SKOD (POST $SYOL; 200/400/403 = kimlik kapısı zincirde değil)" ;;
+    esac
+  done
 
   # 4e) TARAYICI HATA BİLDİRİMİ UÇLARI KAYITLI MI? (YY-1.1, 12.12.2026 — «yazıldı ama bağlanmadı» sondası)
   #

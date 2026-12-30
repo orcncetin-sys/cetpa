@@ -83,8 +83,6 @@ interface Props {
   setP551SelSupplier: React.Dispatch<React.SetStateAction<string>>;
   p567Ratings: Record<string, Record<string, number>>;
   saveSupplierRating: (supplierId: string, criteriaKey: string, score: number) => void;
-  p578Threshold: number;
-  setP578Threshold: React.Dispatch<React.SetStateAction<number>>;
 
   p608SelProduct: string;
   setP608SelProduct: React.Dispatch<React.SetStateAction<string>>;
@@ -125,7 +123,6 @@ export default function SatinAlmaPage(props: Props) {
     quickPOProduct, setQuickPOProduct,
     p551SelSupplier, setP551SelSupplier,
     p567Ratings, saveSupplierRating,
-    p578Threshold, setP578Threshold,
     p608SelProduct, setP608SelProduct, p608Quotes, setP608Quotes, p608ShowForm, setP608ShowForm, p608Draft, setP608Draft,
     p612Budgets, setP612Budgets, p612ShowForm, setP612ShowForm, p612Draft, setP612Draft,
     p627Risks, setP627Risks, p627ShowForm, setP627ShowForm, p627Draft, setP627Draft,
@@ -270,6 +267,7 @@ export default function SatinAlmaPage(props: Props) {
                       <PurchasingModule
                         currentLanguage={currentLanguage}
                         isAuthenticated={!!user && hasFullAccess('satin-alma')}
+                        siparisOkuyabilir={!!user && isAllowed(APP_ROLES.find(r => r === userRole) ?? null, 'purchaseOrders', 'read')}
                         userRole={userRole}
                         inventory={inventory}
                         orders={orders}
@@ -997,58 +995,6 @@ export default function SatinAlmaPage(props: Props) {
                       </motion.div>
                     );
                   })()}
-                  {/* ── Phase 578: Satın Alma Onay İş Akışı ────────────────────────────── */}
-                  {purchasingSubTab === 'pos' && (() => {
-                    const tr578 = currentLanguage === 'tr';
-                    const pendingApproval = apPurchaseOrders.filter(po =>
-                      po.status === 'Bekliyor Onay' || (po.status === 'Taslak' && (po.totalAmount||0) >= p578Threshold)
-                    );
-                    if (pendingApproval.length === 0 && !hasFullAccess('satin-alma')) return null;
-                    return (
-                      <div className="apple-card p-5">
-                        <div className="flex items-center justify-between mb-3">
-                          <h4 className="font-bold text-sm text-gray-900">{tr578?'✅ Onay İş Akışı':'✅ Approval Workflow'}</h4>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-gray-500">{tr578?'Eşik:':'Threshold:'}</span>
-                            <input type="number" value={p578Threshold} onChange={e=>setP578Threshold(Number(e.target.value))} className="apple-input px-2 py-1 text-xs w-24 text-right" />
-                            <span className="text-xs text-gray-500">₺</span>
-                          </div>
-                        </div>
-                        {pendingApproval.length === 0 ? (
-                          <p className="text-center py-4 text-gray-400 text-xs">{tr578?`${paraYaz(p578Threshold, { ondalik: 0 })} ve üzeri onay bekleyen PO yok.`:`No POs awaiting approval above ${paraYaz(p578Threshold, { ondalik: 0 })}.`}</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {pendingApproval.map(po => (
-                              <div key={po.id} className="flex items-center justify-between bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
-                                <div>
-                                  <p className="font-bold text-sm text-gray-800">PO #{po.orderNumber}</p>
-                                  <p className="text-xs text-gray-500">{po.supplier} — <span className="font-bold text-amber-700">{paraYaz(po.totalAmount)}</span></p>
-                                </div>
-                                {hasFullAccess('satin-alma') && (
-                                  <div className="flex gap-2">
-                                    <button onClick={async()=>{
-                                      await updateDoc(doc(db,'purchaseOrders',po.id),{status:'Onaylandı'});
-                                      toast(tr578?'PO onaylandı.':'PO approved.','success');
-                                    }} className="text-xs font-bold bg-green-100 text-green-700 hover:bg-green-200 px-3 py-1 rounded-full transition-colors">
-                                      {oc(tr578).onayla}
-                                    </button>
-                                    <button onClick={async()=>{
-                                      await updateDoc(doc(db,'purchaseOrders',po.id),{status:'İptal Edildi'});
-                                      toast(tr578?'PO reddedildi.':'PO rejected.','warning');
-                                    }} className="text-xs font-bold bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1 rounded-full transition-colors">
-                                      {oc(tr578).reddet}
-                                    </button>
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <p className="text-[10px] text-gray-400 mt-2">* {tr578?`Eşik tutarının üzerindeki PO'lar onay bekleyen listesine eklenir.`:`POs above the threshold require explicit approval.`}</p>
-                      </div>
-                    );
-                  })()}
-
                   {/* ── Phase 608: Tedarikçi Fiyat Karşılaştırması ───────────────────── */}
                   {purchasingSubTab === 'suppliers' && (() => {
                     const tr608 = currentLanguage === 'tr';

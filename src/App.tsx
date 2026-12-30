@@ -1950,8 +1950,6 @@ function AppContent() {
   const [p574ValMethod, setP574ValMethod] = useState<'cost'|'retail'|'weighted'>('cost');
   // ── Phase 575: Customer Returns & Complaints ──────────────────────────────
   // ── Phase 576: Supply Chain KPI Dashboard ─────────────────────────────────
-  // ── Phase 578: PO Approval Workflow ──────────────────────────────────────
-  const [p578Threshold, setP578Threshold] = useState(25000);
   // ── Phase 579: Batch/Serial Number Tracking ───────────────────────────────
   const [p579ShowForm, setP579ShowForm] = useState(false);
   const [p579Draft, setP579Draft] = useState({sku:'',productName:'',batchNo:'',expiryDate:'',qty:'',location:''});
@@ -5903,8 +5901,6 @@ function AppContent() {
                 setP551SelSupplier={setP551SelSupplier}
                 p567Ratings={p567Ratings}
                 saveSupplierRating={saveSupplierRating}
-                p578Threshold={p578Threshold}
-                setP578Threshold={setP578Threshold}
                 p608SelProduct={p608SelProduct}
                 setP608SelProduct={setP608SelProduct}
                 p608Quotes={p608Quotes}

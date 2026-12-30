@@ -230,6 +230,23 @@ export const SUNUCU_TURETILEN_ALANLAR: ReadonlyMap<string, readonly string[]> = 
 ]);
 
 /**
+ * KOLEKSİYONA ÖZEL SUNUCU ALANLARI (2026-12-30, şartname «Onay Yönetimi C2» SD3): `SUNUCU_TURETILEN_ALANLAR` ile aynı koruma
+ * (gövdeden düşürme, yazım anı SQL koruması, pgShim, artırma reddi — hepsi tenantErisim.sunucuTuretilenAlanlar'dan), ama yalnız
+ * KENDİ koleksiyonunda. Ayrı harita: buradaki adlar (`status`, `items` …) başka koleksiyonlarda da geçen genel adlardır; öbür
+ * haritanın anahtarları artırma yasağını BÜTÜN koleksiyonlara yayar (server.ts SAHIPLIK_ALANLARI).
+ *   • `purchaseOrders`: sipariş onay talebiyle birlikte doğar; durum, onay bağı, içerik ve tekrar anahtarı sunucunundur.
+ */
+export const KOLEKSIYON_SUNUCU_ALANLARI: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
+  ['purchaseOrders', ['status', 'onay', 'items', 'totalAmount', 'supplier', 'supplierId', 'mikroCariKod', 'orderNumber', 'istekKimligi', 'istekOzeti', 'katkiUidler']],
+]);
+
+/**
+ * SESLİ RET (aynı şartname): bu koleksiyonlarda genel `/api/db` yolu yeni satır açmaz ve sunucu alanı taşıyan gövdeyi 409 ile
+ * geri çevirir (tenantErisim.sesliRetGerekli); yazım sessizce düşmez. Üyeler TENANT koleksiyonu olmalı (satinAlmaAlanKorumasi.test).
+ */
+export const SESLI_RET_KOLEKSIYONLARI: ReadonlySet<string> = new Set(['purchaseOrders']);
+
+/**
  * SUNUCUNUN KORUDUĞU KAYNAK DEĞERLERİ (2026-10-19, şartname «sipariş kaynak kapısı» H2): koleksiyon → bir alan ve o alanın YALNIZ
  * SUNUCUNUN yazdığı değerleri. Alan BÜTÜNÜYLE korunmaz (öteki değerler — `Trendyol`, `manual` … — istemciye açık kalır); korunan
  * değerler güvenlik kararı verir:

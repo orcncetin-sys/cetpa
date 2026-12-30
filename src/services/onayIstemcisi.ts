@@ -27,7 +27,7 @@ const KARARLAR: readonly OnayKarari[] = ['approved', 'rejected', 'in_review'];
 const nesneMi = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** İstek + gövde denetimi; `coz` `null` dönerse yanıt başarı sayılmaz. */
-async function cagir<T>(
+export async function cagir<T>(
   adres: string, govde: unknown, varsayilan: string, coz: (g: Record<string, unknown>) => T | null,
 ): Promise<T | OnayHatasi> {
   try {

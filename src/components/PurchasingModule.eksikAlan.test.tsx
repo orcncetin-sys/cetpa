@@ -1,5 +1,5 @@
 /**
- * PurchasingModule.eksikAlan.test.tsx — kalem listesi olmayan taslak siparişin «Düzenle» penceresi açılır; kaydet düğmesi «kalem yok» kapısında kalır
+ * PurchasingModule.eksikAlan.test.tsx — kalem listesi olmayan taslak siparişin «Düzenle» penceresi açılır; «Onaya Gönder» «kalem yok» kapısında kalır
  * (şartname `.wf/SARTNAME-eksik-alan-cokmeleri.md` K3; kapsam tablosu #30). GERÇEK `PurchasingModule` çizilir (düzenek: `PurchasingModule.tamKayit.test.tsx`).
  * Örnek veri uydurmadır.
  */
@@ -17,19 +17,22 @@ vi.mock('../lib/dbClient', async () => ({
   serverTimestamp: vi.fn(() => 's'), incrementField: vi.fn((n: number) => n),
 }));
 vi.mock('./MikroPushButton', () => ({ default: () => null }));
+const istek = vi.hoisted(() => vi.fn());
+vi.mock('../services/authFetch', () => ({ authFetch: istek }));
 beforeEach(() => sifirla());
 
 describe('Satın alma siparişi düzenleme penceresi: kalem listesi olmayan taslak (#30)', () => {
-  it('«Düzenle» pencereyi açar («0 kalem seçildi»); «Güncelle» kalem kapısında durur, kayıt yazılmaz', async () => {
+  it('«Düzenle» pencereyi açar («0 kalem seçildi»); «Onaya Gönder» kalem kapısında durur, kayıt yazılmaz', async () => {
     koleksiyonAyarla('purchaseOrders', [{ id: 'po1', veri: { status: 'Taslak', orderNumber: 'SAS-1', supplier: 'Örnek Tedarikçi', totalAmount: 0, notes: '' } }]);
     useAppStore.setState({ userRole: UserRole.Admin });
     render(<PurchasingModule currentLanguage="tr" isAuthenticated userRole={UserRole.Admin} inventory={[]} orders={[]} />);
     await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
     fireEvent.click(await screen.findByTitle('Düzenle'));
     expect(await screen.findByText('0 kalem seçildi')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
     expect(await screen.findByText('Lütfen en az bir ürün seçin.')).toBeInTheDocument();
     expect(updateDoc).not.toHaveBeenCalled();
+    expect(istek).not.toHaveBeenCalled();
   });
   it.each<[string, unknown]>([['metin', 'abc'], ['nesne', {}]])('kalem listesi dizi değilse (%s) pencere yine açılır ve «0 kalem seçildi» der; kayıt yazılmaz', async (_ad, items) => {
     koleksiyonAyarla('purchaseOrders', [{ id: 'po1', veri: { status: 'Taslak', orderNumber: 'SAS-1', supplier: 'Örnek Tedarikçi', totalAmount: 0, notes: '', items } }]);
@@ -38,8 +41,9 @@ describe('Satın alma siparişi düzenleme penceresi: kalem listesi olmayan tasl
     await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
     fireEvent.click(await screen.findByTitle('Düzenle'));
     expect(await screen.findByText('0 kalem seçildi')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
     expect(await screen.findByText('Lütfen en az bir ürün seçin.')).toBeInTheDocument();
     expect(updateDoc).not.toHaveBeenCalled();
+    expect(istek).not.toHaveBeenCalled();
   });
 });

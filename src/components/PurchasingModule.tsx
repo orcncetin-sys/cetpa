@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ShoppingCart, Plus, Search, CheckCircle, Clock, AlertCircle, Trash2, Edit2, Package, Truck, DollarSign, X, Eye, TrendingUp, FileDown } from 'lucide-react';
-import { collection, query, onSnapshot, addDoc, updateDoc, doc, setDoc, deleteDoc, serverTimestamp, incrementField } from '../lib/dbClient';
+import { ShoppingCart, Plus, Search, CheckCircle, Clock, AlertCircle, Trash2, Edit2, Package, Truck, DollarSign, X, Eye, TrendingUp, FileDown, Ban } from 'lucide-react';
+import { collection, query, onSnapshot, addDoc, updateDoc, doc, deleteDoc, serverTimestamp, incrementField } from '../lib/dbClient';
 import { db } from '../firebase';
 import MikroPushButton from './MikroPushButton';
 import { satinAlmaTalepPayload } from '../services/mikroEvrak';
@@ -14,8 +14,8 @@ import { logFirestoreError, OperationType } from '../utils/firebase';
 import { eslesir } from '../utils/arama';
 import { exportPurchaseOrderPDF, exportGoodsReceiptPDF } from '../utils/pdf';
 import { InventoryItem, Order, Supplier } from '../types';
-import { talepAc } from '../services/onayIstemcisi';
-import { metniKes } from '../utils/muhasebe/ekstreOku';
+import { siparisAc, siparisGovdesi, siparisGuncelle, siparisDurumu, type SiparisDurumHedefi } from '../services/satinAlmaIstemcisi';
+import { SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, onayliMi, sonrakiDurum, type GorunenDurum, type SiparisOnayBagi } from '../lib/satinAlmaDurumu';
 import { useToast } from './Toast';
 import { araMikroCari, cariAramaHataMetni, cariAramaMetniYeterli, syncSupplierToMikro, type MikroCariItem } from '../services/mikroService';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
@@ -69,24 +69,42 @@ interface PurchaseOrder {
   /** Kayıtta tedarikçi bağı (`suppliers` id'si) — yeni / güncellenen siparişte yazılır; eski siparişte YOK, bağsızsa `null`. */
   supplierId?: string | null;
   mikroCariKod?: string | null;
+  /** Onay bağı (sunucu yazar). */
+  onay?: SiparisOnayBagi | null;
+  /** Otomatik sipariş taslağının alanları (kalem listesi taşımaz). */
+  inventoryId?: string;
+  productName?: string;
+  sku?: string;
+  quantity?: number;
+  /** Teslim alınan siparişin stok girişi yapıldı. */
+  receivedApplied?: boolean;
   /** Yalnız Mikro alış faturasından türetilen SALT OKUNUR satırda dolu; `purchaseOrders`'ta karşılığı yoktur. */
   gecmis?: GecmisAlisSatiri;
 }
 
-/** `payload` üst sınırı (UTF-8 bayt) — sunucu şemasıyla aynı. */
-const PAYLOAD_SINIRI = 32768;
-
-/** Kalem listesini metne çevirmeden ÖNCE sondan kırpar («… +N kalem»); ölçülen, bütün `payload` nesnesinin JSON baytıdır. */
-function talepPayload(alanlar: Record<string, string | number>, kalemler: string[]): Record<string, string | number> {
-  for (let n = kalemler.length; ; n--) {
-    const liste = n === kalemler.length ? kalemler : [...kalemler.slice(0, n), `… +${kalemler.length - n} kalem`];
-    const payload = { ...alanlar, items: JSON.stringify(liste) };
-    if (n === 0 || new TextEncoder().encode(JSON.stringify(payload)).length <= PAYLOAD_SINIRI) return payload;
-  }
-}
-
 /** Listenin bir seferde çizdiği satır sayısı. */
 const SAYFA = 50;
+
+/** Bir siparişin taşıyabileceği en çok kalem (sunucu şemasıyla aynı). */
+const KALEM_SINIRI = 200;
+
+const DURUM_RENGI: Record<GorunenDurum, string> = {
+  taslak: 'bg-gray-100 text-gray-600',
+  onayBekliyor: 'bg-orange-100 text-orange-600',
+  incelemede: 'bg-amber-100 text-amber-700',
+  onaylandi: 'bg-emerald-100 text-emerald-700',
+  siparisEdildi: 'bg-blue-100 text-blue-600',
+  teslimAlindi: 'bg-green-100 text-green-600',
+  reddedildi: 'bg-red-100 text-red-600',
+  iptal: 'bg-red-100 text-red-600',
+  diger: 'bg-gray-100 text-gray-600',
+};
+
+/** Ürün ızgarasından eklenen kalemin başlangıç alış fiyatı. */
+const alisFiyati = (urun: { price?: number; prices?: Record<string, number> }): number =>
+  (urun.price || urun.prices?.Retail || 0) * 0.7;
+
+const bosForm = () => ({ supplier: '', items: [] as PurchaseOrderItem[], notes: '', expectedDate: format(new Date(), 'yyyy-MM-dd') });
 
 interface PurchasingModuleProps {
   /** GLOBAL döviz seçimi (2026-09-04): modül kendi lokal `kpiCurrency` state'ini
@@ -96,7 +114,10 @@ interface PurchasingModuleProps {
   kpiCurrency?: 'TRY' | 'USD' | 'EUR';
   setKpiCurrency?: (c: 'TRY' | 'USD' | 'EUR') => void;
   currentLanguage: 'tr' | 'en';
+  /** Sekmede tam yetki: sipariş açma ve düzenleme düğmeleri (rol koşuluyla birlikte). */
   isAuthenticated: boolean;
+  /** Sipariş listesi okunur mu; verilmezse `isAuthenticated`. Salt okur rolde liste görünür, yazan düğme çizilmez. */
+  siparisOkuyabilir?: boolean;
   userRole: string | null;
   inventory: InventoryItem[];
   orders: Order[];
@@ -110,7 +131,7 @@ interface PurchasingModuleProps {
   gecmisAlisYetkisiz?: boolean;
 }
 
-export default function PurchasingModule({ currentLanguage, isAuthenticated, userRole, inventory = [], onNavigate, exchangeRates, prefillProduct, onPrefillConsumed, kpiCurrency: kpiCurrencyProp, setKpiCurrency: setKpiCurrencyProp, gecmisAlislar = [], gecmisAlisYetkisiz = false }: PurchasingModuleProps) {
+export default function PurchasingModule({ currentLanguage, isAuthenticated, siparisOkuyabilir = isAuthenticated, userRole, inventory = [], onNavigate, exchangeRates, prefillProduct, onPrefillConsumed, kpiCurrency: kpiCurrencyProp, setKpiCurrency: setKpiCurrencyProp, gecmisAlislar = [], gecmisAlisYetkisiz = false }: PurchasingModuleProps) {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [isAddingOrder, setIsAddingOrder] = useState(false);
 
@@ -161,7 +182,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   const sekmeBelli = useRef(false);
   const ilkGoruntuGeldi = useRef(false);
   const sekmeSec = (sekme: 'cetpa' | 'mikro') => { sekmeBelli.current = true; setPoSourceTab(sekme); };
-  const cetpaBos = !isAuthenticated || (cetpaGeldi && purchaseOrders.length === 0);
+  const cetpaBos = !siparisOkuyabilir || (cetpaGeldi && purchaseOrders.length === 0);
   const mikroDolu = mikroListesi.length > 0;
   useEffect(() => {
     if (sekmeBelli.current || !cetpaBos || !mikroDolu) return;
@@ -180,18 +201,19 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   const [validationError, setValidationError] = useState('');
   const showValidationError = (msg: string) => { setValidationError(msg); setTimeout(() => setValidationError(''), 3500); };
   const toast = useToast();
-  /** Onay talebi uçuşta: her istek ayrı kayıt açar ve kayıt silinemez. Ref, yeniden çizimden önceki ikinci tıklamayı da keser. */
-  const talepUcusta = useRef(false);
-  const [talepGonderiliyor, setTalepGonderiliyor] = useState(false);
+  /** Kayıt isteği uçuşta. Ref, yeniden çizimden önceki ikinci tıklamayı da keser. */
+  const kayitUcusta = useRef(false);
+  const [kaydediliyor, setKaydediliyor] = useState(false);
+  /** Oluşturma penceresinin tekrar anahtarı: her açılışta yeni, aynı açılıştaki yeniden denemelerde aynı. */
+  const istekKimligi = useRef('');
+  /** Durum isteği uçuşta olan siparişler (satır bazında). */
+  const durumUcusta = useRef(new Set<string>());
+  const [durumBekleyen, setDurumBekleyen] = useState<ReadonlySet<string>>(new Set());
+  /** Sipariş listesinin SON hâli: onay penceresi ve uç dönüşü beklenirken liste değişebilir. */
+  const listeRef = useRef<PurchaseOrder[]>([]);
 
-  
   // New Order Form State
-  const [newOrder, setNewOrder] = useState({
-    supplier: '',
-    items: [] as PurchaseOrderItem[],
-    notes: '',
-    expectedDate: format(new Date(), 'yyyy-MM-dd')
-  });
+  const [newOrder, setNewOrder] = useState(bosForm);
   const [productSearch, setProductSearch] = useState('');
 
   // Tedarikçi: yerel 'suppliers' koleksiyonundan oto-tamamlama + yeni tedarikçi oluşturma + «Mikro'da ara» ile içe aktarma.
@@ -203,12 +225,18 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   // Kutu yalnız İKİ koşul birlikteyken çizilir (İ3 — ölü düğme yok): rol arama ucunun kapısından geçer VE `suppliers` yazar
   // (sonraki adım tedarikçi yazımıdır). Muhasebe uca geçer ama tedarikçi yazamaz → kutu yok, çağrı yok. Rol PROP'tan
   // (`userRole`), `rolMu` korumasıyla daraltılır; tanınmayan değer kapalı başarısızlıktır.
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [okunanTedarikciler, setSuppliers] = useState<Supplier[]>([]);
   const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const [supplierActionLoading, setSupplierActionLoading] = useState(false);
   const kapiRolu = rolMu(userRole) ? userRole : null;
   const mikroAranabilir = ucKapisindanGecer(kapiRolu, 'POST /api/mikro/cari/ara') && isAllowed(kapiRolu, 'suppliers', 'write');
+  const tedarikciOkur = isAllowed(kapiRolu, 'suppliers', 'read');
+  const tedarikciYazar = isAllowed(kapiRolu, 'suppliers', 'write');
+  const suppliers = tedarikciOkur ? okunanTedarikciler : [];
+  const acabilir = isAuthenticated && !!kapiRolu && SIPARIS_ACAN_ROLLER.includes(kapiRolu);
+  const yazabilir = isAllowed(kapiRolu, 'purchaseOrders', 'write');
+  const silebilir = isAllowed(kapiRolu, 'purchaseOrders', 'delete');
   /** `null` = arama yapılmadı (ya da metin değişti); dizi = son aramanın sonucu. `undefined` OLAMAZ. */
   const [mikroSonuclari, setMikroSonuclari] = useState<MikroCariItem[] | null>(null);
   const [mikroSinirli, setMikroSinirli] = useState(false);
@@ -224,11 +252,12 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   };
 
   useEffect(() => {
+    if (!tedarikciOkur) return;
     const unsub = onSnapshot(collection(db, 'suppliers'), snap => {
       setSuppliers(snap.docs.map(d => ({ id: d.id, ...d.data() } as Supplier)));
     }, (error) => logFirestoreError(error, OperationType.LIST, 'suppliers'));
     return () => unsub();
-  }, []);
+  }, [tedarikciOkur]);
 
   // `s.name` null-korumalı (2026-08-30 canlı çökme): Mikro'dan gelen adsız bir
   // tedarikçi kaydı `undefined.toLowerCase()` ile TÜM Satın Alma modülünü
@@ -255,11 +284,13 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
    *  aktarıldı, yeni açıldı ya da düzenlenen siparişin kayıtlı bağı); yoksa tam ad `isimAnahtari` ile TEK kayda eşleşiyorsa o kayıt —
    *  düzenleme yolunun kuralı (`siparisTedarikciBagi`). Birden çok eşleşmede bağ YOK (kullanıcı listeden seçer). Eskiden tam ad
    *  yazılınca liste kapanıyor (tek eşleşme) ama `selectedSupplierId` boş kaldığı için sipariş `supplierId: null` ile yazılıyordu;
-   *  `isimAnahtari`'na geçiş bunu BÜYÜK harfli yazıma da yaymıştı. Yeşil onay göstergesi, «Siparişi Oluştur» ve «Güncelle» bu TEK
+   *  `isimAnahtari`'na geçiş bunu BÜYÜK harfli yazıma da yaymıştı. Yeşil onay göstergesi, «Onaya Gönder» (yeni sipariş ve düzenleme) bu TEK
    *  değeri okur: gösterge «bağlı» derken yazım bağsız gitmesin. */
   const seciliTedarikciId = selectedSupplierId ?? exactSupplierMatch?.id ?? null;
   /** Tedarikçi açılır listesi çizili mi — çizim koşulu ve girdideki Enter (Mikro araması) AYNI koşulu okur. */
-  const tedarikciListesiAcik = !viewingOrder && supplierDropdownOpen && !!supplierQuery && !exactSupplierMatch;
+  const tedarikciListesiAcik = !viewingOrder && supplierDropdownOpen && !!supplierQuery && !exactSupplierMatch
+    // Çizilecek satırı olmayan (tedarikçi okuyamayan) rolde boş kutu açılmaz.
+    && (matchingSuppliers.length > 0 || mikroAranabilir || tedarikciYazar);
 
   /** Düzenlenen siparişin tedarikçi bağı (inceleme 2 — İ2-1). Önce siparişte KAYITLI `supplierId`: İ1-3'ten beri aynı adlı iki
    *  tedarikçi olabilir ve ada göre bulmak «Güncelle»de siparişin `supplierId` / `mikroCariKod`'unu ÖBÜR kayda geçirirdi. Kayıtlı
@@ -403,12 +434,28 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     }
   };
 
+  const yeniSiparisiAc = () => {
+    istekKimligi.current = crypto.randomUUID();
+    setIsAddingOrder(true);
+  };
+  const pencereyiKapat = () => {
+    setIsAddingOrder(false);
+    setEditingOrder(null);
+    setViewingOrder(null);
+    istekKimligi.current = '';
+    setNewOrder(bosForm());
+    setSelectedSupplierId(null);
+    mikroAramaSifirla();
+  };
+
   // Phase 102: auto-open form when a prefill product is passed from low-stock panel
   useEffect(() => {
     if (!prefillProduct) return;
-    setIsAddingOrder(true);
-    setProductSearch(prefillProduct.name);
-    setNewOrder(prev => ({ ...prev, notes: `${currentLanguage === 'tr' ? 'Düşük stok uyarısı:' : 'Low-stock alert:'} ${prefillProduct.name} (${prefillProduct.sku})` }));
+    if (acabilir) {
+      yeniSiparisiAc();
+      setProductSearch(prefillProduct.name);
+      setNewOrder(prev => ({ ...prev, notes: `${currentLanguage === 'tr' ? 'Düşük stok uyarısı:' : 'Low-stock alert:'} ${prefillProduct.name} (${prefillProduct.sku})` }));
+    }
     onPrefillConsumed?.();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillProduct]);
@@ -418,10 +465,9 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       handleRemoveItem(product.id);
       return;
     }
-    const basePrice = product.price || product.prices?.Retail || 0;
     setNewOrder(prev => ({
       ...prev,
-      items: [...prev.items, { ...product, quantity: 1, purchasePrice: basePrice * 0.7 }]
+      items: [...prev.items, { ...product, quantity: 1, purchasePrice: alisFiyati(product) }]
     }));
   };
 
@@ -447,7 +493,14 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     return items.reduce((acc, curr) => acc + ((Number(curr.purchasePrice) || 0) * (Number(curr.quantity) || 0)), 0);
   };
 
-  const handleSubmitOrder = async () => {
+  /** Oluşturma ve düzenlemenin TEK kayıt yolu: her kayıt sunucuda yeni onay talebi açar. */
+  const handleKaydet = async () => {
+    const duzenlenen = editingOrder;
+    // Pencere açıkken kayıt listeden çıkmış olabilir (başka kullanıcı sildi).
+    if (duzenlenen && !siparisListedeMi(purchaseOrders, duzenlenen.id)) {
+      showValidationError(currentLanguage === 'tr' ? 'Bu sipariş artık listede yok.' : 'This order is no longer in the list.');
+      return;
+    }
     // İki ayrı, spesifik mesaj: "tedarikçi + ürün" birleşik hatası kullanıcıyı
     // yanlış alana yönlendiriyordu (ürün seçili olsa da tedarikçi boşsa mesaj
     // "ürün seçin" gibi okunuyordu). Önce tedarikçiyi kontrol et.
@@ -459,137 +512,89 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       showValidationError(oc(currentLanguage).lutfen_en_az_bir_urun_secin);
       return;
     }
+    if (newOrder.items.some(k => !String(k.name ?? '').trim() || !(k.quantity > 0))) {
+      showValidationError(currentLanguage === 'tr' ? 'Her kalemin adı ve sıfırdan büyük miktarı olmalı.' : 'Every line needs a name and a quantity above zero.');
+      return;
+    }
+    if (newOrder.items.length > KALEM_SINIRI) {
+      showValidationError(currentLanguage === 'tr' ? `Bir sipariş en çok ${KALEM_SINIRI} kalem taşır.` : `An order holds at most ${KALEM_SINIRI} lines.`);
+      return;
+    }
+    if (kayitUcusta.current) return;
 
-    const total = calculateTotal(newOrder.items);
-    const isPrivileged = userRole === 'Admin' || userRole === 'Manager' || userRole === 'Purchasing';
+    // Bağ, yeşil onay göstergesiyle AYNI türetilmiş değerden (İ3-1).
+    const bagliTedarikciId = seciliTedarikciId;
+    const linkedSupplier = bagliTedarikciId ? suppliers.find(s => s.id === bagliTedarikciId) : undefined;
+    // Bağlı kayıt listede yoksa ve bağ siparişin KENDİ bağıysa (silinmiş / henüz gelmemiş kayıt — İ2-1) siparişin cari kodu korunur;
+    // bağ değiştiyse ya da kalktıysa yeni bağın kodu (yoksa `null`) yazılır.
+    const kendiBagi = !!bagliTedarikciId && bagliTedarikciId === duzenlenen?.supplierId;
+    const mikroCariKod = linkedSupplier ? (linkedSupplier.mikroCariKod || null) : (kendiBagi ? (duzenlenen?.mikroCariKod || null) : null);
+    const govde = siparisGovdesi({
+      supplier: newOrder.supplier,
+      items: newOrder.items,
+      expectedDate: newOrder.expectedDate,
+      notes: newOrder.notes,
+      supplierId: bagliTedarikciId,
+      mikroCariKod,
+    });
 
+    kayitUcusta.current = true;
+    setKaydediliyor(true);
+    const sonuc = duzenlenen
+      ? await siparisGuncelle(duzenlenen.id, govde)
+      : await siparisAc({ ...govde, istekKimligi: istekKimligi.current });
+    kayitUcusta.current = false;
+    setKaydediliyor(false);
+    if (!sonuc.ok) {
+      showValidationError(sonuc.hata);
+      return;
+    }
+    pencereyiKapat();
+    // Bildirim pencerenin DIŞINDA: pencere yukarıda kapandı.
+    toast(currentLanguage === 'tr' ? 'Sipariş onaya gönderildi.' : 'Order sent for approval.', 'success');
+    // Kayıt Cetpa listesine düşer. Pencere Mikro sekmesindeyken açıldıysa (uygulamada sipariş yokken ekran orada açılır)
+    // yeni sipariş görünsün diye Cetpa sekmesine geçilir; yoksa kullanıcı kaydı göremeyip ikinci kez açabilir.
+    if (!duzenlenen) sekmeSec('cetpa');
+  };
+
+  const duzenlemeyiAc = (order: PurchaseOrder) => {
+    let items = Array.isArray(order.items) ? order.items : [];
+    // Otomatik sipariş taslağı kalemsizdir: önerilen ürün tek kalem olarak gelir.
+    if (items.length === 0 && order.sku && order.quantity) {
+      const urun = inventory.find(i => i.id === order.inventoryId);
+      if (urun) items = [{ id: urun.id, name: order.productName ?? '', sku: order.sku, quantity: order.quantity, purchasePrice: alisFiyati(urun) }];
+    }
+    const tarih = order.expectedDate;
+    setNewOrder({
+      supplier: order.supplier ?? '',
+      items,
+      notes: order.notes || '',
+      // Tarihsiz kayıtta kutu boş kalır.
+      expectedDate: typeof tarih === 'string' ? tarih
+        : (tarih && typeof tarih === 'object' && 'toDate' in tarih && typeof tarih.toDate === 'function' ? format(tarih.toDate(), 'yyyy-MM-dd') : ''),
+    });
+    setEditingOrder(order);
+    setSelectedSupplierId(siparisTedarikciBagi(order));
+    mikroAramaSifirla();
+  };
+
+  /** Durum geçişi sunucudadır; stok girişi yalnız uç başarılı döndükten sonra yapılır. */
+  const handleDurum = async (orderId: string, durum: SiparisDurumHedefi) => {
+    if (!siparisListedeMi(listeRef.current, orderId) || durumUcusta.current.has(orderId)) return;
+    const order = listeRef.current.find(o => o.id === orderId);
+    durumUcusta.current.add(orderId);
+    setDurumBekleyen(new Set(durumUcusta.current));
     try {
-      // Pre-generate doc ref so its ID drives the PO number — no random needed
-      const poDocRef = doc(collection(db, 'purchaseOrders'));
-      const orderNumber = `PO-${poDocRef.id.slice(0, 8).toUpperCase()}`;
-
-      const bagliTedarikciId = seciliTedarikciId;
-      const linkedSupplier = bagliTedarikciId ? suppliers.find(s => s.id === bagliTedarikciId) : undefined;
-
-      if (isPrivileged) {
-        // Admin/Manager/Purchasing → create directly
-        await setDoc(poDocRef, {
-          orderNumber,
-          supplier: newOrder.supplier,
-          supplierId: bagliTedarikciId,
-          mikroCariKod: linkedSupplier?.mikroCariKod || null,
-          items: newOrder.items,
-          status: 'Taslak',
-          totalAmount: total,
-          expectedDate: newOrder.expectedDate,
-          notes: newOrder.notes,
-          createdAt: serverTimestamp()
-        });
-        // Kayıt Cetpa listesine düşer. Pencere Mikro sekmesindeyken açıldıysa (uygulamada sipariş yokken ekran orada açılır)
-        // yeni sipariş görünsün diye Cetpa sekmesine geçilir; yoksa kullanıcı kaydı göremeyip ikinci kez açabilir.
-        sekmeSec('cetpa');
-      } else {
-        // Other roles → route through approval queue (eBA)
-        if (talepUcusta.current) return;
-        talepUcusta.current = true;
-        setTalepGonderiliyor(true);
-        // Sunucu sınırına uydurma istemcinindir (kesme vekil çiftini bölmez).
-        const talep = await talepAc({
-          type: 'purchase_order',
-          title: metniKes(currentLanguage === 'tr'
-            ? `Satınalma Talebi: ${newOrder.supplier} (${newOrder.items.length} kalem)`
-            : `Purchase Request: ${newOrder.supplier} (${newOrder.items.length} items)`, 200),
-          description: metniKes(currentLanguage === 'tr'
-            ? `Tedarikçi: ${newOrder.supplier} · Toplam: ${paraYaz(total)} · Beklenen: ${newOrder.expectedDate}${newOrder.notes ? ' · Not: ' + newOrder.notes : ''}`
-            : `Supplier: ${newOrder.supplier} · Total: ${paraYaz(total)} · Due: ${newOrder.expectedDate}${newOrder.notes ? ' · Note: ' + newOrder.notes : ''}`, 4000),
-          priority: total > 50000 ? 'high' : total > 10000 ? 'medium' : 'low',
-          amount: total,
-          payload: talepPayload({
-            orderNumber,
-            supplier: metniKes(newOrder.supplier, 200),
-            totalAmount: total,
-            expectedDate: newOrder.expectedDate,
-            notes: metniKes(newOrder.notes || '', 4000),
-          }, newOrder.items.map(i => `${i.name} x${i.quantity}`)),
-        });
-        talepUcusta.current = false;
-        setTalepGonderiliyor(false);
-        if (!talep.ok) throw new Error(talep.hata);
-        // Bildirim pencerenin DIŞINDA: pencere aşağıda kapanır.
-        toast(
-          currentLanguage === 'tr'
-            ? '✓ Talep yönetici onayına gönderildi!'
-            : '✓ Request sent to manager for approval!',
-          'success'
-        );
+      const sonuc = await siparisDurumu(orderId, durum);
+      if (!sonuc.ok) {
+        toast(sonuc.hata, 'error');
+        return;
       }
-
-      setIsAddingOrder(false);
-      setNewOrder({ supplier: '', items: [], notes: '', expectedDate: format(new Date(), 'yyyy-MM-dd') });
-      setSelectedSupplierId(null);
-      mikroAramaSifirla();
-    } catch (error) {
-      console.error('Error adding purchase order:', error);
-      showValidationError(currentLanguage === 'tr' ? 'Hata oluştu. Tekrar deneyin.' : 'Error occurred. Please try again.');
-    }
-  };
-
-  const handleUpdateOrder = async () => {
-    if (!editingOrder) return;
-    // Pencere açıkken kayıt listeden çıkmış olabilir (başka kullanıcı sildi): yazmak hayalet belge açardı.
-    if (!siparisListedeMi(purchaseOrders, editingOrder.id)) {
-      showValidationError(currentLanguage === 'tr' ? 'Bu sipariş artık listede yok.' : 'This order is no longer in the list.');
-      return;
-    }
-    if (!(newOrder.supplier ?? '').trim()) {
-      showValidationError(oc(currentLanguage).lutfen_tedarikci_adi_girin);
-      return;
-    }
-    if (newOrder.items.length === 0) {
-      showValidationError(oc(currentLanguage).lutfen_en_az_bir_urun_secin);
-      return;
-    }
-
-    try {
-      // Bağ, yeni siparişle AYNI türetilmiş değerden (İ3-1): form ortak, yeşil onay göstergesi düzenlemede de bu değeri gösterir.
-      const bagliTedarikciId = seciliTedarikciId;
-      const linkedSupplier = bagliTedarikciId ? suppliers.find(s => s.id === bagliTedarikciId) : undefined;
-      // Bağlı kayıt listede yoksa ve bağ siparişin KENDİ bağıysa (silinmiş / henüz gelmemiş kayıt — İ2-1) siparişin cari kodu korunur;
-      // bağ değiştiyse ya da kalktıysa yeni bağın kodu (yoksa `null`) yazılır.
-      const kendiBagi = !!bagliTedarikciId && bagliTedarikciId === editingOrder.supplierId;
-      const mikroCariKod = linkedSupplier ? (linkedSupplier.mikroCariKod || null) : (kendiBagi ? (editingOrder.mikroCariKod || null) : null);
-      await updateDoc(doc(db, 'purchaseOrders', editingOrder.id), {
-        supplier: newOrder.supplier,
-        supplierId: bagliTedarikciId,
-        mikroCariKod,
-        items: newOrder.items,
-        totalAmount: calculateTotal(newOrder.items),
-        expectedDate: newOrder.expectedDate,
-        notes: newOrder.notes,
-        updatedAt: serverTimestamp()
-      });
-      setEditingOrder(null);
-      setNewOrder({ supplier: '', items: [], notes: '', expectedDate: format(new Date(), 'yyyy-MM-dd') });
-      setSelectedSupplierId(null);
-      mikroAramaSifirla();
-    } catch (error) {
-      console.error('Error updating purchase order:', error);
-    }
-  };
-
-  const handleUpdateStatus = async (orderId: string, newStatus: string) => {
-    if (!siparisListedeMi(purchaseOrders, orderId)) return;
-    try {
-      await updateDoc(doc(db, 'purchaseOrders', orderId), {
-        status: newStatus,
-        updatedAt: serverTimestamp()
-      });
 
       // Teslim alındıysa stok girişi — idempotent (receivedApplied flag ile çift giriş
       // engeli) + atomik increment (önce read-modify-write + flag yoktu).
-      if (newStatus === 'Teslim Alındı') {
-        const order = purchaseOrders.find(o => o.id === orderId);
-        if (order && (order as { receivedApplied?: boolean }).receivedApplied !== true) {
+      if (durum === 'Teslim Alındı') {
+        if (order && order.receivedApplied !== true) {
           for (const item of Array.isArray(order.items) ? order.items : []) {
             const invItem = inventory.find(i => i.id === item.id || i.sku === item.sku);
             const qty = Number(item.quantity) || 0;
@@ -607,7 +612,25 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       }
     } catch (error) {
       console.error('Error updating status:', error);
+      toast(currentLanguage === 'tr' ? 'Sipariş teslim alındı ama stok girişi tamamlanamadı.' : 'The order was received but the stock entry did not complete.', 'error');
+    } finally {
+      durumUcusta.current.delete(orderId);
+      setDurumBekleyen(new Set(durumUcusta.current));
     }
+  };
+
+  const handleIptal = async (order: PurchaseOrder) => {
+    const no = order.orderNumber || '—';
+    const ok = await confirmAction({
+      title: currentLanguage === 'tr' ? 'Siparişi İptal Et' : 'Cancel Order',
+      message: currentLanguage === 'tr'
+        ? `${no} numaralı sipariş iptal edilecek. İptal edilen sipariş daha sonra «Düzenle» ile yeniden onaya gönderilebilir.`
+        : `Order ${no} will be cancelled. A cancelled order can be resubmitted for approval later with Edit.`,
+      confirmLabel: oc(currentLanguage).iptal_et,
+      cancelLabel: currentLanguage === 'tr' ? 'Vazgeç' : 'Keep Order',
+      variant: 'danger',
+    });
+    if (ok) await handleDurum(order.id, 'İptal Edildi');
   };
 
   const handleDeleteOrder = async (id: string) => {
@@ -622,11 +645,12 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       await deleteDoc(doc(db, 'purchaseOrders', id));
     } catch (error) {
       logFirestoreError(error, OperationType.DELETE, `purchaseOrders/${id}`);
+      toast(currentLanguage === 'tr' ? 'Sipariş silinemedi.' : 'Order could not be deleted.', 'error');
     }
   };
 
   useEffect(() => {
-    if (!isAuthenticated || !userRole) return;
+    if (!siparisOkuyabilir || !userRole) return;
     const q = query(collection(db, 'purchaseOrders'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const ordersData = snapshot.docs.map(doc => ({
@@ -635,13 +659,14 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
       })) as PurchaseOrder[];
       if (!ilkGoruntuGeldi.current && ordersData.length > 0) sekmeBelli.current = true;
       ilkGoruntuGeldi.current = true;
+      listeRef.current = ordersData;
       setPurchaseOrders(ordersData);
       setCetpaGeldi(true);
     }, (error) => {
       logFirestoreError(error, OperationType.LIST, 'purchaseOrders');
     });
     return () => unsubscribe();
-  }, [isAuthenticated, userRole]);
+  }, [siparisOkuyabilir, userRole]);
 
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
 
@@ -658,27 +683,50 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   const [gosterim, setGosterim] = useState({ anahtar: listeAnahtari, adet: SAYFA });
   if (gosterim.anahtar !== listeAnahtari) setGosterim({ anahtar: listeAnahtari, adet: SAYFA });
 
+  /** Rozet, süzgeç ve sayaçların anahtarı. Mikro sekmesinin satırları onay bağı taşımaz: anahtar saklanan durumdan. */
+  const durumAnahtari = (o: PurchaseOrder): GorunenDurum => {
+    if (!saltOkunur) return gorunenDurum(o);
+    return o.status === 'Sipariş Edildi' ? 'siparisEdildi' : o.status === 'Teslim Alındı' ? 'teslimAlindi' : 'diger';
+  };
+  /** «Onay Bekliyor» çipi ve «Bekleyen» sayacı incelemedekileri de kapsar. */
+  const cipAnahtari = (o: PurchaseOrder): GorunenDurum => {
+    const a = durumAnahtari(o);
+    return a === 'incelemede' ? 'onayBekliyor' : a;
+  };
+  const sozluk = oc(currentLanguage);
+  const DURUM_ADI: Record<Exclude<GorunenDurum, 'diger'>, string> = {
+    taslak: sozluk.taslak,
+    onayBekliyor: sozluk.onay_bekliyor,
+    incelemede: sozluk.incelemede,
+    onaylandi: sozluk.onaylandi,
+    siparisEdildi: sozluk.siparis_edildi,
+    teslimAlindi: sozluk.teslim_alindi,
+    reddedildi: sozluk.reddedildi,
+    iptal: sozluk.iptal_edildi,
+  };
+  const durumMetni = (o: PurchaseOrder): string => {
+    const a = durumAnahtari(o);
+    // Tanınmayan durumda saklanan metin; alan yoksa boş (sıralama ve belge hep metin alır).
+    return a === 'diger' ? (typeof o.status === 'string' ? o.status : '') : DURUM_ADI[a];
+  };
+
   const filteredOrders = activePurchaseOrders.filter(order => {
     // Türkçe-duyarlı + null-korumalı arama (2026-08-30 canlı çökme +
     // 2026-08-31 code-review): eksik alan modülü düşürmesin, "istanbul"
     // sorgusu "İSTANBUL"u bulsun.
     const matchesSearch = eslesir(searchTerm, order.orderNumber, order.supplier, order.gecmis?.belgeNo);
-    const matchesStatus = statusFilter === 'All' || order.status === statusFilter;
+    const matchesStatus = statusFilter === 'All' || cipAnahtari(order) === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
   /**
    * Iki siralama degerini karsilastirir. Siralanabilir alanlar string (orderNumber,
-   * supplier, status), number (totalAmount, expectedDate ms) ya da Date/number
-   * (createdAt) — Date once ms'e indirilir ki Date ile ham sayi ayni olcekte
-   * karsilastirilsin. Tur cifti eslesmezse 0 doner: `<` ve `>` ikisi de false
-   * verdiginde eski kod da 0 donuyordu, yani sira UYDURULMAZ.
+   * supplier, status) ya da number (expectedDate ms). Tur cifti eslesmezse 0 doner:
+   * `<` ve `>` ikisi de false verdiginde eski kod da 0 donuyordu, yani sira UYDURULMAZ.
    */
   const karsilastir = (x: unknown, y: unknown): number => {
-    const xv = x instanceof Date ? x.getTime() : x;
-    const yv = y instanceof Date ? y.getTime() : y;
-    if (typeof xv === 'number' && typeof yv === 'number') return xv < yv ? -1 : xv > yv ? 1 : 0;
-    if (typeof xv === 'string' && typeof yv === 'string') return xv < yv ? -1 : xv > yv ? 1 : 0;
+    if (typeof x === 'number' && typeof y === 'number') return x < y ? -1 : x > y ? 1 : 0;
+    if (typeof x === 'string' && typeof y === 'string') return x < y ? -1 : x > y ? 1 : 0;
     return 0;
   };
 
@@ -695,12 +743,13 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     // sıralandığında ₺100 en altta kalıyordu. Sonucu `-fark` ile ÇEVİRME: bilinmeyen başa gelir.
     if (key === 'totalAmount') return sayiSirala(a.totalAmount, b.totalAmount, direction === 'desc');
 
-    // Mikro sekmesinde tarih METİN'dir: boş / çözülemeyen tarih iki yönde de sonda.
-    if (key === 'createdAt' && saltOkunur) return sayiSirala(zamanMs(a.createdAt), zamanMs(b.createdAt), direction === 'desc');
+    // Tarih ISO metni ya da zaman damgası olabilir: ikisi de `zamanMs` ile aynı ölçeğe iner; çözülemeyen iki yönde de sonda.
+    if (key === 'createdAt') return sayiSirala(zamanMs(a.createdAt), zamanMs(b.createdAt), direction === 'desc');
 
-    if (key === 'createdAt') {
-      aVal = a.createdAt && typeof (a.createdAt as { toDate?: () => Date }).toDate === 'function' ? (a.createdAt as { toDate: () => Date }).toDate() : (a.createdAt || 0);
-      bVal = b.createdAt && typeof (b.createdAt as { toDate?: () => Date }).toDate === 'function' ? (b.createdAt as { toDate: () => Date }).toDate() : (b.createdAt || 0);
+    // Durum sütunu rozette görünen metne göre sıralanır: aynı rozetler yan yana gelir.
+    if (key === 'status') {
+      const fark = durumMetni(a).localeCompare(durumMetni(b), currentLanguage === 'tr' ? 'tr-TR' : 'en-US');
+      return direction === 'asc' ? fark : -fark;
     }
 
     if (key === 'expectedDate') {
@@ -717,17 +766,6 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     const fark = karsilastir(aVal, bVal);
     return direction === 'asc' ? fark : -fark;
   });
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'Taslak': return 'bg-gray-100 text-gray-600';
-      case 'Beklemede': return 'bg-orange-100 text-orange-600';
-      case 'Sipariş Edildi': return 'bg-blue-100 text-blue-600';
-      case 'Teslim Alındı': return 'bg-green-100 text-green-600';
-      case 'İptal Edildi': return 'bg-red-100 text-red-600';
-      default: return 'bg-gray-100 text-gray-600';
-    }
-  };
 
   const t = {
     title: currentLanguage === 'tr' ? 'Satınalma Yönetimi' : 'Purchasing Management',
@@ -787,6 +825,11 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
     );
   };
 
+  /** Pencerenin kalem tablosu: görüntülemede siparişin KENDİ kalemleri (dizi değilse boş), aksi hâlde form. */
+  const pencereKalemleri: PurchaseOrderItem[] = viewingOrder
+    ? (Array.isArray(viewingOrder.items) ? viewingOrder.items : [])
+    : newOrder.items;
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -802,7 +845,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                 className={cn("px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2", poSourceTab === 'cetpa' ? "bg-white text-brand shadow-sm" : "text-gray-500 hover:text-gray-700")}
               >
                 <Package className="w-4 h-4" />
-                {currentLanguage === 'tr' ? 'Cetpa' : 'Cetpa'}{isAuthenticated && cetpaGeldi ? ` (${purchaseOrders.length})` : ''}
+                {currentLanguage === 'tr' ? 'Cetpa' : 'Cetpa'}{siparisOkuyabilir && cetpaGeldi ? ` (${purchaseOrders.length})` : ''}
               </button>
               <button
                 onClick={() => sekmeSec('mikro')}
@@ -812,13 +855,15 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                 {currentLanguage === 'tr' ? 'Mikro' : 'Mikro'}{gecmisAlisYetkisiz ? '' : ` (${mikroListesi.length})`}
               </button>
             </div>
-            <button
-              onClick={() => setIsAddingOrder(true)}
-              className="apple-button-primary flex items-center gap-2 justify-center"
-            >
-              <Plus className="w-4 h-4" />
-              {t.newOrder}
-            </button>
+            {acabilir && (
+              <button
+                onClick={yeniSiparisiAc}
+                className="apple-button-primary flex items-center gap-2 justify-center"
+              >
+                <Plus className="w-4 h-4" />
+                {t.newOrder}
+              </button>
+            )}
           </div>
         }
       />
@@ -845,8 +890,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
         return (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: t.pending, value: activePurchaseOrders.filter(o => o.status === 'Beklemede').length, icon: Clock, color: 'text-orange-600', bg: 'bg-orange-50', status: 'Beklemede' },
-              { label: t.inTransit, value: activePurchaseOrders.filter(o => o.status === 'Sipariş Edildi').length, icon: Truck, color: 'text-blue-600', bg: 'bg-blue-50', status: 'Sipariş Edildi' },
+              { label: t.pending, value: activePurchaseOrders.filter(o => cipAnahtari(o) === 'onayBekliyor').length, icon: Clock, color: 'text-orange-600', bg: 'bg-orange-50', status: 'onayBekliyor' },
+              { label: t.inTransit, value: activePurchaseOrders.filter(o => cipAnahtari(o) === 'siparisEdildi').length, icon: Truck, color: 'text-blue-600', bg: 'bg-blue-50', status: 'siparisEdildi' },
               { label: t.criticalStock, value: inventory.filter(i => i.stockLevel <= i.lowStockThreshold).length, icon: AlertCircle, color: 'text-red-600', bg: 'bg-red-50', tab: 'inventory' },
             ].map((stat, i) => (
               <button
@@ -912,7 +957,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
           />
         </div>
         <div className="flex gap-2 overflow-x-auto pb-2 sm:pb-0">
-          {['All', 'Taslak', 'Beklemede', 'Sipariş Edildi', 'Teslim Alındı', 'İptal Edildi'].map((status) => (
+          {(['All', 'taslak', 'onayBekliyor', 'onaylandi', 'siparisEdildi', 'teslimAlindi', 'reddedildi', 'iptal'] as const).map((status) => (
             <button
               key={status}
               onClick={() => setStatusFilter(status)}
@@ -923,7 +968,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   : "bg-gray-100 text-gray-500 hover:bg-gray-200"
               )}
             >
-              {status === 'All' ? (oc(currentLanguage).tumu) : status}
+              {status === 'All' ? (oc(currentLanguage).tumu) : DURUM_ADI[status]}
             </button>
           ))}
         </div>
@@ -959,7 +1004,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                     <div className="flex items-center gap-2">
                       {/* Numarasız eski kayıtlar '#' basıyordu (2026-08-31) — SKU'ya düş. */}
                       <span className="text-sm font-bold text-gray-900">#{order.orderNumber || (order as unknown as { sku?: string }).sku || '—'}</span>
-                      {!saltOkunur && <MikroPushButton
+                      {!saltOkunur && yazabilir && onayliMi(order) && <MikroPushButton
                         compact
                         method="SatinAlmaTalepKaydetV2"
                         entityType="purchaseOrder"
@@ -1000,14 +1045,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider", getStatusColor(order.status))}>
-                      {currentLanguage === 'tr' ? (
-                        order.status === 'Taslak' ? 'Taslak' :
-                        order.status === 'Beklemede' ? 'Bekliyor' :
-                        order.status === 'Sipariş Edildi' ? 'Sipariş Edildi' :
-                        order.status === 'Teslim Alındı' ? 'Teslim Alındı' :
-                        order.status === 'İptal Edildi' ? 'İptal Edildi' : order.status
-                      ) : order.status}
+                    <span className={cn("px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider", DURUM_RENGI[durumAnahtari(order)])}>
+                      {durumMetni(order)}
                     </span>
                     {order.gecmis && (
                       <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-50 text-emerald-700 whitespace-nowrap">
@@ -1024,31 +1063,34 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
-                      {!saltOkunur && order.status === 'Taslak' && (
+                      {!saltOkunur && yazabilir && sonrakiDurum(order) === 'Sipariş Edildi' && (
                         <button 
-                          onClick={() => handleUpdateStatus(order.id, 'Beklemede')}
-                          className="p-2 hover:bg-orange-50 rounded-xl text-orange-600 transition-all"
-                          title={oc(currentLanguage).onaya_gonder}
-                        >
-                          <Clock className="w-4 h-4" />
-                        </button>
-                      )}
-                      {!saltOkunur && order.status === 'Beklemede' && (
-                        <button 
-                          onClick={() => handleUpdateStatus(order.id, 'Sipariş Edildi')}
-                          className="p-2 hover:bg-blue-50 rounded-xl text-blue-600 transition-all"
+                          onClick={() => handleDurum(order.id, 'Sipariş Edildi')}
+                          disabled={durumBekleyen.has(order.id)}
+                          className="p-2 hover:bg-blue-50 rounded-xl text-blue-600 transition-all disabled:opacity-40"
                           title={currentLanguage === 'tr' ? 'Sipariş Geçildi' : 'Mark as Ordered'}
                         >
                           <Package className="w-4 h-4" />
                         </button>
                       )}
-                      {!saltOkunur && order.status === 'Sipariş Edildi' && (
+                      {!saltOkunur && yazabilir && sonrakiDurum(order) === 'Teslim Alındı' && (
                         <button 
-                          onClick={() => handleUpdateStatus(order.id, 'Teslim Alındı')}
-                          className="p-2 hover:bg-green-50 rounded-xl text-green-600 transition-all"
+                          onClick={() => handleDurum(order.id, 'Teslim Alındı')}
+                          disabled={durumBekleyen.has(order.id)}
+                          className="p-2 hover:bg-green-50 rounded-xl text-green-600 transition-all disabled:opacity-40"
                           title={currentLanguage === 'tr' ? 'Teslim Alındı' : 'Mark as Received'}
                         >
                           <CheckCircle className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!saltOkunur && yazabilir && iptalEdilebilir(order) && (
+                        <button 
+                          onClick={() => handleIptal(order)}
+                          disabled={durumBekleyen.has(order.id)}
+                          className="p-2 hover:bg-red-50 rounded-xl text-red-500 transition-all disabled:opacity-40"
+                          title={oc(currentLanguage).iptal_et}
+                        >
+                          <Ban className="w-4 h-4" />
                         </button>
                       )}
                       <button 
@@ -1062,32 +1104,24 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      {!saltOkunur && (<>
-                      <button 
-                        onClick={() => {
-                          setNewOrder({
-                            supplier: order.supplier ?? '',
-                            items: Array.isArray(order.items) ? order.items : [],
-                            notes: order.notes || '',
-                            expectedDate: typeof order.expectedDate === 'string' ? order.expectedDate : (order.expectedDate && typeof order.expectedDate === 'object' && 'toDate' in order.expectedDate && typeof order.expectedDate.toDate === 'function' ? format(order.expectedDate.toDate(), 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'))
-                          });
-                          setEditingOrder(order);
-                          setSelectedSupplierId(siparisTedarikciBagi(order));
-                          mikroAramaSifirla();
-                        }}
-                        className="p-2 hover:bg-gray-100 rounded-xl text-gray-500 transition-all"
-                        title={oc(currentLanguage).duzenle}
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button 
-                        onClick={() => handleDeleteOrder(order.id)}
-                        className="p-2 hover:bg-red-50 rounded-xl text-red-500 transition-all"
-                        title={oc(currentLanguage).sil}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                      </>)}
+                      {!saltOkunur && acabilir && duzenlenebilir(order) && (
+                        <button 
+                          onClick={() => duzenlemeyiAc(order)}
+                          className="p-2 hover:bg-gray-100 rounded-xl text-gray-500 transition-all"
+                          title={oc(currentLanguage).duzenle}
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!saltOkunur && silebilir && !order.onay && (
+                        <button 
+                          onClick={() => handleDeleteOrder(order.id)}
+                          className="p-2 hover:bg-red-50 rounded-xl text-red-500 transition-all"
+                          title={oc(currentLanguage).sil}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1151,15 +1185,10 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   </div>
                 </div>
                 <button 
-                  onClick={() => {
-                    setIsAddingOrder(false);
-                    setEditingOrder(null);
-                    setViewingOrder(null);
-                    setNewOrder({ supplier: '', items: [], notes: '', expectedDate: format(new Date(), 'yyyy-MM-dd') });
-      setSelectedSupplierId(null);
-      mikroAramaSifirla();
-                  }}
-                  className="p-2 hover:bg-gray-100 rounded-full transition-colors text-gray-400 hover:text-gray-600"
+                  onClick={pencereyiKapat}
+                  disabled={kaydediliyor}
+                  aria-label={currentLanguage === 'tr' ? 'Pencereyi kapat' : 'Close window'}
+                  className="p-2 hover:bg-gray-100 rounded-full transition-colors text-gray-400 hover:text-gray-600 disabled:opacity-40"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1196,6 +1225,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                           void handleMikroAra();
                         }}
                         disabled={!!viewingOrder}
+                        maxLength={200}
                         className={cn(
                           "apple-input w-full",
                           !!validationError && !(newOrder.supplier ?? '').trim() && "ring-2 ring-red-400"
@@ -1283,7 +1313,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                               ? 'Bu adla birden çok tedarikçi kayıtlı — VKN\'ye bakarak listeden seçin.'
                               : 'Several suppliers share this name — pick one from the list by tax number.'}
                           </p>
-                        ) : (
+                        ) : tedarikciYazar && (
                           <button
                             onClick={() => void handleCreateLocalSupplier()}
                             disabled={supplierActionLoading}
@@ -1357,7 +1387,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                 )}
 
                 {/* Selected Items Table */}
-                {newOrder.items.length > 0 && (
+                {pencereKalemleri.length > 0 && (
                   <div className="border border-gray-100 rounded-3xl overflow-hidden">
                     <table className="w-full text-left border-collapse">
                       <thead className="bg-gray-50/50">
@@ -1370,7 +1400,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-50">
-                        {newOrder.items.map(item => (
+                        {pencereKalemleri.map(item => (
                           <tr key={item.id}>
                             <td className="px-4 py-3">
                               <p className="text-sm font-medium text-gray-900">{item.name}</p>
@@ -1416,7 +1446,7 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                             {oc(currentLanguage).genel_toplam_2}
                           </td>
                           <td className="px-4 py-4 text-right text-lg font-black text-brand">
-                            {paraYaz(calculateTotal(newOrder.items))}
+                            {paraYaz(calculateTotal(pencereKalemleri))}
                           </td>
                           <td></td>
                         </tr>
@@ -1430,7 +1460,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">{oc(currentLanguage).notlar}</label>
                   <textarea
                     placeholder={currentLanguage === 'tr' ? 'Sipariş notları...' : 'Order notes...'}
-                    value={viewingOrder ? viewingOrder.notes : newOrder.notes}
+                    value={viewingOrder ? (viewingOrder.notes ?? '') : newOrder.notes}
+                    maxLength={4000}
                     onChange={e => setNewOrder(prev => ({ ...prev, notes: e.target.value }))}
                     disabled={!!viewingOrder}
                     className="apple-input w-full min-h-[100px] resize-none disabled:opacity-50"
@@ -1442,13 +1473,16 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
               <div className="px-8 py-6 bg-gray-50/50 border-t border-gray-100 flex items-center justify-end gap-3">
                 {viewingOrder && (
                   <>
-                    <button
-                      onClick={() => exportPurchaseOrderPDF(viewingOrder, currentLanguage)}
-                      className="apple-button-secondary flex items-center gap-2"
-                    >
-                      <FileDown className="w-4 h-4" />
-                      {currentLanguage === 'tr' ? 'SAS PDF' : 'PO PDF'}
-                    </button>
+                    {(saltOkunur || onayliMi(viewingOrder)) && (
+                      <button
+                        // Mikro siparişi olduğu gibi; Cetpa siparişinde belgeye görünen durum yazılır.
+                        onClick={() => exportPurchaseOrderPDF(saltOkunur ? viewingOrder : { ...viewingOrder, status: durumMetni(viewingOrder) }, currentLanguage)}
+                        className="apple-button-secondary flex items-center gap-2"
+                      >
+                        <FileDown className="w-4 h-4" />
+                        {currentLanguage === 'tr' ? 'SAS PDF' : 'PO PDF'}
+                      </button>
+                    )}
                     {viewingOrder.status === 'Teslim Alındı' && (
                       <button
                         onClick={() => exportGoodsReceiptPDF(viewingOrder, currentLanguage)}
@@ -1461,45 +1495,24 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                   </>
                 )}
                 <button
-                  onClick={() => {
-                    setIsAddingOrder(false);
-                    setEditingOrder(null);
-                    setViewingOrder(null);
-                    setNewOrder({ supplier: '', items: [], notes: '', expectedDate: format(new Date(), 'yyyy-MM-dd') });
-      setSelectedSupplierId(null);
-      mikroAramaSifirla();
-                  }}
-                  className="apple-button-secondary"
+                  onClick={pencereyiKapat}
+                  disabled={kaydediliyor}
+                  className="apple-button-secondary disabled:opacity-60"
                 >
                   {viewingOrder ? (oc(currentLanguage).kapat) : (oc(currentLanguage).iptal)}
                 </button>
                 {validationError && (
                   <span className="text-xs text-red-500 font-medium flex-1">{validationError}</span>
                 )}
-                {!viewingOrder && (() => {
-                  const isPrivileged = userRole === 'Admin' || userRole === 'Manager' || userRole === 'Purchasing';
-                  return (
-                    <>
-                      {!isPrivileged && !editingOrder && (
-                        <span className="text-[10px] text-amber-600 font-medium flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {currentLanguage === 'tr' ? 'Yönetici onayına gönderilecek' : 'Will be sent for manager approval'}
-                        </span>
-                      )}
-                      <button
-                        onClick={editingOrder ? handleUpdateOrder : handleSubmitOrder}
-                        disabled={talepGonderiliyor && !editingOrder}
-                        className="apple-button-primary px-12 disabled:opacity-60"
-                      >
-                        {editingOrder
-                          ? (oc(currentLanguage).guncelle)
-                          : isPrivileged
-                            ? (currentLanguage === 'tr' ? 'Siparişi Oluştur' : 'Create Order')
-                            : (oc(currentLanguage).onaya_gonder)}
-                      </button>
-                    </>
-                  );
-                })()}
+                {!viewingOrder && (
+                  <button
+                    onClick={handleKaydet}
+                    disabled={kaydediliyor}
+                    className="apple-button-primary px-12 disabled:opacity-60"
+                  >
+                    {oc(currentLanguage).onaya_gonder}
+                  </button>
+                )}
               </div>
             </motion.div>
           </div>

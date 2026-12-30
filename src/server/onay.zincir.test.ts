@@ -2,6 +2,9 @@
 /**
  * onay.zincir.test.ts — onay talebi uçları (`POST /api/onay/talep`, `POST /api/onay/:id/karar`, `GET /api/onay/talepler`),
  * GERÇEK `server.ts` + GERÇEK express zinciri (Onay Yönetimi C1a SU1 / SU2 / SU3; düzenek `bankaEkstre.zincir.test.ts` ile AYNI kalıp).
+ * Onay Yönetimi C2: satın alma siparişi uçları (`POST /api/satin-alma/siparis`, `…/:id`, `…/:id/durum`; SU4 / SU5 / SU6) ve kararın
+ * siparişe işlenmesi. Düzenek tek oturumludur: kilit bekleme sınanmaz; yarışlar kancayla sıralı taklit edilir, kilit SIRASI SQL
+ * günlüğüyle sabitlenir.
  *
  * SAHTE OLANLAR (yalnız süreç dışına çıkan her şey): Firebase belirteç doğrulayıcısı, `pg` havuzu (süreç içi PGlite; sorgu
  * işlevi SQL sırasını kaydedecek, istenince fırlatacak ya da koşullu yazımı 0 satıra düşürecek biçimde sarılı), pg-boss,
@@ -12,6 +15,7 @@ import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { onayRoutes } from './routes/onayRoutes';
@@ -41,21 +45,43 @@ vi.mock('pg', async () => {
   g.__onayPg = db;
   const gunluk: string[] = [];
   g.__onayGunluk = gunluk;
+  // Kilit sırası günlüğü (ayrı dizi: yazım günlüğünün iddiaları değişmez).
+  const kilitler: string[] = [];
+  g.__onayKilitler = kilitler;
   await db.exec(DOCS_TABLOSU_DDL);
   const q = async (text: unknown, params?: unknown[]) => {
     let sql = String(text); let p = params;
     if (text && typeof text === 'object') { const o = text as { text: string; values?: unknown[] }; sql = o.text; p = o.values; }
     const duz = sql.trim().replace(/\s+/g, ' ');
+    // Kilit sırası kaydı ve kilitli sipariş okumasından hemen önce koşan tek seferlik kanca.
+    if (/pg_advisory_xact_lock/i.test(duz)) kilitler.push('ADVISORY');
+    else if (/^SELECT/i.test(duz) && duz.includes("data->>'istekKimligi'")) kilitler.push('TEKRAR-SORGU');
+    else if (/^SELECT .* FOR UPDATE$/i.test(duz) && duz.includes("'approvalRequests'")) kilitler.push('TALEP-KİLİT');
+    else if (/^SELECT .* FOR UPDATE$/i.test(duz) && duz.includes("'purchaseOrders'")) {
+      kilitler.push('SİPARİŞ-KİLİT');
+      const kanca = g.__onayKanca as (() => Promise<unknown>) | undefined;
+      if (kanca) { delete g.__onayKanca; await kanca(); }
+    }
     // SQL sırası kaydı: yalnız iddia edilen ifadeler.
     if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(duz)) gunluk.push(duz.toUpperCase());
     else if (/^INSERT INTO docs/i.test(duz)) {
       if (p?.[0] === 'approvalRequests' || duz.includes("('approvalRequests'")) {
         if (g.__onayPatlat === 'yazim') throw new Error('GİZLİ-HAM-İLETİ: yazım düştü');
         gunluk.push('YAZIM');
+      } else if (p?.[0] === 'purchaseOrders') {
+        if (g.__onayPatlat === 'siparis-yazim') throw new Error('GİZLİ-HAM-İLETİ: sipariş yazımı düştü');
+        gunluk.push('SİPARİŞ-YAZIM');
       } else if (p?.[0] === 'auditLog') gunluk.push('DENETİM');
     } else if (/^UPDATE docs/i.test(duz) && duz.includes('approvalRequests')) {
       if (g.__onaySifirSatir) return { rows: [], rowCount: 0 };
       gunluk.push('GÜNCELLEME');
+    } else if (/^UPDATE docs/i.test(duz) && duz.includes("'purchaseOrders'")) {
+      // Kilitli okumadan SONRA, yazımdan hemen önce koşan tek seferlik kanca.
+      const yazimOncesi = g.__onayYazimOncesi as (() => Promise<unknown>) | undefined;
+      if (yazimOncesi) { delete g.__onayYazimOncesi; await yazimOncesi(); }
+      if (g.__onaySiparisSifirSatir) return { rows: [], rowCount: 0 };
+      if (g.__onayPatlat === 'siparis-guncelleme') throw new Error('GİZLİ-HAM-İLETİ: sipariş güncellemesi düştü');
+      gunluk.push('SİPARİŞ-GÜNCELLEME');
     } else if (/^SELECT/i.test(duz) && duz.includes('approvalRequests') && g.__onayPatlat === 'okuma') {
       throw new Error('GİZLİ-HAM-İLETİ: okuma düştü');
     }
@@ -97,7 +123,7 @@ let katmanlar: Katman[] = [];
 let kapiNo = 0;
 let yuklemeDizini = '';
 let dinlemeyiBirak: () => void = () => undefined;
-let yayinlar: Array<{ type: string; id: string; cid?: string; data?: Record<string, unknown> }> = [];
+let yayinlar: Array<{ coll: string; type: string; id: string; cid?: string; data?: Record<string, unknown> }> = [];
 const gercekFetch = globalThis.fetch;
 
 const KIRACI = 'KIRACI-A', BASKA = 'KIRACI-B';
@@ -174,6 +200,62 @@ const temelTalep = (ek: Record<string, unknown> = {}): Record<string, unknown> =
 const hukukTalebi = (ek: Record<string, unknown> = {}): Record<string, unknown> => temelTalep({ type: 'legal', category: 'Sözleşme', urgency: 'Orta', ...ek });
 const DOSYA = 'https://firebasestorage.googleapis.com/v0/b/uydurma/o/dosya%2Fa.pdf?alt=media';
 
+// ── Satın alma siparişi ─────────────────────────────────────────────────────────────────────────────────────────────────
+type Veri = Record<string, unknown>;
+const SIPARIS_YOLU = '/api/satin-alma/siparis';
+const guncelleYolu = (id: string): string => `${SIPARIS_YOLU}/${id}`;
+const durumYolu = (id: string): string => `${SIPARIS_YOLU}/${id}/durum`;
+/** İki uydurma kalem; toplam 41,5. */
+const KALEMLER = [
+  { id: 'orn-1', name: 'Örnek Ürün A', sku: 'ORN-STOK-1', quantity: 3, purchasePrice: 10.5 },
+  { name: 'Örnek Ürün B', quantity: 2.5, purchasePrice: 4 },
+];
+const icerik = (ek: Veri = {}): Veri => ({ supplier: 'Örnek Tedarik', items: KALEMLER, ...ek });
+const siparisGovdesi = (ek: Veri = {}): Veri => ({ istekKimligi: randomUUID(), ...icerik(), ...ek });
+const siparisIste = (g: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', SIPARIS_YOLU, belirtec(uid), g);
+const guncelle = (id: string, g: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', guncelleYolu(id), belirtec(uid), g);
+const durumIste = (id: string, d: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', durumYolu(id), belirtec(uid), { durum: d });
+const siparis = async (id: string): Promise<Veri> => {
+  const r = await pg().query("SELECT data FROM docs WHERE coll = 'purchaseOrders' AND id = $1", [id]);
+  if (!r.rows.length) throw new Error(`sipariş yok: ${id}`);
+  return r.rows[0].data as Veri;
+};
+const siparisSayisi = async (): Promise<number> =>
+  Number((await pg().query("SELECT count(*) AS n FROM docs WHERE coll = 'purchaseOrders'")).rows[0].n);
+const siparisDenetimleri = async (): Promise<Veri[]> =>
+  (await pg().query("SELECT data FROM docs WHERE coll = 'auditLog' AND data->>'action' LIKE 'Satın alma%'")).rows.map(r => r.data as Veri);
+const siparisKoy = (id: string, ek: Veri = {}): Promise<unknown> => belgeKoy('purchaseOrders', id, {
+  status: 'Taslak', orderNumber: 'PO-ORNEK', supplier: 'Örnek Tedarik', items: KALEMLER, totalAmount: 41.5, companyId: KIRACI,
+  createdAt: '2026-03-02T10:00:00.000Z', ...ek,
+});
+/** Uçtan sipariş açar (talebiyle birlikte). */
+const acilan = async (uid = 'ic-satinalma', ek: Veri = {}): Promise<{ id: string; talepId: string; orderNumber: string }> => {
+  const r = await siparisIste(siparisGovdesi(ek), uid);
+  if (r.s !== 200) throw new Error(`sipariş açılamadı: ${r.s} ${r.metin}`);
+  return { id: String(r.j.id), talepId: String(r.j.talepId), orderNumber: String(r.j.orderNumber) };
+};
+const onayli = async (): Promise<{ id: string; talepId: string; orderNumber: string }> => {
+  const a = await acilan();
+  const r = await karar(a.talepId, { karar: 'approved' });
+  if (r.s !== 200) throw new Error(`onaylanamadı: ${r.s} ${r.metin}`);
+  return a;
+};
+/** Kurulumdan sonra günlükleri, yayınları ve denetim kayıtlarını boşaltır. */
+const temizle = async (): Promise<void> => {
+  await bekle(async () => true, 1_000, 'kurulum');
+  await new Promise(r => setTimeout(r, 50));
+  await pg().query("DELETE FROM docs WHERE coll = 'auditLog'");
+  gunluk().length = 0;
+  (G.__onayKilitler as string[]).length = 0;
+  yayinlar = [];
+};
+const kilitler = (): string[] => G.__onayKilitler as string[];
+/** Sipariş ve talep tablosunun tam görüntüsü (geri alma iddiası). */
+const goruntu = async (): Promise<unknown> =>
+  (await pg().query("SELECT coll, id, data FROM docs WHERE coll IN ('purchaseOrders', 'approvalRequests') ORDER BY coll, id")).rows;
+const DEGISTI = { success: false, error: 'Sipariş bu sırada değişti. Listeyi yenileyin.' };
+const KENDI_TALEBI = { success: false, error: 'Kendi talebinizi onaylayamazsınız.' };
+
 beforeAll(async () => {
   yuklemeDizini = fs.mkdtempSync(path.join(os.tmpdir(), 'onay-'));
   process.env.PORT = '0';
@@ -204,8 +286,8 @@ beforeAll(async () => {
   // Yayın sırası kaydı: server.ts ile AYNI pgShim örneği.
   const { dbEvents } = await import('./pgShim');
   const dinleyici = (o: { coll: string; type: string; id: string; cid?: string; data?: Record<string, unknown> }): void => {
-    if (o.coll !== 'approvalRequests') return;
-    gunluk().push(`YAYIN ${o.type} ${o.cid ?? '(etiketsiz)'}`);
+    if (o.coll !== 'approvalRequests' && o.coll !== 'purchaseOrders') return;
+    gunluk().push(`${o.coll === 'purchaseOrders' ? 'SİPARİŞ-YAYIN' : 'YAYIN'} ${o.type} ${o.cid ?? '(etiketsiz)'}`);
     yayinlar.push(o);
   };
   dbEvents.on('change', dinleyici);
@@ -216,6 +298,9 @@ beforeAll(async () => {
     ['ic-satis', 'Sales', KIRACI, { displayName: '   ' }], ['ic-muhasebe', 'Accounting', KIRACI, {}],
     ['ic-super', 'Sales', KIRACI, {}], ['ic-mfa', 'Admin', KIRACI, {}], ['dis-bayi', 'Dealer', KIRACI, {}],
     ['b-admin', 'Admin', BASKA, {}], ['b-satis', 'Sales', BASKA, {}],
+    ['ic-satinalma', 'Purchasing', KIRACI, { displayName: 'Uydurma Satın Almacı' }], ['ic-lojistik', 'Logistics', KIRACI, {}],
+    // Üç yetkilili uydurma kiracı.
+    ['uc-a', 'Admin', 'KIRACI-UC', {}], ['uc-b', 'Manager', 'KIRACI-UC', {}], ['uc-c', 'Manager', 'KIRACI-UC', {}],
   ] as const) await belgeKoy('users', uid, { email: eposta(uid), role, companyId: cid, ...ek });
   await belgeKoy('users', 'ic-rolsuz', { email: eposta('ic-rolsuz'), companyId: KIRACI });
   // Kendi talebi sayımı: her durum kendi uydurma kiracısında.
@@ -249,23 +334,32 @@ afterEach(() => {
 
 beforeEach(async () => {
   if (!G.__onayPg) return;
-  await pg().query("DELETE FROM docs WHERE coll IN ('approvalRequests', 'auditLog')");
+  await pg().query("DELETE FROM docs WHERE coll IN ('approvalRequests', 'auditLog', 'purchaseOrders', 'inventory', 'opsLocks')");
   delete G.__onayPatlat;
   delete G.__onaySifirSatir;
+  delete G.__onaySiparisSifirSatir;
+  delete G.__onayKanca;
+  delete G.__onayYazimOncesi;
+  (G.__onayKilitler as string[]).length = 0;
   gunluk().length = 0;
   yayinlar = [];
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 describe('onay uçları — kayıt, kapı ve kaynak çiti', () => {
-  const ROTALAR = [['post', TALEP_YOLU], ['post', '/api/onay/:id/karar'], ['get', LISTE_YOLU]] as const;
+  const ROTALAR = [
+    ['post', TALEP_YOLU, 4], ['post', '/api/onay/:id/karar', 4], ['get', LISTE_YOLU, 4],
+    ['post', '/api/satin-alma/siparis', 4], ['post', '/api/satin-alma/siparis/:id', 4],
+    // Durum ucu: iç rol kapısının arkasında koleksiyon kapısı.
+    ['post', '/api/satin-alma/siparis/:id/durum', 5],
+  ] as const;
 
-  it('üç rota TAM bir kez kayıtlı: kimlik → MFA → iç rol → işleyici', () => {
-    for (const [y, yol] of ROTALAR) {
+  it('altı rota TAM bir kez kayıtlı: kimlik → MFA → iç rol → (durum ucunda koleksiyon kapısı) → işleyici', () => {
+    for (const [y, yol, halka] of ROTALAR) {
       const rota = katmanlar.filter(k => k.route?.path === yol && k.route.methods[y]);
       expect(rota, yol).toHaveLength(1);
       const adlar = rota[0].route?.stack.map(s => s.name) ?? [];
-      expect(adlar, yol).toHaveLength(4);
+      expect(adlar, yol).toHaveLength(halka);
       expect(adlar.slice(0, 3), yol).toEqual(['requireAuth', 'requireMfaVerified', 'requireStaff']);
     }
   });
@@ -287,6 +381,7 @@ describe('onay uçları — kayıt, kapı ve kaynak çiti', () => {
     await talepKoy('t-kapi');
     for (const [yontem, yol, g] of [
       ['POST', TALEP_YOLU, temelTalep()], ['POST', kararYolu('t-kapi'), { karar: 'approved' }], ['GET', LISTE_YOLU, undefined],
+      ['POST', SIPARIS_YOLU, siparisGovdesi()], ['POST', guncelleYolu('s-kapi'), icerik()], ['POST', durumYolu('s-kapi'), { durum: 'İptal Edildi' }],
     ] as const) {
       expect((await istek(yontem, yol, {}, g)).s, yol).toBe(401);
       for (const uid of ['dis-bayi', 'ic-rolsuz']) expect((await istek(yontem, yol, belirtec(uid), g)).s, `${uid} ${yol}`).toBe(403);
@@ -294,24 +389,28 @@ describe('onay uçları — kayıt, kapı ve kaynak çiti', () => {
       expect([mfa.s, mfa.j.mfaRequired], yol).toEqual([403, true]);
     }
     expect(await talepSayisi()).toBe(1);
+    expect(await siparisSayisi()).toBe(0);
     expect((await talep('t-kapi')).status).toBe('pending');
     expect(yayinlar).toEqual([]);
   });
 
-  it('havuz yoksa üç uç da 503', async () => {
+  it('havuz yoksa altı uç da 503', async () => {
     const app = express();
     app.use(express.json());
     const gec: express.RequestHandler = (_q, _s, n) => n();
     onayRoutes(app, {
       getPgPool: () => null, requireAuth: gec, requireMfaVerified: gec, requireStaff: gec,
       getUserRole: async () => 'Admin', reqCompanyId: async () => KIRACI, reqActor: () => ({ uid: 'u', email: 'u@example.test' }),
-      writeAuditLog: async () => undefined, broadcastDocChange: () => undefined,
+      writeAuditLog: async () => undefined, broadcastDocChange: () => undefined, requireCollectionAccess: () => gec,
     });
     const s = app.listen(0);
     await new Promise<void>(r => s.once('listening', () => r()));
     const kapi = (s.address() as AddressInfo).port;
     try {
-      for (const [yontem, yol, g] of [['POST', TALEP_YOLU, temelTalep()], ['POST', kararYolu('a'), { karar: 'approved' }], ['GET', LISTE_YOLU, undefined]] as const) {
+      for (const [yontem, yol, g] of [
+        ['POST', TALEP_YOLU, temelTalep()], ['POST', kararYolu('a'), { karar: 'approved' }], ['GET', LISTE_YOLU, undefined],
+        ['POST', SIPARIS_YOLU, siparisGovdesi()], ['POST', guncelleYolu('a'), icerik()], ['POST', durumYolu('a'), { durum: 'İptal Edildi' }],
+      ] as const) {
         const r = await istek(yontem, yol, {}, g, kapi);
         expect([r.s, r.j], yol).toEqual([503, { success: false, error: 'Veritabanı yok.' }]);
       }
@@ -713,5 +812,600 @@ describe('genel veri yolu — `approvalRequests` yalnız okunur (C1b GY1)', () =
     expect(await durum('ic-muhasebe')).toBe(403);
     expect(await durum('dis-bayi')).toBe(403);
     expect(await durum('ic-rolsuz')).toBe(403);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+/** Geri alınan işlem: kayıtlar aynı, yayın ve denetim yok. */
+const geriAlindi = async (once: unknown): Promise<void> => {
+  expect(await goruntu()).toEqual(once);
+  expect(yayinlar).toEqual([]);
+  expect(await siparisDenetimleri()).toEqual([]);
+  expect(gunluk()).toContain('ROLLBACK');
+  expect(gunluk()).not.toContain('COMMIT');
+};
+
+describe('SU4 — satın alma siparişi aç', () => {
+  const BICIM = { success: false, error: 'Sipariş bilgileri geçersiz.' };
+
+  it('dört rol açar; Muhasebe, Satış ve rolsüz hesap 403 ve hiçbir şey yazılmaz', async () => {
+    for (const uid of ['ic-muhasebe', 'ic-satis', 'ic-rolsuz', 'dis-bayi']) expect((await siparisIste(siparisGovdesi(), uid)).s, uid).toBe(403);
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([0, 0]);
+    for (const uid of ['ic-admin', 'ic-mudur', 'ic-satinalma', 'ic-lojistik']) expect((await siparisIste(siparisGovdesi(), uid)).s, uid).toBe(200);
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([4, 4]);
+  });
+
+  it('sunucu toplamı ve BÜYÜK harfli numarayı hesaplar; iki belge TEK işlemde; yayın COMMIT sonrası; denetimde içerik yok', async () => {
+    const istekKimligi = randomUUID();
+    const r = await siparisIste(siparisGovdesi({ istekKimligi, supplier: '  Örnek Tedarik  ', expectedDate: '2026-04-05', notes: 'Uydurma not', supplierId: 'ted-1', mikroCariKod: 'ORN-CARI-1' }));
+    expect(r.s, r.metin).toBe(200);
+    expect(r.basliklar['cache-control']).toBe('no-store');
+    const id = String(r.j.id), talepId = String(r.j.talepId);
+    const numara = `PO-${id.slice(0, 8).toUpperCase()}`;
+    expect(r.j).toEqual({ success: true, id, talepId, orderNumber: numara });
+    const s = await siparis(id);
+    expect(s).toEqual({
+      supplier: 'Örnek Tedarik', supplierId: 'ted-1', mikroCariKod: 'ORN-CARI-1', items: KALEMLER, expectedDate: '2026-04-05',
+      notes: 'Uydurma not', totalAmount: 41.5, orderNumber: numara, status: 'Taslak', onay: { talepId, durum: 'pending' },
+      istekKimligi, istekOzeti: s.istekOzeti, katkiUidler: ['ic-satinalma'], createdByUid: 'ic-satinalma',
+      createdBy: 'Uydurma Satın Almacı', companyId: KIRACI, createdAt: s.createdAt,
+    });
+    expect(String(s.istekOzeti)).toMatch(/^[0-9a-f]{64}$/);
+    expect(String(s.createdAt)).toMatch(ISO);
+    const t = await talep(talepId);
+    expect(t).toMatchObject({
+      type: 'purchase_order', title: 'Satınalma Talebi: Örnek Tedarik (2 kalem)', status: 'pending', priority: 'low', amount: 41.5,
+      requestedByUid: 'ic-satinalma', requestedBy: 'Uydurma Satın Almacı', requestedByRole: 'Purchasing', companyId: KIRACI,
+      createdAt: s.createdAt, kaynak: { tur: 'purchaseOrders', kimlik: id },
+    });
+    expect((t.payload as Veri).orderNumber).toBe(numara);
+    await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+    expect(gunluk()).toEqual(['BEGIN', 'YAZIM', 'SİPARİŞ-YAZIM', 'COMMIT', `YAYIN set ${KIRACI}`, `SİPARİŞ-YAYIN set ${KIRACI}`, 'DENETİM']);
+    expect(yayinlar.map(y => [y.coll, y.id, y.data])).toEqual([['approvalRequests', talepId, t], ['purchaseOrders', id, s]]);
+    const d = await siparisDenetimleri();
+    expect(d).toHaveLength(1);
+    expect([d[0].action, d[0].details, d[0].companyId, d[0].userId]).toEqual(['Satın alma siparişi açıldı', `${id}, talep ${talepId}`, KIRACI, 'ic-satinalma']);
+    expect(JSON.stringify(d)).not.toMatch(/Örnek Tedarik|41\.5|Uydurma not/);
+    expect(kilitler()).toEqual(['ADVISORY', 'TEKRAR-SORGU']);
+  });
+
+  it('bağ alanı, tarih ve not olmadan (serbest tedarikçi) açılır; satırda o alanlar YOK', async () => {
+    const s = await siparis((await acilan()).id);
+    for (const alan of ['supplierId', 'mikroCariKod', 'expectedDate', 'notes']) expect(alan in s, alan).toBe(false);
+  });
+
+  it('gövde katı: sunucunun alanları, null / boş isteğe bağlı alan, bozuk anahtar ve tarih, aşırı toplam 400', async () => {
+    const kalem = { name: 'Örnek', quantity: 1, purchasePrice: 1 };
+    const vakalar: Array<[string, Veri]> = [
+      ...['totalAmount', 'orderNumber', 'status', 'onay', 'createdBy', 'createdByUid', 'createdAt', 'companyId', 'katkiUidler', 'istekOzeti', 'uydurma']
+        .map(a => [a, { [a]: 'x' }] as [string, Veri]),
+      ...['supplierId', 'mikroCariKod', 'expectedDate', 'notes'].flatMap(a => [[`${a} null`, { [a]: null }], [`${a} boş`, { [a]: '' }]] as Array<[string, Veri]>),
+      ['anahtar yok', { istekKimligi: undefined }], ['anahtar bozuk', { istekKimligi: 'abc' }],
+      ['tedarikçi boş', { supplier: '   ' }], ['tedarikçi 201', { supplier: 'a'.repeat(201) }],
+      ['kalem yok', { items: [] }], ['201 kalem', { items: Array.from({ length: 201 }, () => kalem) }],
+      ['kalem fazla alan', { items: [{ ...kalem, uydurma: 1 }] }], ['ad boş', { items: [{ ...kalem, name: '' }] }],
+      ['miktar 0', { items: [{ ...kalem, quantity: 0 }] }], ['fiyat eksi', { items: [{ ...kalem, purchasePrice: -1 }] }],
+      ['miktar metin', { items: [{ ...kalem, quantity: '1' }] }], ['fiyat null', { items: [{ ...kalem, purchasePrice: null }] }],
+      ['sku null', { items: [{ ...kalem, sku: null }] }], ['olmayan gün', { expectedDate: '2026-02-30' }],
+      ['not 4001', { notes: 'a'.repeat(4001) }], ['NUL', { notes: 'a\u0000' }], ['eşsiz vekil', { items: [{ ...kalem, name: 'a\uD83D' }] }],
+      ['toplam 1e12', { items: [{ ...kalem, quantity: 1e6, purchasePrice: 1e6 }] }],
+      ['toplam sonsuz', { items: [{ ...kalem, quantity: 1e200, purchasePrice: 1e200 }] }],
+    ];
+    for (const [ad, ek] of vakalar) {
+      const r = await siparisIste(siparisGovdesi(ek));
+      expect([r.s, r.j], ad).toEqual([400, BICIM]);
+    }
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([0, 0]);
+  });
+
+  it('toplam bir kez, sonda kuruşa yuvarlanır', async () => {
+    const a = await acilan('ic-satinalma', { items: [{ name: 'A', quantity: 1, purchasePrice: 0.004 }, { name: 'B', quantity: 1, purchasePrice: 0.004 }] });
+    expect((await siparis(a.id)).totalAmount).toBe(0.01);
+  });
+
+  it('ikinci INSERT düşerse ilki de yok: 500 sabit ileti, ROLLBACK, yayın ve denetim yok', async () => {
+    const sus = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    G.__onayPatlat = 'siparis-yazim';
+    const r = await siparisIste(siparisGovdesi());
+    sus.mockRestore();
+    expect([r.s, r.j]).toEqual([500, { success: false, error: 'Sipariş açılamadı.' }]);
+    expect(r.metin).not.toContain('GİZLİ');
+    await geriAlindi([]);
+  });
+
+  it('aynı anahtar + aynı gövde: TEK sipariş, TEK talep, aynı yanıt (anahtar sırası ve kenar boşluğu farkı önemsiz); ikinci yayın ve denetim yok', async () => {
+    const istekKimligi = randomUUID();
+    const ilk = await siparisIste(siparisGovdesi({ istekKimligi }));
+    await temizle();
+    const ikinci = await siparisIste({ items: KALEMLER, supplier: ' Örnek Tedarik ', istekKimligi });
+    expect([ikinci.s, ikinci.j]).toEqual([200, ilk.j]);
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([1, 1]);
+    expect(yayinlar).toEqual([]);
+    expect(await siparisDenetimleri()).toEqual([]);
+  });
+
+  it('aynı anahtar + farklı gövde (kalem sırası dâhil) 409 ve ikinci sipariş yok', async () => {
+    const istekKimligi = randomUUID();
+    expect((await siparisIste(siparisGovdesi({ istekKimligi }))).s).toBe(200);
+    for (const ek of [{ supplier: 'Başka Örnek' }, { notes: 'ek' }, { items: [...KALEMLER].reverse() }]) {
+      const r = await siparisIste(siparisGovdesi({ istekKimligi, ...ek }));
+      expect([r.s, r.j], JSON.stringify(ek)).toEqual([409, { success: false, error: 'Bu sipariş önceki denemede kaydedildi. Listeyi yenileyip siparişi düzenleyin.' }]);
+    }
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([1, 1]);
+  });
+
+  it('başka kiracıda aynı anahtar ayrı sipariş açar', async () => {
+    const istekKimligi = randomUUID();
+    const a = await siparisIste(siparisGovdesi({ istekKimligi }));
+    const b = await siparisIste(siparisGovdesi({ istekKimligi }), 'b-admin');
+    expect([a.s, b.s], b.metin).toEqual([200, 200]);
+    expect(b.j.id).not.toBe(a.j.id);
+    expect((await siparis(String(b.j.id))).companyId).toBe(BASKA);
+  });
+
+  it('bakım kilidi varken 423 ve hiçbir şey yazılmaz', async () => {
+    await belgeKoy('opsLocks', 'bakim', { aciklama: 'uydurma bakım', baslangic: new Date().toISOString() });
+    const r = await siparisIste(siparisGovdesi());
+    expect([r.s, r.j.success], r.metin).toEqual([423, false]);
+    expect(String(r.j.error)).toContain('uydurma bakım');
+    expect([await siparisSayisi(), await talepSayisi()]).toEqual([0, 0]);
+    expect(yayinlar).toEqual([]);
+  });
+});
+
+describe('SU5 — sipariş güncelle, yeni talep aç', () => {
+  const DUZENLENEMEZ = { success: false, error: 'Bu sipariş artık düzenlenemez.' };
+  const YOK = { success: false, error: 'Sipariş bulunamadı.' };
+  const SISTEM = 'Sipariş düzenlendi; yeni talep açıldı.';
+
+  it('rol reddi; biçimsiz kimlik ve başka kiracının siparişi 404; `istekKimligi` ve fazla alan 400', async () => {
+    const a = await acilan();
+    await siparisKoy('s-baska', { companyId: BASKA });
+    await temizle();
+    const once = await goruntu();
+    for (const uid of ['ic-muhasebe', 'ic-satis', 'ic-rolsuz']) expect((await guncelle(a.id, icerik(), uid)).s, uid).toBe(403);
+    for (const id of ['yok', 's-baska', 'a'.repeat(65), 'a.b']) {
+      const r = await guncelle(id, icerik());
+      expect([r.s, r.j], id).toEqual([404, YOK]);
+    }
+    for (const ek of [{ istekKimligi: randomUUID() }, { status: 'Beklemede' }, { totalAmount: 1 }, { notes: null }]) {
+      expect((await guncelle(a.id, icerik(ek))).s, JSON.stringify(ek)).toBe(400);
+    }
+    expect(await goruntu()).toEqual(once);
+    expect(yayinlar).toEqual([]);
+  });
+
+  it('bekleyen sipariş: eski talep sistem notuyla kapanır, yeni talep açılır, eski talebe karar 409; kilit sırası talep → sipariş', async () => {
+    const a = await acilan();
+    const once = await siparis(a.id);
+    await temizle();
+    const r = await guncelle(a.id, icerik({ supplier: 'Başka Örnek', notes: 'yeni not' }), 'ic-lojistik');
+    expect(r.s, r.metin).toBe(200);
+    const yeni = String(r.j.talepId);
+    expect(r.j).toEqual({ success: true, talepId: yeni });
+    expect(yeni).not.toBe(a.talepId);
+    const eski = await talep(a.talepId);
+    expect(eski).toMatchObject({ status: 'rejected', managerNote: `${SISTEM} (${eposta('ic-lojistik')})` });
+    expect(String(eski.resolvedAt)).toMatch(ISO);
+    expect(['approvedBy' in eski, 'decidedByUid' in eski]).toEqual([false, false]);
+    expect(await talep(yeni)).toMatchObject({
+      type: 'purchase_order', status: 'pending', requestedByUid: 'ic-lojistik', requestedByRole: 'Logistics', companyId: KIRACI,
+      title: 'Satınalma Talebi: Başka Örnek (2 kalem)', kaynak: { tur: 'purchaseOrders', kimlik: a.id },
+    });
+    const s = await siparis(a.id);
+    expect(s).toMatchObject({ status: 'Taslak', onay: { talepId: yeni, durum: 'pending' }, supplier: 'Başka Örnek', notes: 'yeni not', katkiUidler: ['ic-satinalma', 'ic-lojistik'] });
+    for (const alan of ['orderNumber', 'createdBy', 'createdByUid', 'createdAt', 'companyId', 'istekKimligi', 'istekOzeti']) expect(s[alan], alan).toEqual(once[alan]);
+    expect(String(s.updatedAt)).toMatch(ISO);
+    expect(kilitler()).toEqual(['TALEP-KİLİT', 'SİPARİŞ-KİLİT']);
+    await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+    expect(gunluk()).toEqual(['BEGIN', 'GÜNCELLEME', 'YAZIM', 'SİPARİŞ-GÜNCELLEME', 'COMMIT', `YAYIN set ${KIRACI}`, `YAYIN set ${KIRACI}`, `SİPARİŞ-YAYIN set ${KIRACI}`, 'DENETİM']);
+    expect(yayinlar.map(y => y.id)).toEqual([a.talepId, yeni, a.id]);
+    expect(yayinlar[0].data).toEqual(eski);
+    expect(yayinlar[2].data).toEqual(s);
+    const d = await siparisDenetimleri();
+    expect([d[0].action, d[0].details]).toEqual(['Satın alma siparişi güncellendi', `${a.id}, talep ${yeni}`]);
+    expect(JSON.stringify(d)).not.toMatch(/Başka Örnek|yeni not|41\.5/);
+    expect((await karar(a.talepId, { karar: 'approved' })).s).toBe(409);
+    // Aynı kişi yeniden düzenlerse katkı listesinde yinelenmez.
+    expect((await guncelle(a.id, icerik(), 'ic-lojistik')).s).toBe(200);
+    expect((await siparis(a.id)).katkiUidler).toEqual(['ic-satinalma', 'ic-lojistik']);
+  });
+
+  it('incelemedeki sipariş `pending`e döner; kapatılan talepten `decidedByUid` düşer', async () => {
+    const a = await acilan();
+    expect((await karar(a.talepId, { karar: 'in_review' })).s).toBe(200);
+    expect((await talep(a.talepId)).decidedByUid).toBe('ic-admin');
+    const r = await guncelle(a.id, icerik());
+    expect(r.s, r.metin).toBe(200);
+    expect('decidedByUid' in await talep(a.talepId)).toBe(false);
+    expect((await talep(a.talepId)).status).toBe('rejected');
+    expect((await siparis(a.id)).onay).toEqual({ talepId: r.j.talepId, durum: 'pending' });
+  });
+
+  it('onaylı, sipariş edilmiş ve teslim alınmış kayıtta 409, hiçbir şey yazılmaz', async () => {
+    const a = await onayli();
+    for (const hedef of ['Sipariş Edildi', 'Teslim Alındı', null]) {
+      await temizle();
+      const once = await goruntu();
+      const r = await guncelle(a.id, icerik());
+      expect([r.s, r.j], String(hedef)).toEqual([409, DUZENLENEMEZ]);
+      await geriAlindi(once);
+      if (hedef) expect((await durumIste(a.id, hedef)).s).toBe(200);
+    }
+  });
+
+  it('GERİ ALMA: reddedilmiş siparişte yeni talep açılır, eski reddedilmiş talep DEĞİŞMEZ', async () => {
+    const a = await acilan();
+    expect((await karar(a.talepId, { karar: 'rejected', not: 'Uygun değil' })).s).toBe(200);
+    const eski = await talep(a.talepId);
+    const r = await guncelle(a.id, icerik());
+    expect(r.s, r.metin).toBe(200);
+    expect(await talep(a.talepId)).toEqual(eski);
+    expect((await talep(String(r.j.talepId))).status).toBe('pending');
+    expect(await siparis(a.id)).toMatchObject({ status: 'Taslak', onay: { talepId: r.j.talepId, durum: 'pending' } });
+  });
+
+  it('GERİ ALMA: onay beklerken ve onaylandıktan sonra iptal edilen sipariş; onaylı eski talep DEĞİŞMEZ, yeniden onay gerekir', async () => {
+    for (const a of [await acilan(), await onayli()]) {
+      expect((await durumIste(a.id, 'İptal Edildi')).s).toBe(200);
+      const eski = await talep(a.talepId);
+      const r = await guncelle(a.id, icerik());
+      expect(r.s, r.metin).toBe(200);
+      expect(await talep(a.talepId)).toEqual(eski);
+      expect(await siparis(a.id)).toMatchObject({ status: 'Taslak', onay: { talepId: r.j.talepId, durum: 'pending' } });
+      expect((await durumIste(a.id, 'Sipariş Edildi')).j.error).toBe('Onaylanmamış sipariş ilerletilemez.');
+    }
+  });
+
+  it('`onay`sız kayıt (taslak ve iptal edilmiş) için talep açılır; `katkiUidler` olmayan satırda [isteği yapan] yazılır', async () => {
+    for (const [id, status] of [['s-taslak', 'Taslak'], ['s-bekleme', 'Beklemede'], ['s-iptal', 'İptal Edildi']] as const) {
+      await siparisKoy(id, { status });
+      const r = await guncelle(id, icerik());
+      expect(r.s, `${id} ${r.metin}`).toBe(200);
+      expect(await siparis(id)).toMatchObject({ status: 'Taslak', onay: { talepId: r.j.talepId, durum: 'pending' }, katkiUidler: ['ic-satinalma'], orderNumber: 'PO-ORNEK' });
+      expect((await talep(String(r.j.talepId))).requestedByUid).toBe('ic-satinalma');
+    }
+    expect(await talepSayisi()).toBe(3);
+  });
+
+  it('tutarsız bağ: sonuçlanmış talepli `Taslak` 409; talep satırı yoksa `Taslak`ta 409, `İptal Edildi`de yeni talep açılır', async () => {
+    await talepKoy('t-bitmis', { type: 'purchase_order', status: 'approved' });
+    await siparisKoy('s1', { onay: { talepId: 't-bitmis', durum: 'pending' } });
+    await siparisKoy('s2', { onay: { talepId: 't-yok', durum: 'pending' } });
+    await siparisKoy('s3', { status: 'İptal Edildi', onay: { talepId: 't-yok', durum: 'cancelled' } });
+    for (const [id, ileti] of [['s1', 'Bağlı talep sonuçlanmış.'], ['s2', 'Bağlı talep bulunamadı.']] as const) {
+      await temizle();
+      const once = await goruntu();
+      const r = await guncelle(id, icerik());
+      expect([r.s, r.j], id).toEqual([409, { success: false, error: ileti }]);
+      await geriAlindi(once);
+    }
+    const r = await guncelle('s3', icerik());
+    expect(r.s, r.metin).toBe(200);
+    expect((await siparis('s3')).status).toBe('Taslak');
+  });
+
+  it('gövdede olmayan tarih ve not silinir; bağ: ad aynıyken KORUNUR, ad değişince silinir, biri gelirse çift gövdedeki gibi', async () => {
+    const a = await acilan('ic-satinalma', { expectedDate: '2026-04-05', notes: 'not', supplierId: 'ted-1', mikroCariKod: 'ORN-CARI-1' });
+    expect((await guncelle(a.id, icerik({ supplier: ' Örnek Tedarik ' }), 'ic-lojistik')).s).toBe(200);
+    let s = await siparis(a.id);
+    expect(['expectedDate' in s, 'notes' in s, s.supplierId, s.mikroCariKod]).toEqual([false, false, 'ted-1', 'ORN-CARI-1']);
+    expect((await guncelle(a.id, icerik({ supplierId: 'ted-2' }))).s).toBe(200);
+    s = await siparis(a.id);
+    expect([s.supplierId, 'mikroCariKod' in s]).toEqual(['ted-2', false]);
+    expect((await guncelle(a.id, icerik({ mikroCariKod: 'ORN-CARI-2' }))).s).toBe(200);
+    s = await siparis(a.id);
+    expect(['supplierId' in s, s.mikroCariKod]).toEqual([false, 'ORN-CARI-2']);
+    expect((await guncelle(a.id, icerik({ supplier: 'Başka Örnek' }))).s).toBe(200);
+    s = await siparis(a.id);
+    expect(['supplierId' in s, 'mikroCariKod' in s]).toEqual([false, false]);
+    // Satırdaki ad kenar boşluklu olsa da KIRPILMIŞ hâliyle karşılaştırılır.
+    await siparisKoy('s-bosluk', { supplier: '  Örnek Tedarik  ', supplierId: 'ted-9' });
+    expect((await guncelle('s-bosluk', icerik())).s).toBe(200);
+    expect((await siparis('s-bosluk')).supplierId).toBe('ted-9');
+  });
+
+  it('otomatik taslak: `source` ve `inventoryId` kalır, otomatik sipariş aynı ürün için yeni taslak üretmez', async () => {
+    await belgeKoy('inventory', 'urun-1', { name: 'Örnek Ürün A', sku: 'ORN-STOK-1', stockLevel: 0, lowStockThreshold: 5, companyId: KIRACI });
+    const uret = (): Promise<Yanit> => istek('POST', '/api/inventory/auto-reorder', belirtec('ic-satinalma'), {});
+    const ilk = await uret();
+    expect([ilk.s, ilk.j.created], ilk.metin).toEqual([200, 1]);
+    const id = String((await pg().query("SELECT id FROM docs WHERE coll = 'purchaseOrders'")).rows[0].id);
+    const once = await siparis(id);
+    const r = await guncelle(id, icerik());
+    expect(r.s, r.metin).toBe(200);
+    const s = await siparis(id);
+    for (const alan of ['source', 'inventoryId', 'productName', 'sku', 'quantity', 'currentStock', 'threshold', 'orderNumber', 'createdAt']) {
+      expect(s[alan], alan).toEqual(once[alan]);
+    }
+    expect((await talep(String(r.j.talepId))).status).toBe('pending');
+    const ikinci = await uret();
+    expect([ikinci.j.created, await siparisSayisi()], ikinci.metin).toEqual([0, 1]);
+  });
+
+  it('okuma ile kilit arasında `onay.talepId` değişirse 409 ve yeni talep yok', async () => {
+    const a = await acilan();
+    await temizle();
+    const once = await goruntu();
+    G.__onayKanca = () => pg().query("UPDATE docs SET data = jsonb_set(data, '{onay,talepId}', '\"t-baska-talep\"') WHERE coll = 'purchaseOrders' AND id = $1", [a.id]);
+    const r = await guncelle(a.id, icerik());
+    expect([r.s, r.j]).toEqual([409, DEGISTI]);
+    await geriAlindi(once);
+  });
+
+  it('koşullu yazım 0 satır (sipariş ya da eski talep) → 409 ve tam geri alma', async () => {
+    const a = await acilan();
+    for (const bayrak of ['__onaySiparisSifirSatir', '__onaySifirSatir']) {
+      await temizle();
+      const once = await goruntu();
+      G[bayrak] = true;
+      const r = await guncelle(a.id, icerik({ supplier: 'Başka Örnek' }));
+      delete G[bayrak];
+      expect([r.s, r.j], bayrak).toEqual([409, DEGISTI]);
+      await geriAlindi(once);
+    }
+  });
+
+  it('bakım kilidi varken 423 ve hiçbir şey yazılmaz', async () => {
+    const a = await acilan();
+    await temizle();
+    const once = await goruntu();
+    await belgeKoy('opsLocks', 'bakim', { aciklama: 'uydurma bakım', baslangic: new Date().toISOString() });
+    const r = await guncelle(a.id, icerik());
+    expect([r.s, r.j.success], r.metin).toEqual([423, false]);
+    expect(await goruntu()).toEqual(once);
+    expect(yayinlar).toEqual([]);
+  });
+});
+
+describe('SU6 — sipariş durumu', () => {
+  const ONAYSIZ = { success: false, error: 'Onaylanmamış sipariş ilerletilemez.' };
+  const GECILEMEZ = { success: false, error: 'Sipariş bu duruma geçirilemez.' };
+
+  it('onaysız sipariş ilerletilemez; onaylıda Beklemede → Sipariş Edildi → Teslim Alındı; atlama ve yineleme 409', async () => {
+    const a = await acilan();
+    for (const d of ['Sipariş Edildi', 'Teslim Alındı']) expect((await durumIste(a.id, d)).j, d).toEqual(ONAYSIZ);
+    expect((await karar(a.talepId, { karar: 'approved' })).s).toBe(200);
+    expect((await durumIste(a.id, 'Teslim Alındı')).j).toEqual(GECILEMEZ);
+    await temizle();
+    const r = await durumIste(a.id, 'Sipariş Edildi', 'ic-mudur');
+    expect([r.s, r.j, r.basliklar['cache-control']]).toEqual([200, { success: true, status: 'Sipariş Edildi' }, 'no-store']);
+    await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+    expect(gunluk()).toEqual(['BEGIN', 'SİPARİŞ-GÜNCELLEME', 'COMMIT', `SİPARİŞ-YAYIN set ${KIRACI}`, 'DENETİM']);
+    expect(yayinlar[0].data).toEqual(await siparis(a.id));
+    const d = await siparisDenetimleri();
+    expect([d[0].action, d[0].details]).toEqual(['Satın alma siparişi durumu değişti', `${a.id}: Sipariş Edildi`]);
+    expect((await durumIste(a.id, 'Sipariş Edildi')).j).toEqual(GECILEMEZ);
+    expect((await durumIste(a.id, 'Teslim Alındı', 'ic-admin')).j).toEqual({ success: true, status: 'Teslim Alındı' });
+    expect(await siparis(a.id)).toMatchObject({ status: 'Teslim Alındı', onay: { talepId: a.talepId, durum: 'approved' } });
+  });
+
+  it('Lojistik, Muhasebe ve Satış 403; geçersiz gövde 400; başka kiracı ve biçimsiz kimlik 404', async () => {
+    const a = await onayli();
+    await siparisKoy('s-baska', { companyId: BASKA });
+    for (const uid of ['ic-lojistik', 'ic-muhasebe', 'ic-satis']) {
+      for (const d of ['Sipariş Edildi', 'İptal Edildi']) expect((await durumIste(a.id, d, uid)).s, `${uid} ${d}`).toBe(403);
+    }
+    for (const g of [{}, { durum: 'Beklemede' }, { durum: 'Taslak' }, { durum: 'Sipariş Edildi', ek: 1 }]) {
+      const r = await istek('POST', durumYolu(a.id), belirtec('ic-admin'), g);
+      expect([r.s, r.j.success], JSON.stringify(g)).toEqual([400, false]);
+    }
+    for (const id of ['yok', 's-baska', 'a.b']) {
+      for (const d of ['Sipariş Edildi', 'İptal Edildi']) expect((await durumIste(id, d)).s, `${id} ${d}`).toBe(404);
+    }
+    expect((await siparis(a.id)).status).toBe('Beklemede');
+  });
+
+  it('bekleyen siparişin iptali: talep sistem notuyla kapanır, `onay.durum` cancelled; kilit sırası talep → sipariş', async () => {
+    const a = await acilan();
+    expect((await karar(a.talepId, { karar: 'in_review' })).s).toBe(200);
+    await temizle();
+    const r = await durumIste(a.id, 'İptal Edildi');
+    expect([r.s, r.j]).toEqual([200, { success: true, status: 'İptal Edildi' }]);
+    const t = await talep(a.talepId);
+    expect(t).toMatchObject({ status: 'rejected', managerNote: 'Sipariş iptal edildi. (Uydurma Satın Almacı)' });
+    expect(['approvedBy' in t, 'decidedByUid' in t]).toEqual([false, false]);
+    expect(String(t.resolvedAt)).toMatch(ISO);
+    expect(await siparis(a.id)).toMatchObject({ status: 'İptal Edildi', onay: { talepId: a.talepId, durum: 'cancelled' } });
+    expect(kilitler()).toEqual(['TALEP-KİLİT', 'SİPARİŞ-KİLİT']);
+    expect(yayinlar.map(y => [y.coll, y.cid])).toEqual([['approvalRequests', KIRACI], ['purchaseOrders', KIRACI]]);
+    expect((await durumIste(a.id, 'İptal Edildi')).s).toBe(409);
+  });
+
+  it('iptal: bağlı kimlik başka kiracının talebini gösterirse o talep okunmaz ve değişmez', async () => {
+    await talepKoy('t-yabanci', { companyId: BASKA });
+    const once = await talep('t-yabanci');
+    await siparisKoy('s-capraz', { onay: { talepId: 't-yabanci', durum: 'pending' } });
+    expect((await durumIste('s-capraz', 'İptal Edildi')).s).toBe(200);
+    expect(await talep('t-yabanci')).toEqual(once);
+  });
+
+  it('talep satırı yokken iptal yine olur; onaylı siparişte talep ve `onay.durum` değişmez; kapalı siparişte 409', async () => {
+    await siparisKoy('s1', { onay: { talepId: 't-yok', durum: 'pending' } });
+    expect((await durumIste('s1', 'İptal Edildi')).s).toBe(200);
+    expect((await siparis('s1')).onay).toEqual({ talepId: 't-yok', durum: 'cancelled' });
+    await siparisKoy('s2');
+    expect((await durumIste('s2', 'İptal Edildi')).s).toBe(200);
+    expect('onay' in await siparis('s2')).toBe(false);
+    const a = await onayli();
+    expect((await durumIste(a.id, 'Sipariş Edildi')).s).toBe(200);
+    const t = await talep(a.talepId);
+    expect((await durumIste(a.id, 'İptal Edildi')).s).toBe(200);
+    expect(await talep(a.talepId)).toEqual(t);
+    expect((await siparis(a.id)).onay).toEqual({ talepId: a.talepId, durum: 'approved' });
+    for (const status of ['Teslim Alındı', 'İptal Edildi']) {
+      await siparisKoy('s3', { status });
+      const r = await durumIste('s3', 'İptal Edildi');
+      expect([r.s, r.j.success], status).toEqual([409, false]);
+    }
+  });
+
+  it('koşullu yazım 0 satır → 409 ve tam geri alma (ilerletme ve iptal; iptalde sipariş ya da talep)', async () => {
+    const a = await onayli();
+    const b = await acilan();
+    for (const [id, d, bayrak] of [
+      [a.id, 'Sipariş Edildi', '__onaySiparisSifirSatir'], [a.id, 'İptal Edildi', '__onaySiparisSifirSatir'],
+      [b.id, 'İptal Edildi', '__onaySiparisSifirSatir'], [b.id, 'İptal Edildi', '__onaySifirSatir'],
+    ] as const) {
+      await temizle();
+      const once = await goruntu();
+      G[bayrak] = true;
+      const r = await durumIste(id, d);
+      delete G[bayrak];
+      expect([r.s, r.j], `${d} ${bayrak}`).toEqual([409, DEGISTI]);
+      await geriAlindi(once);
+    }
+  });
+
+  it('sipariş yazımı okunan durumu koşul olarak taşır: yazımdan önce durum değişmişse 409 ve tam geri alma', async () => {
+    const durumuDegistir = (id: string) => () =>
+      pg().query("UPDATE docs SET data = jsonb_set(data, '{status}', '\"Teslim Alındı\"') WHERE coll = 'purchaseOrders' AND id = $1", [id]);
+    const a = await onayli();
+    const b = await acilan();
+    for (const [id, istek] of [
+      [a.id, () => durumIste(a.id, 'Sipariş Edildi')],
+      [a.id, () => durumIste(a.id, 'İptal Edildi')],
+      [b.id, () => guncelle(b.id, icerik({ notes: 'Uydurma not' }))],
+      [b.id, () => karar(b.talepId, { karar: 'approved' })],
+    ] as const) {
+      await temizle();
+      const once = await goruntu();
+      G.__onayYazimOncesi = durumuDegistir(id);
+      const r = await istek();
+      expect(G.__onayYazimOncesi, 'kanca koştu').toBeUndefined();
+      expect([r.s, r.j]).toEqual([409, DEGISTI]);
+      await geriAlindi(once);
+    }
+  });
+
+  it('iptalde okuma ile kilit arasında `onay.talepId` değişirse 409', async () => {
+    const a = await acilan();
+    await temizle();
+    const once = await goruntu();
+    G.__onayKanca = () => pg().query("UPDATE docs SET data = jsonb_set(data, '{onay,talepId}', '\"t-baska-talep\"') WHERE coll = 'purchaseOrders' AND id = $1", [a.id]);
+    const r = await durumIste(a.id, 'İptal Edildi');
+    expect([r.s, r.j]).toEqual([409, DEGISTI]);
+    await geriAlindi(once);
+  });
+});
+
+describe('SU2 — karar siparişe işlenir', () => {
+  const BEKLEMIYOR = { success: false, error: 'Bağlı sipariş onay beklemiyor; talep yalnız reddedilebilir.' };
+
+  it.each([
+    ['approved', 'Beklemede', 'approved'], ['rejected', 'İptal Edildi', 'rejected'], ['in_review', 'Taslak', 'in_review'],
+  ] as const)('%s → sipariş %s; iki belge tek işlemde, iki yayın; kilit sırası talep → sipariş', async (k, status, bag) => {
+    const a = await acilan();
+    await temizle();
+    const r = await karar(a.talepId, { karar: k });
+    expect([r.s, r.j]).toEqual([200, { success: true, status: k }]);
+    const s = await siparis(a.id);
+    expect(s).toMatchObject({ status, onay: { talepId: a.talepId, durum: bag } });
+    expect(String(s.updatedAt)).toMatch(ISO);
+    expect(kilitler()).toEqual(['TALEP-KİLİT', 'SİPARİŞ-KİLİT']);
+    expect(gunluk().slice(0, 6)).toEqual(['BEGIN', 'GÜNCELLEME', 'SİPARİŞ-GÜNCELLEME', 'COMMIT', `YAYIN set ${KIRACI}`, `SİPARİŞ-YAYIN set ${KIRACI}`]);
+    expect(yayinlar[1].data).toEqual(s);
+  });
+
+  it('sipariş yazımı düşerse talep de değişmez; 0 satırda 409 ve tam geri alma', async () => {
+    const a = await acilan();
+    await temizle();
+    const once = await goruntu();
+    const sus = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    G.__onayPatlat = 'siparis-guncelleme';
+    const r = await karar(a.talepId, { karar: 'approved' });
+    sus.mockRestore();
+    delete G.__onayPatlat;
+    expect(r.s).toBe(500);
+    await geriAlindi(once);
+    gunluk().length = 0;
+    G.__onaySiparisSifirSatir = true;
+    const s = await karar(a.talepId, { karar: 'approved' });
+    expect([s.s, s.j]).toEqual([409, DEGISTI]);
+    await geriAlindi(once);
+  });
+
+  it.each([
+    ['silinmiş sipariş', async (): Promise<unknown> => undefined],
+    ['başka kiracının siparişi', (): Promise<unknown> => siparisKoy('s-x', { companyId: BASKA, onay: { talepId: 't-x', durum: 'pending' } })],
+    ['başka talebe bağlı', (): Promise<unknown> => siparisKoy('s-x', { onay: { talepId: 't-diger', durum: 'pending' } })],
+    ['`Taslak` değil', (): Promise<unknown> => siparisKoy('s-x', { status: 'İptal Edildi', onay: { talepId: 't-x', durum: 'pending' } })],
+  ])('%s: onay ve inceleme 409, ret yalnız talebi kapatır', async (_ad, kur) => {
+    await talepKoy('t-x', { type: 'purchase_order', kaynak: { tur: 'purchaseOrders', kimlik: 's-x' } });
+    await kur();
+    const once = await goruntu();
+    for (const k of ['approved', 'in_review']) {
+      const r = await karar('t-x', { karar: k });
+      expect([r.s, r.j], k).toEqual([409, BEKLEMIYOR]);
+    }
+    expect(await goruntu()).toEqual(once);
+    yayinlar = [];
+    gunluk().length = 0;
+    expect((await karar('t-x', { karar: 'rejected' })).s).toBe(200);
+    expect((await talep('t-x')).status).toBe('rejected');
+    expect(yayinlar.map(y => y.coll)).toEqual(['approvalRequests']);
+    expect(gunluk()).not.toContain('SİPARİŞ-GÜNCELLEME');
+  });
+
+  it('`kaynak`sız, başka türde ya da biçimsiz kaynak kimlikli talepte siparişe dokunulmaz', async () => {
+    await siparisKoy('s-x', { onay: { talepId: 't1', durum: 'pending' } });
+    await talepKoy('t1', { type: 'purchase_order' });
+    await talepKoy('t2', { type: 'other', kaynak: { tur: 'purchaseOrders', kimlik: 's-x' } });
+    await talepKoy('t3', { type: 'purchase_order', kaynak: { tur: 'purchaseOrders', kimlik: 'a.b' } });
+    await talepKoy('t4', { type: 'purchase_order', kaynak: { tur: 'baska', kimlik: 's-x' } });
+    const once = await siparis('s-x');
+    for (const id of ['t1', 't2', 't3', 't4']) expect((await karar(id, { karar: 'approved' })).s, id).toBe(200);
+    expect(await siparis('s-x')).toEqual(once);
+    expect(kilitler()).not.toContain('SİPARİŞ-KİLİT');
+  });
+
+  it('kendi talebi: açan ve düzenleyen, başka yetkili varken onaylayamaz; üçüncü yetkili onaylar', async () => {
+    const a = await acilan('uc-a');
+    const r = await guncelle(a.id, icerik(), 'uc-b');
+    const yeni = String(r.j.talepId);
+    expect((await talep(yeni)).requestedByUid).toBe('uc-b');
+    for (const uid of ['uc-a', 'uc-b']) {
+      for (const k of ['approved', 'rejected', 'in_review']) expect((await karar(yeni, { karar: k }, uid)).j, `${uid} ${k}`).toEqual(KENDI_TALEBI);
+    }
+    expect((await karar(yeni, { karar: 'approved' }, 'uc-c')).s).toBe(200);
+    expect((await siparis(a.id)).status).toBe('Beklemede');
+  });
+
+  it('iki yetkilili kiracıda biri açıp öbürü düzenlediyse ikisi de 403; iptal çalışır', async () => {
+    const a = await acilan('duru-admin');
+    const yeni = String((await guncelle(a.id, icerik(), 'duru-admin2')).j.talepId);
+    for (const uid of ['duru-admin', 'duru-admin2']) expect((await karar(yeni, { karar: 'approved' }, uid)).j, uid).toEqual(KENDI_TALEBI);
+    expect((await durumIste(a.id, 'İptal Edildi', 'duru-admin')).s).toBe(200);
+  });
+
+  it('A açar, B reddeder, B geri alır: ikisi de yeni talebe karar veremez', async () => {
+    const a = await acilan('duru-admin');
+    expect((await karar(a.talepId, { karar: 'rejected' }, 'duru-admin2')).s).toBe(200);
+    const yeni = String((await guncelle(a.id, icerik(), 'duru-admin2')).j.talepId);
+    for (const uid of ['duru-admin', 'duru-admin2']) expect((await karar(yeni, { karar: 'approved' }, uid)).j, uid).toEqual(KENDI_TALEBI);
+  });
+
+  it('tek Yönetici’li kiracıda Yönetici kendi siparişini onaylar', async () => {
+    const a = await acilan('tek-admin');
+    const r = await karar(a.talepId, { karar: 'approved' }, 'tek-admin');
+    expect(r.s, r.metin).toBe(200);
+    expect((await siparis(a.id)).status).toBe('Beklemede');
+  });
+
+  it('`katkiUidler` olmayan ya da dizi olmayan siparişte yalnız talep edene bakılır', async () => {
+    for (const [ek, n] of [[{}, 1], [{ katkiUidler: 'ic-mudur' }, 2]] as const) {
+      await talepKoy(`t-${n}`, { type: 'purchase_order', kaynak: { tur: 'purchaseOrders', kimlik: `s-${n}` } });
+      await siparisKoy(`s-${n}`, { onay: { talepId: `t-${n}`, durum: 'pending' }, ...ek });
+      const r = await karar(`t-${n}`, { karar: 'approved' }, 'ic-mudur');
+      expect(r.s, r.metin).toBe(200);
+    }
+  });
+});
+
+describe('SU1 — satın alma türü bu yoldan açılmaz', () => {
+  it('`purchase_order` 400, yazım yok', async () => {
+    const r = await ac(temelTalep({ type: 'purchase_order' }));
+    expect([r.s, r.j]).toEqual([400, { success: false, error: 'Talep bilgileri geçersiz.' }]);
+    expect(await talepSayisi()).toBe(0);
   });
 });

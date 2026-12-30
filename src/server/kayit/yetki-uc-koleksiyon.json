@@ -58,6 +58,7 @@
   "POST /api/mikro/tamir/ham-satir-temizle :: bankAccounts:delete",
   "POST /api/mikro/yevmiye/kaydet :: journalEntries:write",
   "POST /api/parasut/fatura :: invoices:write",
+  "POST /api/satin-alma/siparis/:id/durum :: purchaseOrders:write",
   "POST /api/shopify/draft-order :: orders:write",
   "POST /api/shopify/sync :: orders:read",
   "POST /api/siparis/:orderId/takip-kodu :: orders:read",

@@ -5,8 +5,9 @@
  * geldi; bu dosyanın «hiçbir rolde çizilmez» testi rol tablosuna göre BİLEREK yeniden yazıldı (H3 d).
  *
  * KİLİTLENEN DEĞİŞMEZLER:
- *   1. Kutu YALNIZ rol arama ucunun kapısından geçer VE `suppliers` yazarsa çizilir: Yönetici, Müdür, Satın Alma. Muhasebe uca
- *      geçer ama tedarikçi yazamaz, Lojistik uca geçmez — ikisinde de kutu yok, istek yok (İ3). Tablo ELLE yazılır.
+ *   1. Kutu YALNIZ rol arama ucunun kapısından geçer VE `suppliers` yazarsa çizilir: Yönetici, Müdür, Satın Alma. Lojistik'te
+ *      pencere açılır ama tedarikçi listesi ve «Yeni tedarikçi oluştur» yoktur; sipariş açamayan rollerde (Muhasebe dâhil) pencere
+ *      açılmaz ve istek atılmaz (onay C2 PM1 / PM2). Tablo ELLE yazılır.
  *   2. Arama gerçek sarmalayıcıdan (`araMikroCari`) gider; iki karakterden kısa metinde «Ara» pasif, istek yok.
  *   3. Sonuç / boş sonuç / hata / «ilk 20» metinleri; ekranda `undefined` yok; doğrulama 400'ü sunucu iletisiyle.
  *   4. İçe aktarma mükerrer açmaz: BÜYÜK harfli Mikro unvanı karışık harfli kayıtla `isimAnahtari` üzerinden eşleşir; var olan
@@ -26,7 +27,7 @@ import PurchasingModule from './PurchasingModule';
 import { useAppStore } from '../store/appStore';
 import { UserRole, type InventoryItem } from '../types';
 import { APP_ROLES } from '../lib/rbac';
-import { addDoc, updateDoc, setDoc } from '../lib/dbClient';
+import { addDoc, updateDoc } from '../lib/dbClient';
 import * as mikroServisi from '../services/mikroService';
 import { sifirla, koleksiyonAyarla } from '../hooks/useArkaPlanIsi.testDuzenegi';
 
@@ -59,7 +60,6 @@ const eskiListeCagrisi = vi.mocked(mikroServisi.pullCariFromMikro);
 const tedarikciGonder = vi.mocked(mikroServisi.syncSupplierToMikro);
 const yaz = vi.mocked(addDoc);
 const guncelle = vi.mocked(updateDoc);
-const olustur = vi.mocked(setDoc);
 const ROLLER = Object.values(UserRole);
 /** Kutuyu GÖREN roller — ELLE (H9): arama kapısı (`leads` okuma) ∩ `suppliers` yazma. Muhasebe (uca geçer, tedarikçi yazamaz) ve
  *  Lojistik (uca geçmez) burada YOK. */
@@ -70,6 +70,7 @@ const jsonYanit = (govde: unknown, kod = 200): Response => new Response(JSON.str
 let aramaYaniti: () => Response | Promise<Response> = () => jsonYanit({ success: true, data: [], sinirli: false });
 const agIstegi = vi.fn((girdi: RequestInfo | URL, _init?: RequestInit) => {
   const yol = typeof girdi === 'string' ? girdi : girdi instanceof URL ? girdi.pathname : girdi.url;
+  if (yol.startsWith('/api/satin-alma/')) return Promise.resolve(jsonYanit({ success: true, id: 'po-yeni', talepId: 't-yeni', orderNumber: 'PO-0000YENI' }));
   return Promise.resolve(yol === '/api/mikro/cari/ara' ? aramaYaniti() : jsonYanit({}));
 });
 const aramaIstekleri = () => agIstegi.mock.calls.filter(c => String(c[0]).startsWith('/api/mikro/cari/ara'));
@@ -113,7 +114,6 @@ beforeEach(() => {
   tedarikciGonder.mockClear();
   yaz.mockClear();
   guncelle.mockClear();
-  olustur.mockClear();
   agIstegi.mockClear();
   aramaYaniti = () => jsonYanit({ success: true, data: [], sinirli: false });
   vi.stubGlobal('fetch', agIstegi);
@@ -128,19 +128,32 @@ describe("PurchasingModule — «Mikro'da ara» kutusu rol tablosuna göre (H3 d
     expect([...ROLLER].sort()).toEqual([...APP_ROLES].sort());
   });
 
-  it.each(ROLLER)('%s — kutu yalnız Yönetici / Müdür / Satın Alma\'da; öbür rollerde «Mikro\'da … ara» yok, istek yok', async rol => {
+  it.each(KUTUYU_GOREN)('%s — açılır liste, «Yeni tedarikçi oluştur» ve «Mikro\'da … ara»; basılmadan istek yok', async rol => {
     await tedarikciYaz(rol, 'Özkan');
     // Açılır liste AÇIK (kutu gizlendiği için değil, liste kapalı olduğu için geçen bir test olmasın).
     expect(screen.getByText('Kayıtlı tedarikçiler')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Yeni tedarikçi oluştur: "Özkan"' })).toBeInTheDocument();
-    if (KUTUYU_GOREN.includes(rol)) {
-      expect(araDugmesi('Özkan')).toBeEnabled();
-    } else {
-      expect(screen.queryByText(/Mikro'da/)).toBeNull();
-      expect(screen.queryByText(/Mikro sonuçları/)).toBeNull();
-    }
-    // Kutuyu gören rolde de düğmeye basılmadan istek YOK (tuşa basışta aranmaz — C6).
+    expect(araDugmesi('Özkan')).toBeEnabled();
+    // Düğmeye basılmadan istek YOK (tuşa basışta aranmaz — C6).
     expect(mikroIstekleri()).toEqual([]);
+    expect(eskiListeCagrisi).not.toHaveBeenCalled();
+  });
+
+  it('Lojistik — pencere açılır; tedarikçi listesi, «Yeni tedarikçi oluştur» ve Mikro araması yok', async () => {
+    await tedarikciYaz(UserRole.Logistics, 'Özkan');
+    expect(screen.queryByText('Kayıtlı tedarikçiler')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Yeni tedarikçi oluştur/ })).toBeNull();
+    expect(screen.queryByText(/Mikro'da/)).toBeNull();
+    expect(mikroIstekleri()).toEqual([]);
+  });
+
+  it.each(ROLLER.filter(r => !KUTUYU_GOREN.includes(r) && r !== UserRole.Logistics))('%s — pencere açılmaz, istek yok', async rol => {
+    koleksiyonAyarla('suppliers', VARSAYILAN_KAYITLAR);
+    useAppStore.setState({ userRole: rol });
+    render(<PurchasingModule currentLanguage="tr" isAuthenticated userRole={rol} inventory={[]} orders={[]} prefillProduct={{ name: 'Çimento', sku: 'CMT-1' }} />);
+    await bekle();
+    expect(screen.queryByPlaceholderText('Tedarikçi adı girin veya arayın...')).toBeNull();
+    expect(agIstegi).not.toHaveBeenCalled();
     expect(eskiListeCagrisi).not.toHaveBeenCalled();
   });
 });
@@ -425,25 +438,28 @@ async function siparisiDuzenle(siparis: Record<string, unknown>, kayitlar: { id:
   fireEvent.click(screen.getByTitle('Düzenle'));
   await bekle();
 }
-/** «Güncelle» → `purchaseOrders/po-1` yazımının gövdesi. */
-async function guncelleVeOku(): Promise<Record<string, unknown>> {
-  fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }));
-  await bekle();
-  const cagri = guncelle.mock.calls.find(c => (c[0] as unknown as { path?: string }).path === 'purchaseOrders/po-1');
-  expect(cagri, 'purchaseOrders/po-1 güncellenmedi').toBeDefined();
-  return (cagri?.[1] ?? {}) as Record<string, unknown>;
+/** Sipariş ucuna giden (TEK) isteğin gövdesi. */
+function ucGovdesi(yol: string): Record<string, unknown> {
+  const cagrilar = agIstegi.mock.calls.filter(c => String(c[0]) === yol);
+  expect(cagrilar, `${yol} isteği`).toHaveLength(1);
+  return JSON.parse(String(cagrilar[0][1]?.body)) as Record<string, unknown>;
 }
-/** Pencere envanterle açılır (ön dolgu «Çimento»yu arar), tedarikçi yazılır, kalem eklenir; `siparisiOlustur` `setDoc` gövdesini döndürür. */
+/** Düzenlemede «Onaya Gönder» → güncelleme ucunun gövdesi. */
+async function guncelleVeOku(): Promise<Record<string, unknown>> {
+  fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
+  await bekle();
+  return ucGovdesi('/api/satin-alma/siparis/po-1');
+}
+/** Pencere envanterle açılır (ön dolgu «Çimento»yu arar), tedarikçi yazılır, kalem eklenir; `siparisiOlustur` açma ucunun gövdesini döndürür. */
 async function envanterleSiparisAc(metin: string, kayitlar: { id: string; veri: Record<string, unknown> }[]): Promise<void> {
   await tedarikciYaz(UserRole.Purchasing, metin, kayitlar, [CIMENTO]);
   fireEvent.click(screen.getByRole('button', { name: /Çimento/ }));
   await bekle();
 }
 async function siparisiOlustur(): Promise<Record<string, unknown>> {
-  fireEvent.click(screen.getByRole('button', { name: 'Siparişi Oluştur' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
   await bekle();
-  expect(olustur).toHaveBeenCalledTimes(1);
-  return (olustur.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+  return ucGovdesi('/api/satin-alma/siparis');
 }
 
 describe('PurchasingModule — sipariş düzenleme kayıtlı tedarikçi bağını korur (inceleme 2 — İ2-1)', () => {
@@ -456,7 +472,7 @@ describe('PurchasingModule — sipariş düzenleme kayıtlı tedarikçi bağın�
   it.each([
     ['eski kayıt listede önce', [ESKI, YENI]],
     ['yeni kayıt listede önce', [YENI, ESKI]],
-  ])('%s: «Güncelle» siparişin KENDİ supplierId / mikroCariKod\'unu yazar (öbür aynı adlı kayda geçmez)', async (_ad, kayitlar) => {
+  ])('%s: «Onaya Gönder» siparişin KENDİ supplierId / mikroCariKod\'unu yazar (öbür aynı adlı kayda geçmez)', async (_ad, kayitlar) => {
     await siparisiDuzenle(SIPARIS, kayitlar);
     expect(screen.getByText('Siparişi Düzenle')).toBeInTheDocument();
     expect(seciliGosterge()).not.toBeNull();
@@ -480,7 +496,7 @@ describe('PurchasingModule — sipariş düzenleme kayıtlı tedarikçi bağın�
     await siparisiDuzenle({ supplier: 'Kaya Yapı' }, [ESKI, YENI]);
     expect(seciliGosterge()).toBeNull();
     const govde = await guncelleVeOku();
-    expect([govde.supplierId, govde.mikroCariKod]).toEqual([null, null]);
+    expect([govde.supplierId, govde.mikroCariKod]).toEqual([undefined, undefined]);
   });
 });
 
@@ -503,10 +519,10 @@ describe('PurchasingModule — tam ad birden çok kayda eşleşince otomatik se�
 
   const envanterliAc = () => envanterleSiparisAc('Kaya Yapı', IKILI);
 
-  it('seçim yapılmadan oluşturulan sipariş BAĞSIZ gider (`supplierId: null`) — ilk kayda kendiliğinden bağlanmaz', async () => {
+  it('seçim yapılmadan oluşturulan sipariş BAĞSIZ gider (bağ alanları gövdede yok) — ilk kayda kendiliğinden bağlanmaz', async () => {
     await envanterliAc();
     const govde = await siparisiOlustur();
-    expect([govde.supplier, govde.supplierId, govde.mikroCariKod]).toEqual(['Kaya Yapı', null, null]);
+    expect([govde.supplier, govde.supplierId, govde.mikroCariKod]).toEqual(['Kaya Yapı', undefined, undefined]);
   });
 
   it('listeden seçilen kayıt (Mikro\'dan gelen «KAYA YAPI») siparişe O kaydın bağıyla yazılır', async () => {
@@ -529,7 +545,7 @@ describe('PurchasingModule — tam ad TEK kayda eşleşince sipariş o kayda ba�
   ];
   const YAZIMLAR = ['KAYA YAPI', 'kaya yapı', 'Kaya Yapı'];
 
-  it.each(YAZIMLAR)('«%s» → liste kapalı, yeşil onay görünür; setDoc [supplierId, mikroCariKod] = [kaya-tek, 320.01.091]', async metin => {
+  it.each(YAZIMLAR)('«%s» → liste kapalı, yeşil onay görünür; gövde [supplierId, mikroCariKod] = [kaya-tek, 320.01.091]', async metin => {
     await envanterleSiparisAc(metin, TEK);
     expect(screen.queryByText('Kayıtlı tedarikçiler')).toBeNull();   // liste kapandı (tek tam eşleşme)
     expect(seciliGosterge()).not.toBeNull();
@@ -538,14 +554,14 @@ describe('PurchasingModule — tam ad TEK kayda eşleşince sipariş o kayda ba�
     expect(yaz).not.toHaveBeenCalled();                               // yeni tedarikçi açılmadı
   });
 
-  it.each(YAZIMLAR)('«%s» iki aynı adlı kayıtta → yeşil onay YOK, sipariş bağsız (supplierId / mikroCariKod null)', async metin => {
+  it.each(YAZIMLAR)('«%s» iki aynı adlı kayıtta → yeşil onay YOK, sipariş bağsız (supplierId / mikroCariKod gövdede yok)', async metin => {
     await envanterleSiparisAc(metin, IKILI);
     expect(seciliGosterge()).toBeNull();
     const govde = await siparisiOlustur();
-    expect([govde.supplierId, govde.mikroCariKod]).toEqual([null, null]);
+    expect([govde.supplierId, govde.mikroCariKod]).toEqual([undefined, undefined]);
   });
 
-  it('düzenlemede (form ortak) tedarikçi alanı tam adla yeniden yazılınca gösterge ve «Güncelle» AYNI tek kayda bağlar', async () => {
+  it('düzenlemede (form ortak) tedarikçi alanı tam adla yeniden yazılınca gösterge ve «Onaya Gönder» AYNI tek kayda bağlar', async () => {
     await siparisiDuzenle({ supplier: 'Özkan Hırdavat', supplierId: 's1', mikroCariKod: '320.01.007' }, [
       { id: 's1', veri: { name: 'Özkan Hırdavat', mikroCariKod: '320.01.007' } }, ...TEK,
     ]);
@@ -634,7 +650,7 @@ describe('PurchasingModule — klavye yolu (inceleme 2 — İ2-2)', () => {
 
   it.each([
     ['tek karakter (Satın Alma)', UserRole.Purchasing, 'T'],
-    ['kutuyu görmeyen rol (Muhasebe)', UserRole.Accounting, 'Taş'],
+    ['kutuyu görmeyen rol (Lojistik)', UserRole.Logistics, 'Taş'],
     ['tam ad TEK kayda eşleşiyor (liste kapalı)', UserRole.Purchasing, 'Özkan Hırdavat'],
   ])('Enter istek ATMAZ ve varsayılanı engellemez: %s', async (_ad, rol, metin) => {
     const alan = await tedarikciYaz(rol, metin);

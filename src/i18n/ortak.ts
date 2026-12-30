@@ -639,6 +639,12 @@ export const ORTAK = {
   adres_ilce_mahalle_sokak: 'Adres (ilçe, mahalle, sokak)',
   il_secin: 'İl seçin',
   sehir_yazin: 'Şehir yazın',
+  // Satın alma siparişinin görünen durumları (onay C2), elle eklendi.
+  onay_bekliyor: 'Onay Bekliyor',
+  siparis_edildi: 'Sipariş Edildi',
+  teslim_alindi: 'Teslim Alındı',
+  iptal_edildi: 'İptal Edildi',
+  iptal_et: 'İptal Et',
   },
   en: {
   iptal: 'Cancel',
@@ -1265,6 +1271,11 @@ export const ORTAK = {
   adres_ilce_mahalle_sokak: 'Address (district, neighbourhood, street)',
   il_secin: 'Select province',
   sehir_yazin: 'Type a city',
+  onay_bekliyor: 'Awaiting Approval',
+  siparis_edildi: 'Ordered',
+  teslim_alindi: 'Received',
+  iptal_edildi: 'Cancelled',
+  iptal_et: 'Cancel Order',
   },
 } as const;
 

@@ -193,7 +193,8 @@ function onayDosyaAdresiMi(adres: string): boolean {
 const ONAY_HUKUK_ALANLARI = ['category', 'urgency', 'fileUrl', 'fileName', 'fileSize'] as const;
 
 export const OnayTalebiGovdesi = z.object({
-  type:        z.enum(ONAY_TURLERI),
+  // Satın alma talebi bu yoldan açılmaz: siparişle birlikte doğar (`POST /api/satin-alma/siparis`).
+  type:        z.enum(ONAY_TURLERI).exclude(['purchase_order']),
   title:       onayMetni.transform(s => s.trim()).pipe(z.string().min(1).max(200)),
   description: onayMetni.pipe(z.string().max(4000)),
   priority:    z.enum(ONAY_ONCELIKLERI).optional(),
@@ -221,6 +222,38 @@ export const OnayTalebiGovdesi = z.object({
 export const OnayKarariGovdesi = z.object({
   karar: z.enum(['approved', 'rejected', 'in_review']),
   not:   onayMetni.pipe(z.string().max(2000)).optional(),
+}).strict();
+
+// ── Satın alma siparişi (`POST /api/satin-alma/siparis`, `…/:id`, `…/:id/durum`; routes/onayRoutes.ts) ──────────────────
+// Gövdeler `.strict()`: `status`, `onay`, `totalAmount`, `orderNumber`, `createdBy*` sunucunundur, istemciden gelirse 400.
+// İsteğe bağlı alan ya HİÇ gelmez ya da dolu gelir (`null`, boş ve yalnız boşluk 400). Alan sırası `istekOzeti`'nin girdisidir
+// (özet şema ÇIKTISINDAN alınır).
+
+/** Dolu serbest metin: en çok `enCok` birim, yalnız boşluk olamaz. */
+const siparisMetni = (enCok: number) => onayMetni.pipe(z.string().max(enCok).refine(s => s.trim() !== ''));
+
+export const SatinAlmaSiparisGovdesi = z.object({
+  /** Tekrar anahtarı: aynı pencerenin yeniden gönderimleri tek sipariş açar. */
+  istekKimligi: z.uuid(),
+  supplier:     onayMetni.transform(s => s.trim()).pipe(z.string().min(1).max(200)),
+  supplierId:   siparisMetni(128).optional(),
+  mikroCariKod: siparisMetni(64).optional(),
+  items:        z.array(z.object({
+    id:            siparisMetni(128).optional(),
+    name:          siparisMetni(300),
+    sku:           siparisMetni(100).optional(),
+    quantity:      z.number().finite().positive(),
+    purchasePrice: z.number().finite().nonnegative(),
+  }).strict()).min(1).max(200),
+  expectedDate: ekstreTarihi.optional(),
+  notes:        siparisMetni(4000).optional(),
+}).strict();
+
+/** Güncelleme gövdesi: aynı alanlar, tekrar anahtarı YOK (gelirse 400). */
+export const SatinAlmaGuncellemeGovdesi = SatinAlmaSiparisGovdesi.omit({ istekKimligi: true });
+
+export const SatinAlmaDurumGovdesi = z.object({
+  durum: z.enum(['Sipariş Edildi', 'Teslim Alındı', 'İptal Edildi']),
 }).strict();
 
 // Mağaza sipariş talebi şeması — KİMLİKSİZ uç `POST /api/magaza/siparis-talebi` (routes/magazaRoutes.ts).

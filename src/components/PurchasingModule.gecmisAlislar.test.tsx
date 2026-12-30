@@ -39,6 +39,8 @@ vi.mock('../lib/dbClient', async () => {
     incrementField: vi.fn((n: number) => n),
   };
 });
+const uc = vi.hoisted(() => vi.fn());
+vi.mock('../services/authFetch', () => ({ authFetch: uc }));
 // GÖRÜNÜR işaret: Cetpa sekmesinde VAR, Mikro sekmesinde YOK olduğu birlikte sınanır.
 vi.mock('./MikroPushButton', () => ({ default: () => <span data-testid="mikro-gonder">gönder</span> }));
 vi.mock('./MikroFaturaDetay', () => ({
@@ -96,6 +98,8 @@ const YETKISIZ_NOTU = 'Mikro alış faturalarını görme yetkiniz yok; geçmiş
 beforeEach(() => {
   sifirla();
   po.next = null;
+  uc.mockReset();
+  uc.mockImplementation(async () => ({ status: 200, ok: true, json: async () => ({ success: true, id: 'po-yeni', talepId: 't-yeni', orderNumber: 'PO-0000YENI' }) }));
   vi.mocked(updateDoc).mockClear(); vi.mocked(deleteDoc).mockClear(); vi.mocked(setDoc).mockClear(); vi.mocked(addDoc).mockClear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-15T09:00:00Z'));
@@ -126,9 +130,11 @@ describe('geçmiş alış satırları — Mikro sekmesi', () => {
   it('(2) Mikro sekmesinde hiçbir satırda gönder / durum / düzenle / sil yok; Cetpa sekmesinde duruyor', async () => {
     mikroSiparisKoy('2026-12-05', 300);
     await ciz({ gecmis: [alis('GA-2', '2026-12-09', 1200)] });
-    await poYayinla([CETPA]);
-    expect(within(satir('SAS-1')).getByTestId('mikro-gonder')).toBeInTheDocument();
-    for (const b of ['Onaya Gönder', 'İncele', 'Düzenle', 'Sil']) expect(within(satir('SAS-1')).getByTitle(b)).toBeInTheDocument();
+    const ONAYLI: Kayit = { ...CETPA, id: 'po2', orderNumber: 'SAS-2', status: 'Beklemede', onay: { talepId: 't2', durum: 'approved' } };
+    await poYayinla([CETPA, ONAYLI]);
+    for (const b of ['İptal Et', 'İncele', 'Düzenle', 'Sil']) expect(within(satir('SAS-1')).getByTitle(b)).toBeInTheDocument();
+    expect(within(satir('SAS-2')).getByTestId('mikro-gonder')).toBeInTheDocument();
+    for (const b of ['Sipariş Geçildi', 'İptal Et']) expect(within(satir('SAS-2')).getByTitle(b)).toBeInTheDocument();
     fireEvent.click(sekme('Mikro'));
     expect(screen.queryByTestId('mikro-gonder')).toBeNull();
     for (const no of ['GA-2', 'MS7']) {
@@ -137,19 +143,20 @@ describe('geçmiş alış satırları — Mikro sekmesi', () => {
     expect(screen.getByRole('button', { name: 'Yeni Satınalma Emri' })).toBeInTheDocument();
   });
 
-  it('(3) savunma: düzenlenen kayıt listeden çıkınca Güncelle yazmaz, ileti çıkar, pencere açık kalır', async () => {
+  it('(3) savunma: düzenlenen kayıt listeden çıkınca «Onaya Gönder» yazmaz, ileti çıkar, pencere açık kalır', async () => {
     const kalemli = { ...CETPA, items: [{ id: 'u1', name: 'Örnek Vida', sku: 'VD-1', quantity: 1, purchasePrice: 5 }] };
     await ciz();
     await poYayinla([kalemli]);
     fireEvent.click(within(satir('SAS-1')).getByTitle('Düzenle'));
     await poYayinla([]);
-    fireEvent.click(screen.getByRole('button', { name: 'Güncelle' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
     await bekle();
+    expect(uc).not.toHaveBeenCalled();
     expect(updateDoc).not.toHaveBeenCalled();
     expect(setDoc).not.toHaveBeenCalled();
     expect(addDoc).not.toHaveBeenCalled();
     expect(screen.getByText('Bu sipariş artık listede yok.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Güncelle' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Onaya Gönder' })).toBeInTheDocument();
   });
 
   it('(4) «İncele» Fatura Detayı\'nı o faturayla açar; SAS PDF / Teslim Makbuzu yok; Mikro siparişinde bugünkü pencere', async () => {
@@ -232,7 +239,7 @@ describe('geçmiş alış satırları — Mikro sekmesi', () => {
 describe('uzun liste ve yetki — Cetpa sekmesi', () => {
   it('(6) 50 sınırı Cetpa sekmesinde de geçerli; sayaçlar BÜTÜN listeye bakar', async () => {
     await ciz();
-    await poYayinla(Array.from({ length: 60 }, (_, i) => ({ ...CETPA, id: `po-${i}`, orderNumber: `SAS-${100 + i}`, status: 'Beklemede', totalAmount: 10 })));
+    await poYayinla(Array.from({ length: 60 }, (_, i) => ({ ...CETPA, id: `po-${i}`, orderNumber: `SAS-${100 + i}`, status: 'Taslak', onay: { talepId: `t-${i}`, durum: 'pending' }, totalAmount: 10 })));
     expect(satirNumaralari()).toHaveLength(50);
     expect(ayToplami()).toBe(para(600));
     expect(kart('Bekleyen Siparişler')).toHaveTextContent(/60$/);
@@ -297,9 +304,10 @@ describe('sekme adetleri ve açılış (7)', () => {
     fireEvent.change(screen.getByPlaceholderText('Tedarikçi adı girin veya arayın...'), { target: { value: 'Örnek Yapı' } });
     fireEvent.click(screen.getByRole('button', { name: /Örnek Ürün/ }));
     await bekle();
-    fireEvent.click(screen.getByRole('button', { name: 'Siparişi Oluştur' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Onaya Gönder' }));
     await bekle();
-    expect(setDoc).toHaveBeenCalledTimes(1);
+    expect(uc).toHaveBeenCalledTimes(1);
+    expect(setDoc).not.toHaveBeenCalled();
     expect(mikroAcik()).toBe(false);
   });
 
