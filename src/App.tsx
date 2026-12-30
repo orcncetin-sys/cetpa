@@ -2071,7 +2071,7 @@ function AppContent() {
   const [p611Period, setP611Period] = useState<'30d'|'90d'|'180d'>('90d');
   // ── Phase 612: Satın Alma Bütçesi ─────────────────────────────────────────
   const [p612ShowForm, setP612ShowForm] = useState(false);
-  const [p612Draft, setP612Draft] = useState({category:'',allocated:'',spent:'',period:bugunAnahtari().slice(0, 7)});
+  const [p612Draft, setP612Draft] = useState({category:'',allocated:'',period:bugunAnahtari().slice(0, 7)});
   // ── Phase 613: Müşteri Portföy Analizi ────────────────────────────────────
   // ── Phase 614: Nakit Pozisyon Özeti ──────────────────────────────────────
   // ── Phase 615: Üretim Kalite Metrikleri ──────────────────────────────────
@@ -2115,10 +2115,11 @@ function AppContent() {
   // cagrilmazsa asagidaki degiskenler tanimsiz kalir ve DERLEME KIRILIR —
   // yani 'yazdim ama baglamadim' (olu useDataSync) hatasi imkansiz.
   const {
-    p547BankAccounts, p547FixedAssets, p548Masraflar, p549Iadeler, p552Records, p554Bins, aracKonumlari, p573Rules, p579Batches, p587Checks, p588Consign, p591Schedules, p608Quotes, p612Budgets, p625BudgetData, p627Risks, p636Calculated, p636Payrolls, p638MatchResults, webhookConfigs, dashVergiDeadlines,
+    p547BankAccounts, p547FixedAssets, p548Masraflar, p549Iadeler, p552Records, p554Bins, aracKonumlari, p573Rules, p579Batches, p587Checks, p588Consign, p591Schedules, p608Quotes, p612Budgets, p612Yuklendi, p625BudgetData, p627Risks, p636Calculated, p636Payrolls, p638MatchResults, webhookConfigs, dashVergiDeadlines,
     // Setter'lar: alt bilesenlere prop olarak geciyorlar
     setP547BankAccounts, setP547FixedAssets, setP548Masraflar, setP549Iadeler, setP552Records, setP554Bins, setP573Rules, setP579Batches, setP587Checks, setP588Consign, setP591Schedules, setP608Quotes, setP612Budgets, setP625BudgetData, setP627Risks, setP636Calculated, setP636Payrolls, setP638MatchResults, setWebhookConfigs,
-  } = useSekmeVerileri({ user: veriOturumu, activeTab: veriSekme, muhasebeTab, lojistikTab, purchasingSubTab, p625BudgetYear });
+  } = useSekmeVerileri({ user: veriOturumu, activeTab: veriSekme, muhasebeTab, lojistikTab, purchasingSubTab, p625BudgetYear,
+    butceOkuyabilir: isAllowed(userRole, 'purchaseBudgets', 'read') });
 
   const [p625EditMonth, setP625EditMonth] = useState<number|null>(null);
   // ── Phase 626: Müşteri Ödeme Analizi ─────────────────────────────────────
@@ -5884,6 +5885,7 @@ function AppContent() {
                 darkMode={darkMode}
                 orders={orders}
                 inventory={inventory}
+                inventoryCategories={inventoryCategories}
                 suppliers={suppliers}
                 companyId={storeCompanyId ?? user?.uid ?? null}
                 exchangeRates={exchangeRates}
@@ -5924,6 +5926,7 @@ function AppContent() {
                 p608Draft={p608Draft}
                 setP608Draft={setP608Draft}
                 p612Budgets={p612Budgets}
+                p612Yuklendi={p612Yuklendi}
                 setP612Budgets={setP612Budgets}
                 p612ShowForm={p612ShowForm}
                 setP612ShowForm={setP612ShowForm}

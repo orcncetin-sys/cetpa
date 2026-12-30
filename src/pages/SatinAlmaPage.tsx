@@ -20,6 +20,7 @@ import KpiCurrencyToggle from '../components/KpiCurrencyToggle';
 import type { Order, InventoryItem, Supplier, Lead } from '../types';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
 import OdemeTakvimi from '../components/satinAlma/OdemeTakvimi';
+import SatinAlmaButcesi from '../components/satinAlma/SatinAlmaButcesi';
 import { gecmisAlislar } from '../utils/satinAlma/gecmisAlislar';
 import type { AlisSiparisiSatiri } from '../utils/satinAlma/alisSiparisiSatiri';
 import { skorkart, tedarikciHarcamasi, teslimSureleri, portalOzeti } from '../utils/satinAlma/tedarikciOzeti';
@@ -50,6 +51,8 @@ interface Props {
   darkMode: boolean;
   orders: Order[];
   inventory: InventoryItem[];
+  /** App'in `inventoryCategories`'i: bütçe formunun kategori listesi (şartname BE1; ikinci türetme yok). */
+  inventoryCategories: string[];
   suppliers: Supplier[];
   companyId: string | null;
   exchangeRates: Record<string, number> | null;
@@ -98,12 +101,14 @@ interface Props {
   p608Draft: { supplier: string; price: string; leadDays: string; minQty: string; validUntil: string };
   setP608Draft: React.Dispatch<React.SetStateAction<{ supplier: string; price: string; leadDays: string; minQty: string; validUntil: string }>>;
 
-  p612Budgets: Array<{ id: string; category: string; allocated: number; spent: number; period: string }>;
-  setP612Budgets: React.Dispatch<React.SetStateAction<Array<{ id: string; category: string; allocated: number; spent: number; period: string }>>>;
+  p612Budgets: Array<{ id: string; category: string; allocated: number; period: string }>;
+  /** Bütçe dinleyicisinin ilk görüntüsü geldi mi (şartname BE5); bütçe ekranı okur. */
+  p612Yuklendi?: boolean;
+  setP612Budgets: React.Dispatch<React.SetStateAction<Array<{ id: string; category: string; allocated: number; period: string }>>>;
   p612ShowForm: boolean;
   setP612ShowForm: React.Dispatch<React.SetStateAction<boolean>>;
-  p612Draft: { category: string; allocated: string; spent: string; period: string };
-  setP612Draft: React.Dispatch<React.SetStateAction<{ category: string; allocated: string; spent: string; period: string }>>;
+  p612Draft: { category: string; allocated: string; period: string };
+  setP612Draft: React.Dispatch<React.SetStateAction<{ category: string; allocated: string; period: string }>>;
 
   p627Risks: Array<{ id: string; supplier: string; riskType: 'Tedarik Kesintisi' | 'Kalite' | 'Fiyat Artışı' | 'Teslimat Gecikmesi' | 'Diğer'; severity: 'Düşük' | 'Orta' | 'Yüksek' | 'Kritik'; probability: number; mitigationPlan?: string; status: 'Aktif' | 'Azaltıldı' | 'Kabul Edildi' }>;
   setP627Risks: React.Dispatch<React.SetStateAction<Array<{ id: string; supplier: string; riskType: 'Tedarik Kesintisi' | 'Kalite' | 'Fiyat Artışı' | 'Teslimat Gecikmesi' | 'Diğer'; severity: 'Düşük' | 'Orta' | 'Yüksek' | 'Kritik'; probability: number; mitigationPlan?: string; status: 'Aktif' | 'Azaltıldı' | 'Kabul Edildi' }>>>;
@@ -116,7 +121,7 @@ interface Props {
 export default function SatinAlmaPage(props: Props) {
   const {
     currentLanguage, canAccess, hasFullAccess, user, userRole, darkMode,
-    orders, inventory, suppliers, companyId, exchangeRates, fmtKpi, toast, setActiveTab,
+    orders, inventory, inventoryCategories, suppliers, companyId, exchangeRates, fmtKpi, toast, setActiveTab,
     kpiCurrency, setKpiCurrency,
     aiOnayli,
     purchasingSubTab, setPurchasingSubTab,
@@ -129,11 +134,10 @@ export default function SatinAlmaPage(props: Props) {
     p551SelSupplier, setP551SelSupplier,
     p567Ratings, saveSupplierRating,
     p608SelProduct, setP608SelProduct, p608Quotes, setP608Quotes, p608ShowForm, setP608ShowForm, p608Draft, setP608Draft,
-    p612Budgets, setP612Budgets, p612ShowForm, setP612ShowForm, p612Draft, setP612Draft,
+    p612Budgets, p612Yuklendi, p612ShowForm, setP612ShowForm, p612Draft, setP612Draft,
     p627Risks, setP627Risks, p627ShowForm, setP627ShowForm, p627Draft, setP627Draft,
   } = props;
   // Kalıcılaştırma (2026-07-21): düzenleme modu kimlikleri
-  const [p612EditId, setP612EditId] = React.useState<string | null>(null);
   const [p627EditId, setP627EditId] = React.useState<string | null>(null);
   const [p608EditId, setP608EditId] = React.useState<string | null>(null);
 
@@ -987,75 +991,22 @@ export default function SatinAlmaPage(props: Props) {
                   })()}
 
                   {/* ── Phase 612: Satın Alma Bütçesi ───────────────────────────────── */}
-                  {purchasingSubTab === 'satin-butce' && (() => {
-                    const tr612 = currentLanguage === 'tr';
-                    const totalAllocated = p612Budgets.reduce((s,b)=>s+b.allocated,0);
-                    const totalSpent = p612Budgets.reduce((s,b)=>s+b.spent,0);
-                    const utilizationPct = totalAllocated>0?(totalSpent/totalAllocated*100):0;
-                    return (
-                      <motion.div initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} className="space-y-4">
-                        <ModuleHeader title={oc(tr612).satin_alma_butcesi} subtitle={tr612?'Kategori bazında satın alma bütçesi ve harcama takibi':'Purchase budget tracking by category'} icon={ShoppingCart}
-                          actionButton={hasFullAccess('satin-alma')&&(<button onClick={()=>setP612ShowForm(v=>!v)} className="apple-button-primary flex items-center gap-2 text-sm"><Plus className="w-4 h-4"/>{tr612?'Bütçe Ekle':'Add Budget'}</button>)} />
-                        {p612ShowForm && (
-                          <div className="apple-card p-5 space-y-3">
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                              <input className="apple-input" placeholder={oc(tr612).kategori} value={p612Draft.category} onChange={e=>setP612Draft(d=>({...d,category:e.target.value}))}/>
-                              <input type="number" className="apple-input" placeholder={oc(tr612).butce_2} value={p612Draft.allocated} onChange={e=>setP612Draft(d=>({...d,allocated:e.target.value}))}/>
-                              <input type="number" className="apple-input" placeholder={oc(tr612).harcanan_2} value={p612Draft.spent} onChange={e=>setP612Draft(d=>({...d,spent:e.target.value}))}/>
-                              <input type="month" className="apple-input" value={p612Draft.period} onChange={e=>setP612Draft(d=>({...d,period:e.target.value}))}/>
-                            </div>
-                            <button onClick={async ()=>{
-                              if(!p612Draft.category||!p612Draft.allocated) return;
-                              const payload={category:p612Draft.category,allocated:Number(p612Draft.allocated),spent:Number(p612Draft.spent)||0,period:p612Draft.period};
-                              try {
-                                if(p612EditId){ await updateDoc(doc(db,'purchaseBudgets',p612EditId),payload); }
-                                else { await addDoc(collection(db,'purchaseBudgets'),{...payload,createdAt:serverTimestamp()}); }
-                                setP612Draft(d=>({...d,category:'',allocated:'',spent:''}));
-                                setP612ShowForm(false); setP612EditId(null);
-                                toast(tr612?(p612EditId?'Bütçe güncellendi.':'Bütçe eklendi.'):(p612EditId?'Budget updated.':'Budget added.'),'success');
-                              } catch(e){ toast((oc(tr612).kaydedilemedi)+(e instanceof Error?e.message:String(e)),'error'); }
-                            }} className="apple-button-primary text-xs px-6">{oc(tr612).kaydet}</button>
-                          </div>
-                        )}
-                        {p612Budgets.length > 0 && (
-                          <>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                              <div className="apple-card p-4 bg-blue-50"><p className="text-[10px] font-bold text-gray-400 uppercase">{oc(tr612).toplam_butce}</p><p className="text-xl font-black text-blue-600">{paraYaz(totalAllocated, { ondalik: 0 })}</p></div>
-                              <div className="apple-card p-4 bg-amber-50"><p className="text-[10px] font-bold text-gray-400 uppercase">{oc(tr612).harcanan}</p><p className="text-xl font-black text-amber-600">{paraYaz(totalSpent, { ondalik: 0 })}</p></div>
-                              <div className={`apple-card p-4 ${utilizationPct>90?'bg-red-50':utilizationPct>70?'bg-orange-50':'bg-emerald-50'}`}><p className="text-[10px] font-bold text-gray-400 uppercase">{oc(tr612).kullanim}</p><p className={`text-xl font-black ${utilizationPct>90?'text-red-600':utilizationPct>70?'text-orange-600':'text-emerald-600'}`}>%{utilizationPct.toFixed(1)}</p></div>
-                            </div>
-                            <div className="space-y-3">
-                              {p612Budgets.map(b=>{
-                                const pct = b.allocated>0?(b.spent/b.allocated*100):0;
-                                const isOver = pct>100;
-                                return (
-                                  <div key={b.id} className="apple-card p-4">
-                                    <div className="flex items-center justify-between mb-2">
-                                      <div><p className="font-semibold text-gray-800 text-sm">{b.category}</p><p className="text-[10px] text-gray-400">{b.period}</p></div>
-                                      <div className="flex items-center gap-3">
-                                      <div className="text-right">
-                                        <p className={`text-sm font-bold ${isOver?'text-red-600':'text-gray-700'}`}>{paraYaz(b.spent, { ondalik: 0 })} / {paraYaz(b.allocated, { ondalik: 0 })}</p>
-                                        <p className={`text-xs ${isOver?'text-red-500':'text-gray-400'}`}>%{pct.toFixed(1)}{isOver?' ⚠️':''}</p>
-                                      </div>
-                                      <button type="button" onClick={()=>{setP612Draft({category:b.category,allocated:String(b.allocated),spent:String(b.spent),period:b.period});setP612EditId(b.id);setP612ShowForm(true);}} title={oc(tr612).duzenle} className="text-gray-300 hover:text-blue-600 transition-colors"><Edit2 className="w-3.5 h-3.5"/></button>
-                                      <button type="button" onClick={async ()=>{try{await deleteDoc(doc(db,'purchaseBudgets',b.id));}catch(e){toast((oc(tr612).silinemedi)+(e instanceof Error?e.message:String(e)),'error');}}} title="Sil" className="text-gray-300 hover:text-red-600 transition-colors"><Trash2 className="w-3.5 h-3.5"/></button>
-                                      </div>
-                                    </div>
-                                    <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-                                      <div className={`h-full rounded-full transition-all ${isOver?'bg-red-400':pct>70?'bg-amber-400':'bg-emerald-400'}`} style={{width:`${Math.min(pct,100)}%`}}/>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-                        {p612Budgets.length === 0 && (
-                          <div className="text-center py-12"><ShoppingCart className="w-10 h-10 text-gray-200 mx-auto mb-3"/><p className="text-gray-400 text-sm">{tr612?'Satın alma bütçesi ekleyin.':'Add purchase budgets to track spending.'}</p></div>
-                        )}
-                      </motion.div>
-                    );
-                  })()}
+                  {purchasingSubTab === 'satin-butce' && (
+                    <SatinAlmaButcesi
+                      currentLanguage={currentLanguage}
+                      userRole={userRole}
+                      tamYetki={hasFullAccess('satin-alma')}
+                      butceler={p612Budgets}
+                      yuklendi={!!p612Yuklendi}
+                      kartVar={inventory.length > 0}
+                      kategoriler={inventoryCategories}
+                      showForm={p612ShowForm}
+                      setShowForm={setP612ShowForm}
+                      draft={p612Draft}
+                      setDraft={setP612Draft}
+                      toast={toast}
+                    />
+                  )}
 
                   {/* ── Phase 627: Tedarik Zinciri Riski ────────────────────────── */}
                   {/* Muhasebe'den taşındı (2026-08-31 kullanıcı isteği: "fiyat

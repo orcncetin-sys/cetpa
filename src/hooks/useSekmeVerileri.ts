@@ -82,10 +82,13 @@ export interface SekmeVeriGirdi {
   lojistikTab: string;
   purchasingSubTab: string;
   p625BudgetYear: number;
+  /** `purchaseBudgets` okuma yetkisi (App `isAllowed` ile verir). Verilmezse bütçe dinleyicisi KURULMAZ (şartname BE6). */
+  butceOkuyabilir?: boolean;
 }
 
 export function useSekmeVerileri({
   user, activeTab, muhasebeTab, lojistikTab, purchasingSubTab, p625BudgetYear,
+  butceOkuyabilir,
 }: SekmeVeriGirdi) {
   const [dashVergiDeadlines, setDashVergiDeadlines] = useState<{ id: string; vergiTuru: string; sonTarih: string; durum: string }[]>([]); // Phase 543
   // `balance` bilinmiyorsa NaN (bankaHesabiOku; Mikro'nun açtığı yeni hesap `null` yazar, şartname «Mikro bağlantı A» A5): `number` tipi
@@ -112,7 +115,9 @@ export function useSekmeVerileri({
   const [p588Consign, setP588Consign] = useState<Array<{id:string;supplierName:string;productName:string;sku:string;qty:number;agreedPrice:number;locationCode?:string;startDate:string;status:'Depoda'|'Satıldı'|'İade Edildi'}>>([]);
   const [p591Schedules, setP591Schedules] = useState<Array<{id:string;customerName:string;amount:number;frequency:'monthly'|'quarterly'|'yearly';nextDate:string;description:string;active:boolean}>>([]);
   const [p608Quotes, setP608Quotes] = useState<Array<{id:string;supplier:string;price:number;leadDays:number;minQty:number;validUntil?:string}>>([]);
-  const [p612Budgets, setP612Budgets] = useState<Array<{id:string;category:string;allocated:number;spent:number;period:string}>>([]);
+  const [p612Budgets, setP612Budgets] = useState<Array<{id:string;category:string;allocated:number;period:string}>>([]);
+  /** Bütçe dinleyicisinin ilk görüntüsü geldi mi: gelmeden boş liste «bütçe yok» diye okunmasın (şartname BE5). */
+  const [p612Yuklendi, setP612Yuklendi] = useState(false);
   const [p625BudgetData, setP625BudgetData] = useState<Array<{id?:string;month:number;budgetRevenue:number;budgetExpense:number}>>([]);
   const [p627Risks, setP627Risks] = useState<Array<{id:string;supplier:string;riskType:'Tedarik Kesintisi'|'Kalite'|'Fiyat Artışı'|'Teslimat Gecikmesi'|'Diğer';severity:'Düşük'|'Orta'|'Yüksek'|'Kritik';probability:number;mitigationPlan?:string;status:'Aktif'|'Azaltıldı'|'Kabul Edildi'}>>([]);
   const [p636Calculated, setP636Calculated] = useState(false);
@@ -168,12 +173,13 @@ export function useSekmeVerileri({
   }, [activeTab, muhasebeTab]);
 
   useEffect(() => {
-    if (activeTab !== 'satin-alma' || purchasingSubTab !== 'satin-butce') return;
+    if (activeTab !== 'satin-alma' || purchasingSubTab !== 'satin-butce' || !butceOkuyabilir) return;
     const unsub = onSnapshot(query(collection(db, 'purchaseBudgets')), snap => {
       setP612Budgets(snap.docs.map(d => ({ id: d.id, ...d.data() } as typeof p612Budgets[number])));
+      setP612Yuklendi(true);
     }, () => {});
-    return () => unsub();
-  }, [activeTab, purchasingSubTab]);
+    return () => { unsub(); setP612Yuklendi(false); };
+  }, [activeTab, purchasingSubTab, butceOkuyabilir]);
 
   useEffect(() => {
     if (activeTab !== 'satin-alma' || purchasingSubTab !== 'suppliers') return;
@@ -323,6 +329,7 @@ export function useSekmeVerileri({
     p591Schedules,
     p608Quotes,
     p612Budgets,
+    p612Yuklendi,
     p625BudgetData,
     p627Risks,
     p636Calculated,
