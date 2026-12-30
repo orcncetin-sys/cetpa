@@ -381,7 +381,7 @@ describe('KT — kutular ödemeleri düşer', () => {
     expect(screen.queryByText(NOT)).toBeNull();
     expect(kpi(TOPLAM)).not.toBe('—');
     reddet(new Error('ağ koptu'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ekstre yüklenemedi');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sunucuya ulaşılamadı. Birazdan yeniden deneyin.');
     expect(screen.queryByText(NOT)).toBeNull();
   });
 

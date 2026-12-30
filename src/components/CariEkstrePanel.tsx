@@ -165,6 +165,8 @@ export default function CariEkstrePanel({
   /** Mikro ekstresi yüklenemedi (uç `success: false` ya da ağ hatası): dolu metin = sunucu iletisi ya da genel ileti.
    *  Eskiden sessizdi: boş tablo + ₺0 toplamlar «hareket yok» gibi okunuyordu. */
   const [hata, setHata] = useState<string | null>(null);
+  /** «Yeniden dene» her basışta artar; yükleme etkisi baştan çalışır. */
+  const [deneme, setDeneme] = useState(0);
   // Gerçek zamanlı hareketlerden hesaplanan bakiye — leads.balance gibi Mikro'yla
   // hiç senkronlanmayan/stale bir prop'a güvenmek yerine (2026-08-13 bildirimi:
   // Müşteri Adayı ekranında Bakiye hep ₺0,00 görünüyordu, oysa aynı cari Cariler
@@ -203,14 +205,26 @@ export default function CariEkstrePanel({
     setLoading(true);
     setHata(null);
     setOdeme(ODEME_YOK);
+    /** İstek hiç yanıtlanmadı ya da öndeki katman 502 / 503 / 504 sayfası döndü (sunucu yeniden başlıyor olabilir). */
+    let ulasilamadi = false;
     const yuklenemedi = (sunucuIletisi?: unknown) => {
       setOdeme(ODEME_YOK);
       const ileti = typeof sunucuIletisi === 'string' ? sunucuIletisi.trim() : '';
-      setHata(ileti ? `${t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'}: ${ileti}` : (t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded'));
+      const genel = t ? 'Ekstre yüklenemedi' : 'Statement could not be loaded';
+      setHata(ulasilamadi
+        ? (t ? 'Sunucuya ulaşılamadı. Birazdan yeniden deneyin.' : 'Could not reach the server. Please try again shortly.')
+        : ileti ? `${genel}: ${ileti}` : genel);
       setLoading(false);
     };
     authFetch(`/api/mikro/cari-hareket/${encodeURIComponent(cariKod!)}`)
-      .then(r => r.json())
+      .then(async r => {
+        try {
+          return await r.json();
+        } catch (e) {
+          ulasilamadi = [502, 503, 504].includes(r.status);
+          throw e;
+        }
+      }, (e: unknown) => { ulasilamadi = true; throw e; })
       .then((json: { success: boolean; error?: unknown; satirlar?: Record<string, unknown>[] }) => {
         if (iptal) return;
         if (!json.success) { setRows([]); setComputedBalance(null); yuklenemedi(json.error); return; }
@@ -305,7 +319,7 @@ export default function CariEkstrePanel({
       })
       .catch(() => { if (!iptal) { setRows([]); setComputedBalance(null); yuklenemedi(); } });
     return () => { iptal = true; };
-  }, [mikroModu, cariKod, t]);
+  }, [mikroModu, cariKod, t, deneme]);
 
   // ── ORDERS MODU (Cetpa, eski davranış — CRM aging) ──────────────────────────
   useEffect(() => {
@@ -418,8 +432,13 @@ export default function CariEkstrePanel({
       </div>
 
       {hata && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-          <AlertTriangle className="w-4 h-4 flex-shrink-0" />{hata}
+        <div className="flex items-center gap-2">
+          <div role="alert" className="flex flex-1 items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />{hata}
+          </div>
+          <button type="button" onClick={() => setDeneme(d => d + 1)} className="flex-shrink-0 rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors">
+            {t ? 'Yeniden dene' : 'Try again'}
+          </button>
         </div>
       )}
 
