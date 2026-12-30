@@ -149,6 +149,7 @@ function TurkiyeIlKutusu({ id, deger, onDegis, dil, className }: KipProps) {
         <div
           id={listeKimligi}
           role="listbox"
+          tabIndex={-1} // kaydırılabilir kap Chromium'da odaklanabilir sayılır; Tab ona düşmesin (bkz. CariSecici)
           onMouseDown={e => e.preventDefault()}
           className="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-100 rounded-xl shadow-xl z-20 max-h-48 overflow-y-auto"
         >

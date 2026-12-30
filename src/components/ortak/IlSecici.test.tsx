@@ -82,6 +82,12 @@ describe('TR kipi — arama kutulu açılır liste', () => {
     expect(secenekAdlari().slice(0, 2)).toEqual(['Isparta', 'İstanbul']);
   });
 
+  it('açık liste klavye odağı almaz (Tab sonraki alana geçer)', () => {
+    ciz();
+    fireEvent.focus(kutu());
+    expect(screen.getByRole('listbox').getAttribute('tabindex')).toBe('-1');
+  });
+
   it('yalnız odakla açılan listede Enter hiçbir şey SEÇMEZ', () => {
     const { onDegis } = ciz();
     fireEvent.focus(kutu());

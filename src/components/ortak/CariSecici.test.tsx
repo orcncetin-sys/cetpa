@@ -67,6 +67,10 @@ describe('cariSecenekleri — tekilleştirme', () => {
     expect(ozet([{ name: 'Elle Ad', taxNo: '1234567890' }, { name: 'Mikro Ad', taxNo: '1234567890', mikroCariKod: 'K1' }]))
       .toEqual([['Elle Ad', 'K1', 2]]);
   });
+  it('kodlu carinin vergi nosu boşluklu yazılmış olsa da kodsuz kayıt ona katılır', () => {
+    expect(ozet([{ name: 'Mikro Ad', taxNo: '123 456 7890', mikroCariKod: 'K1' }, { name: 'Elle Ad', taxNo: '1234567890' }]))
+      .toEqual([['Mikro Ad', 'K1', 2]]);
+  });
   it('birden çok kodlu satırla eşleşen kodsuz ayrı kalır; kodsuzlar kendi aralarında birleşir', () => {
     expect(ozet([
       { name: 'A', taxNo: '1234567890', mikroCariKod: 'K1' }, { name: 'B', taxNo: '1234567890', mikroCariKod: 'K2' },
