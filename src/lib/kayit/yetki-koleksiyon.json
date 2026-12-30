@@ -4,7 +4,7 @@
   "aiConsents :: USER_SCOPED :: okur=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality :: yazar=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality :: siler=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality",
   "akreditifler :: KURALLI+TENANT :: okur=Admin,Manager,Sales,Logistics,Accounting :: yazar=Admin,Manager,Sales,Accounting :: siler=Admin,Manager",
   "amortismanKayitlari :: KURALLI+TENANT :: okur=Admin,Manager,Accounting :: yazar=Admin,Manager,Accounting :: siler=Admin,Manager",
-  "approvalRequests :: KURALLI+TENANT :: okur=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing :: yazar=Admin,Manager,Accounting,HR :: siler=Admin,Manager",
+  "approvalRequests :: KURALLI+SUNUCU_YAZAR+TENANT :: okur=Admin,Manager :: yazar=- :: siler=-",
   "arizalar :: KURALLI+TENANT :: okur=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality :: yazar=Admin,Manager,Logistics :: siler=Admin,Manager",
   "assemblyMeetings :: KURALLI+TENANT :: okur=Admin,Manager,Legal,Corporate :: yazar=Admin,Corporate :: siler=Admin,Manager",
   "auditItems :: KURALLI+TENANT :: okur=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality :: yazar=Admin,Manager,Quality :: siler=Admin,Manager",

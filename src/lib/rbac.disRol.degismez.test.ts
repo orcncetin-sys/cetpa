@@ -135,6 +135,12 @@ const TABANDAN_BILEREK_AYRILANLAR: ReadonlySet<string> = new Set<string>([
   // OKUMA hücreleri (Yönetici, Müdür) DEĞİŞMEDİ — rbac.clientErrors.test.ts sabitler. Dış rol hücreleri etkilenmez (zaten kapalı).
   ...['Admin', 'Manager', 'Sales', 'Logistics', 'Accounting', 'HR', 'Purchasing', 'Legal', 'Corporate', 'Quality'].map(rol => `clientErrors write ${rol}`),
   'clientErrors delete Admin',
+  // 2026-12-30 — Onay Yönetimi C1b (GY1): `approvalRequests` SUNUCU_YAZAR sınıfına geçti; talep ve karar yalnız `/api/onay/*`
+  // uçlarından yazılır, öbür iç roller kendi taleplerini `GET /api/onay/talepler`'den alır (canlı okuma yalnız Yönetici, Müdür).
+  // Hücrelerin HEPSİ DARALMA; rbac.onay.test.ts sabitler.
+  ...['Sales', 'Logistics', 'Accounting', 'HR', 'Purchasing'].map(rol => `approvalRequests read ${rol}`),
+  ...['Admin', 'Manager', 'Accounting', 'HR'].map(rol => `approvalRequests write ${rol}`),
+  ...['Admin', 'Manager'].map(rol => `approvalRequests delete ${rol}`),
 ]);
 
 describe('T1 — iç rollerin ve rolsüz hesabın matrisi tabanla (yayin-11) aynı; fark YALNIZ dış rol hücreleri', () => {

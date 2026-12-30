@@ -85,7 +85,7 @@ export const PLANS: PlanConfig[] = [
     modulesAllowed: [
       'dashboard', 'crm', 'inventory', 'orders', 'online-siparisler',
       'muhasebe', 'lojistik', 'satin-alma', 'b2b',
-      'reports', 'integrations', 'finance', 'analytics',
+      'reports', 'integrations', 'finance', 'analytics', 'onaylar',
       // sub-tabs
       'sube', 'servis', 'iade', 'territory', 'cpq',
       'ebelge', 'vergi', 'dunning', 'gelirtanima',
@@ -119,7 +119,7 @@ export const PLANS: PlanConfig[] = [
       'muhasebe', 'lojistik', 'satin-alma', 'b2b',
       'reports', 'integrations', 'finance', 'analytics',
       'production', 'kalite', 'ik', 'hukuk', 'proje',
-      'risk', 'kurumsal',
+      'risk', 'kurumsal', 'onaylar',
       // sub-tabs
       'sube', 'servis', 'iade', 'territory', 'cpq',
       'ebelge', 'vergi', 'dunning', 'gelirtanima',
@@ -154,7 +154,7 @@ export const PLANS: PlanConfig[] = [
       'muhasebe', 'lojistik', 'satin-alma', 'b2b',
       'reports', 'integrations', 'finance', 'analytics',
       'production', 'kalite', 'ik', 'hukuk', 'proje',
-      'risk', 'kurumsal', 'admin', 'settings',
+      'risk', 'kurumsal', 'admin', 'settings', 'onaylar',
       // sub-tabs
       'sube', 'servis', 'iade', 'territory', 'cpq',
       'ebelge', 'vergi', 'dunning', 'gelirtanima',

@@ -676,3 +676,42 @@ describe('SU3 — listele', () => {
     expect(r.metin).not.toContain('GİZLİ');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+describe('genel veri yolu — `approvalRequests` yalnız okunur (C1b GY1)', () => {
+  const IC = ['ic-admin', 'ic-mudur', 'ic-satis', 'ic-muhasebe', 'ic-super'];
+  const HEPSI = [...IC, 'dis-bayi', 'ic-rolsuz'];
+  const GENEL = '/api/db/approvalRequests';
+
+  it('yazma ve silme HER hesapta (Yönetici ve süper yönetici dâhil) 403; kayıt değişmez', async () => {
+    await talepKoy('g1');
+    const once = await talep('g1');
+    for (const uid of HEPSI) {
+      for (const [yontem, yol, govde] of [
+        ['POST', GENEL, { title: 'Uydurma' }],
+        ['PUT', `${GENEL}/g1`, { status: 'approved' }],
+        ['PUT', `${GENEL}/g1?merge=1`, { status: 'approved' }],
+        ['PATCH', `${GENEL}/g1`, { status: 'approved' }],
+        ['PATCH', `${GENEL}/g1/cas`, { field: 'status', expect: 'pending', set: { status: 'approved' } }],
+        ['PATCH', `${GENEL}/g1/increment`, { field: 'amount', delta: 1 }],
+        ['DELETE', `${GENEL}/g1`, undefined],
+      ] as const) {
+        const r = await istek(yontem, yol, belirtec(uid), govde);
+        expect(r.s, `${uid} ${yontem} ${yol}`).toBe(403);
+      }
+    }
+    expect(await talep('g1')).toEqual(once);
+    expect(await talepSayisi()).toBe(1);
+  });
+
+  it('okuma yalnız Yönetici ve Müdür (ve süper yönetici)', async () => {
+    await talepKoy('g1');
+    const durum = async (uid: string): Promise<number> => (await istek('GET', GENEL, belirtec(uid))).s;
+    expect(await durum('ic-admin')).toBe(200);
+    expect(await durum('ic-mudur')).toBe(200);
+    expect(await durum('ic-satis')).toBe(403);
+    expect(await durum('ic-muhasebe')).toBe(403);
+    expect(await durum('dis-bayi')).toBe(403);
+    expect(await durum('ic-rolsuz')).toBe(403);
+  });
+});

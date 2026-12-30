@@ -14,7 +14,9 @@ import { logFirestoreError, OperationType } from '../utils/firebase';
 import { eslesir } from '../utils/arama';
 import { exportPurchaseOrderPDF, exportGoodsReceiptPDF } from '../utils/pdf';
 import { InventoryItem, Order, Supplier } from '../types';
-import { submitApprovalRequest } from './ApprovalQueue';
+import { talepAc } from '../services/onayIstemcisi';
+import { metniKes } from '../utils/muhasebe/ekstreOku';
+import { useToast } from './Toast';
 import { araMikroCari, cariAramaHataMetni, cariAramaMetniYeterli, syncSupplierToMikro, type MikroCariItem } from '../services/mikroService';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
 import { isAllowed, rolMu } from '../lib/rbac';
@@ -69,6 +71,18 @@ interface PurchaseOrder {
   mikroCariKod?: string | null;
   /** Yalnız Mikro alış faturasından türetilen SALT OKUNUR satırda dolu; `purchaseOrders`'ta karşılığı yoktur. */
   gecmis?: GecmisAlisSatiri;
+}
+
+/** `payload` üst sınırı (UTF-8 bayt) — sunucu şemasıyla aynı. */
+const PAYLOAD_SINIRI = 32768;
+
+/** Kalem listesini metne çevirmeden ÖNCE sondan kırpar («… +N kalem»); ölçülen, bütün `payload` nesnesinin JSON baytıdır. */
+function talepPayload(alanlar: Record<string, string | number>, kalemler: string[]): Record<string, string | number> {
+  for (let n = kalemler.length; ; n--) {
+    const liste = n === kalemler.length ? kalemler : [...kalemler.slice(0, n), `… +${kalemler.length - n} kalem`];
+    const payload = { ...alanlar, items: JSON.stringify(liste) };
+    if (n === 0 || new TextEncoder().encode(JSON.stringify(payload)).length <= PAYLOAD_SINIRI) return payload;
+  }
 }
 
 /** Listenin bir seferde çizdiği satır sayısı. */
@@ -165,6 +179,10 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
   const setKpiCurrency = setKpiCurrencyProp ?? setYerelCurrency;
   const [validationError, setValidationError] = useState('');
   const showValidationError = (msg: string) => { setValidationError(msg); setTimeout(() => setValidationError(''), 3500); };
+  const toast = useToast();
+  /** Onay talebi uçuşta: her istek ayrı kayıt açar ve kayıt silinemez. Ref, yeniden çizimden önceki ikinci tıklamayı da keser. */
+  const talepUcusta = useRef(false);
+  const [talepGonderiliyor, setTalepGonderiliyor] = useState(false);
 
   
   // New Order Form State
@@ -472,33 +490,37 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
         sekmeSec('cetpa');
       } else {
         // Other roles → route through approval queue (eBA)
-        await submitApprovalRequest({
+        if (talepUcusta.current) return;
+        talepUcusta.current = true;
+        setTalepGonderiliyor(true);
+        // Sunucu sınırına uydurma istemcinindir (kesme vekil çiftini bölmez).
+        const talep = await talepAc({
           type: 'purchase_order',
-          title: currentLanguage === 'tr'
+          title: metniKes(currentLanguage === 'tr'
             ? `Satınalma Talebi: ${newOrder.supplier} (${newOrder.items.length} kalem)`
-            : `Purchase Request: ${newOrder.supplier} (${newOrder.items.length} items)`,
-          description: currentLanguage === 'tr'
+            : `Purchase Request: ${newOrder.supplier} (${newOrder.items.length} items)`, 200),
+          description: metniKes(currentLanguage === 'tr'
             ? `Tedarikçi: ${newOrder.supplier} · Toplam: ${paraYaz(total)} · Beklenen: ${newOrder.expectedDate}${newOrder.notes ? ' · Not: ' + newOrder.notes : ''}`
-            : `Supplier: ${newOrder.supplier} · Total: ${paraYaz(total)} · Due: ${newOrder.expectedDate}${newOrder.notes ? ' · Note: ' + newOrder.notes : ''}`,
-          requestedBy: 'current_user',
-          requestedByRole: userRole || 'Employee',
-          targetModule: 'satin-alma',
-          status: 'pending',
+            : `Supplier: ${newOrder.supplier} · Total: ${paraYaz(total)} · Due: ${newOrder.expectedDate}${newOrder.notes ? ' · Note: ' + newOrder.notes : ''}`, 4000),
           priority: total > 50000 ? 'high' : total > 10000 ? 'medium' : 'low',
           amount: total,
-          payload: {
+          payload: talepPayload({
             orderNumber,
-            supplier: newOrder.supplier,
-            items: JSON.stringify(newOrder.items.map(i => `${i.name} x${i.quantity}`)),
+            supplier: metniKes(newOrder.supplier, 200),
             totalAmount: total,
             expectedDate: newOrder.expectedDate,
-            notes: newOrder.notes || '',
-          },
+            notes: metniKes(newOrder.notes || '', 4000),
+          }, newOrder.items.map(i => `${i.name} x${i.quantity}`)),
         });
-        showValidationError(
+        talepUcusta.current = false;
+        setTalepGonderiliyor(false);
+        if (!talep.ok) throw new Error(talep.hata);
+        // Bildirim pencerenin DIŞINDA: pencere aşağıda kapanır.
+        toast(
           currentLanguage === 'tr'
             ? '✓ Talep yönetici onayına gönderildi!'
-            : '✓ Request sent to manager for approval!'
+            : '✓ Request sent to manager for approval!',
+          'success'
         );
       }
 
@@ -1466,7 +1488,8 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, use
                       )}
                       <button
                         onClick={editingOrder ? handleUpdateOrder : handleSubmitOrder}
-                        className="apple-button-primary px-12"
+                        disabled={talepGonderiliyor && !editingOrder}
+                        className="apple-button-primary px-12 disabled:opacity-60"
                       >
                         {editingOrder
                           ? (oc(currentLanguage).guncelle)

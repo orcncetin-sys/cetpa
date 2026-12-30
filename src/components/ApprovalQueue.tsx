@@ -1,24 +1,21 @@
 /**
  * ApprovalQueue.tsx — eBA-style employee approval workflow
  *
- * Employees submit requests that land in a manager approval queue.
- * Managers can approve or reject. Approved requests auto-execute their
- * stored action (currently: purchase orders, inventory adjustments, leave requests, etc.)
+ * Talepler yönetici onay kuyruğuna düşer; Yönetici / Müdür onaylar, reddeder ya da incelemeye alır. Onay bu ekranda
+ * yalnız kaydın durumunu değiştirir (saklanan işlem kendiliğinden çalıştırılmaz).
  *
- * Firestore collection: `approvalRequests`
+ * Koleksiyon `approvalRequests`: yazma yalnız sunucu uçlarından (`services/onayIstemcisi`). Liste her rolde önce
+ * `GET /api/onay/talepler`'den gelir; Yönetici / Müdür'de ayrıca canlı dinleyici vardır.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   CheckCircle2, XCircle, Clock, Filter, Search,
   ShoppingCart, Package, Users, FileText, ChevronRight,
-  AlertCircle, MessageSquare, Building2
+  AlertCircle, MessageSquare, Building2, Scale
 } from 'lucide-react';
-import {
-  collection, onSnapshot, addDoc, updateDoc, doc,
-  serverTimestamp, query, where
-} from '../lib/dbClient';
+import { collection, onSnapshot, query, where } from '../lib/dbClient';
 import { db } from '../firebase';
 import { cn } from '../lib/utils';
 import ModuleHeader from './ModuleHeader';
@@ -26,37 +23,19 @@ import { sortByCreatedAt } from '../utils/fsSort';
 import { oncelikEtiketi } from '../utils/durumEtiketi';
 import { paraYaz } from '../utils/currency';
 import { zamanDate, tarihYaz } from '../utils/zaman';
+import { eslesir } from '../utils/arama';
+import { oc } from '../i18n/ortak';
+import { kararVer, talepleriAl, type OnayKaydi, type OnayKarari } from '../services/onayIstemcisi';
+import type { OnayDurumu, OnayTuru } from '../types';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
-export type ApprovalType =
-  | 'purchase_order'
-  | 'inventory_adjustment'
-  | 'leave_request'
-  | 'expense_request'
-  | 'price_change'
-  | 'discount_approval'
-  | 'other';
-
-export interface ApprovalRequest {
-  id: string;
-  type: ApprovalType;
-  title: string;
-  description: string;
-  requestedBy: string;        // user email or name
-  requestedByRole: string;
-  targetModule: string;       // which module the action belongs to
-  status: ApprovalStatus;
-  priority: 'low' | 'medium' | 'high';
-  amount?: number;            // financial amount if relevant
-  payload?: Record<string, unknown>; // serialized action data for auto-execution
-  managerNote?: string;
-  approvedBy?: string;
-  createdAt: unknown;
-  updatedAt?: unknown;
-  resolvedAt?: unknown;
-}
+/** «Bekleyen» sayılan durumlar: süzgeç, KPI ve rozet AYNI kümeyi sayar. */
+const BEKLEYEN_DURUMLAR: readonly OnayDurumu[] = ['pending', 'in_review'];
+const bekliyorMu = (durum: OnayDurumu): boolean => BEKLEYEN_DURUMLAR.includes(durum);
+/** `pending` süzgeci bekleyen kümesinin tamamıdır; öbür süzgeçler tek durumdur. */
+const suzgeceUyar = (durum: OnayDurumu, suzgec: OnayDurumu | 'all'): boolean =>
+  suzgec === 'all' || (suzgec === 'pending' ? bekliyorMu(durum) : durum === suzgec);
 
 interface ApprovalQueueProps {
   currentLanguage: 'tr' | 'en';
@@ -66,7 +45,7 @@ interface ApprovalQueueProps {
   userName?: string | null;
 }
 
-const TYPE_META: Record<ApprovalType, { icon: React.ElementType; color: string; bg: string; label: Record<'tr' | 'en', string> }> = {
+const TYPE_META: Record<OnayTuru, { icon: React.ElementType; color: string; bg: string; label: Record<'tr' | 'en', string> }> = {
   purchase_order:       { icon: ShoppingCart, color: 'text-blue-600',   bg: 'bg-blue-50',   label: { tr: 'Satınalma Emri',     en: 'Purchase Order'     } },
   inventory_adjustment: { icon: Package,      color: 'text-emerald-600',bg: 'bg-emerald-50',label: { tr: 'Stok Düzeltme',      en: 'Stock Adjustment'   } },
   leave_request:        { icon: Users,        color: 'text-violet-600', bg: 'bg-violet-50', label: { tr: 'İzin Talebi',        en: 'Leave Request'      } },
@@ -74,6 +53,14 @@ const TYPE_META: Record<ApprovalType, { icon: React.ElementType; color: string; 
   price_change:         { icon: Building2,    color: 'text-orange-600', bg: 'bg-orange-50', label: { tr: 'Fiyat Değişikliği',  en: 'Price Change'       } },
   discount_approval:    { icon: AlertCircle,  color: 'text-red-600',    bg: 'bg-red-50',    label: { tr: 'İndirim Onayı',      en: 'Discount Approval'  } },
   other:                { icon: MessageSquare,color: 'text-gray-600',   bg: 'bg-gray-50',   label: { tr: 'Diğer',              en: 'Other'              } },
+  legal:                { icon: Scale,        color: 'text-indigo-600', bg: 'bg-indigo-50', label: { tr: 'Hukuk',              en: 'Legal'              } },
+};
+
+const DURUM_META: Record<OnayDurumu, { renk: string; anahtar: 'bekliyor' | 'incelemede' | 'onaylandi' | 'reddedildi' }> = {
+  pending:   { renk: 'bg-amber-100 text-amber-700',     anahtar: 'bekliyor'   },
+  in_review: { renk: 'bg-blue-100 text-blue-700',       anahtar: 'incelemede' },
+  approved:  { renk: 'bg-emerald-100 text-emerald-700', anahtar: 'onaylandi'  },
+  rejected:  { renk: 'bg-red-100 text-red-700',         anahtar: 'reddedildi' },
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -85,16 +72,20 @@ const PRIORITY_COLORS: Record<string, string> = {
 // ── Main Component ─────────────────────────────────────────────────────────────
 
 export default function ApprovalQueue({
-  currentLanguage, isAuthenticated, userRole, userEmail, userName
+  currentLanguage, isAuthenticated, userRole
 }: ApprovalQueueProps) {
-  const [requests, setRequests] = useState<ApprovalRequest[]>([]);
-  const [activeFilter, setActiveFilter] = useState<ApprovalStatus | 'all'>('pending');
-  const [typeFilter, setTypeFilter] = useState<ApprovalType | 'all'>('all');
+  /** `null` = liste henüz hiç alınamadı (yükleniyor ya da hata): sayaç ve boş liste iletisi basılmaz. */
+  const [requests, setRequests] = useState<OnayKaydi[] | null>(null);
+  const [alinamadi, setAlinamadi] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<OnayDurumu | 'all'>('pending');
+  const [typeFilter, setTypeFilter] = useState<OnayTuru | 'all'>('all');
   const [search, setSearch] = useState('');
-  const [selectedRequest, setSelectedRequest] = useState<ApprovalRequest | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<OnayKaydi | null>(null);
   const [managerNote, setManagerNote] = useState('');
   const [processing, setProcessing] = useState(false);
   const [toastMsg, setToastMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  /** Canlı dinleyici veri verdiyse liste onundur: sonradan gelen uç yanıtı üstüne yazmaz. */
+  const dinleyiciVerdi = useRef(false);
 
   const isMgr = userRole === 'Admin' || userRole === 'Manager';
   const t = currentLanguage;
@@ -104,80 +95,77 @@ export default function ApprovalQueue({
     setTimeout(() => setToastMsg(null), 3000);
   };
 
-  // Subscribe to requests
+  const yenile = useCallback(async () => {
+    const sonuc = await talepleriAl();
+    if (dinleyiciVerdi.current) return;
+    if (sonuc.ok) setRequests(sonuc.talepler);
+    setAlinamadi(!sonuc.ok);
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated) return;
-    let q;
-    if (isMgr) {
-      // Managers see all requests (ordered by date)
-      q = query(collection(db, 'approvalRequests'));
-    } else {
-      // Employees see only their own — filter client-side to avoid composite index requirement
-      q = query(collection(db, 'approvalRequests'));
-    }
-    const meId = userEmail || userName || '';
-    const unsub = onSnapshot(q, snap => {
-      const all: ApprovalRequest[] = sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as ApprovalRequest)));
-      setRequests(isMgr ? all : all.filter(r => r.requestedBy === meId));
+    dinleyiciVerdi.current = false;
+    void yenile();
+    if (!isMgr) return;
+    return onSnapshot(query(collection(db, 'approvalRequests')), snap => {
+      dinleyiciVerdi.current = true;
+      setRequests(sortByCreatedAt(snap.docs.map(d => ({ ...d.data(), id: d.id }) as OnayKaydi)));
+      setAlinamadi(false);
     }, err => console.error('approvalRequests:', err));
-    return () => unsub();
-  }, [isAuthenticated, isMgr, userEmail, userName]);
+  }, [isAuthenticated, isMgr, yenile]);
+
+  const liste = requests ?? [];
 
   // Filter
-  const filtered = requests.filter(r => {
-    if (activeFilter !== 'all' && r.status !== activeFilter) return false;
-    if (typeFilter !== 'all' && r.type !== typeFilter) return false;
-    if (search) {
-      const s = search.toLowerCase();
-      if (!r.title.toLowerCase().includes(s) && !r.requestedBy.toLowerCase().includes(s)) return false;
-    }
-    return true;
-  });
+  const filtered = liste.filter(r =>
+    suzgeceUyar(r.status, activeFilter)
+    && (typeFilter === 'all' || r.type === typeFilter)
+    && eslesir(search, r.title, r.requestedBy));
 
   // Stats
-  const pendingCount  = requests.filter(r => r.status === 'pending').length;
-  const approvedCount = requests.filter(r => r.status === 'approved').length;
-  const rejectedCount = requests.filter(r => r.status === 'rejected').length;
+  const say = (suzgec: OnayDurumu) => (requests ? requests.filter(r => suzgeceUyar(r.status, suzgec)).length : '—');
 
-  // Approve / Reject
-  const handleDecision = async (approve: boolean) => {
+  const pencereyiAc = (req: OnayKaydi) => { setSelectedRequest(req); setManagerNote(''); };
+  const pencereyiKapat = () => { setSelectedRequest(null); setManagerNote(''); };
+
+  const handleDecision = async (karar: OnayKarari) => {
     if (!selectedRequest) return;
     setProcessing(true);
-    try {
-      const newStatus: ApprovalStatus = approve ? 'approved' : 'rejected';
-      await updateDoc(doc(db, 'approvalRequests', selectedRequest.id), {
-        status: newStatus,
-        managerNote: managerNote.trim() || null,
-        approvedBy: userName || userEmail || 'Manager',
-        updatedAt: serverTimestamp(),
-        resolvedAt: serverTimestamp(),
-      });
-      showToast(
-        approve
-          ? (t === 'tr' ? '✓ Talep onaylandı.' : '✓ Request approved.')
-          : (t === 'tr' ? '✗ Talep reddedildi.' : '✗ Request rejected.'),
-        approve
-      );
-      setSelectedRequest(null);
-      setManagerNote('');
-    } catch (e) {
-      console.error(e);
-      showToast(t === 'tr' ? 'Hata oluştu.' : 'Error occurred.', false);
-    } finally {
-      setProcessing(false);
+    const id = selectedRequest.id;
+    const sonuc = await kararVer(id, karar, managerNote.trim());
+    setProcessing(false);
+    if (!sonuc.ok) {
+      showToast(sonuc.hata, false);
+      // 403 / 409: kayıt ya da yetki ekrandakinden farklı. Öbür hatalarda pencere ve not kalır.
+      if (sonuc.durum !== 403 && sonuc.durum !== 409) return;
+    } else if (karar === 'approved') {
+      showToast(t === 'tr' ? '✓ Talep onaylandı.' : '✓ Request approved.');
+    } else if (karar === 'rejected') {
+      showToast(t === 'tr' ? '✗ Talep reddedildi.' : '✗ Request rejected.', false);
+    } else {
+      showToast(t === 'tr' ? '✓ Talep incelemeye alındı.' : '✓ Request taken under review.');
     }
+    // Yanıt beklenirken pencere kapatılıp BAŞKA bir talep açılmış olabilir: yalnız karar verilen kaydın penceresi kapanır
+    // (öbür talebe yazılan not kaybolmasın; not alanı her açılışta zaten boşalır).
+    setSelectedRequest(acik => (acik?.id === id ? null : acik));
+    await yenile();
   };
 
-  const statusBadge = (status: ApprovalStatus) => {
-    if (status === 'approved') return 'bg-emerald-100 text-emerald-700';
-    if (status === 'rejected') return 'bg-red-100 text-red-700';
-    return 'bg-amber-100 text-amber-700';
-  };
+  // Tanınmayan durum «Bekliyor» diye basılmaz: ham değer, gri.
+  const statusBadge = (status: OnayDurumu) => DURUM_META[status]?.renk ?? 'bg-gray-100 text-gray-600';
+  const statusLabel = (status: OnayDurumu) => (DURUM_META[status] ? oc(t)[DURUM_META[status].anahtar] : status);
 
-  const statusLabel = (status: ApprovalStatus) => {
-    if (status === 'approved') return t === 'tr' ? 'Onaylandı' : 'Approved';
-    if (status === 'rejected') return t === 'tr' ? 'Reddedildi' : 'Rejected';
-    return t === 'tr' ? 'Bekliyor' : 'Pending';
+  /** Ayrıntı penceresinin alan satırları; değeri olmayan satır çizilmez. */
+  const ayrintiSatirlari = (r: OnayKaydi): [string, string | undefined][] => {
+    const karar = zamanDate(r.resolvedAt);
+    return [
+      [t === 'tr' ? 'Tür' : 'Type', (TYPE_META[r.type] || TYPE_META.other).label[t]],
+      [t === 'tr' ? 'Talep Eden' : 'Requested By', r.requestedBy],
+      [t === 'tr' ? 'Rol' : 'Role', r.requestedByRole],
+      [t === 'tr' ? 'Karar Tarihi' : 'Decision Date', karar ? tarihYaz(karar, { day: '2-digit', month: '2-digit', year: 'numeric' }, t) : undefined],
+      [t === 'tr' ? 'Kategori' : 'Category', r.category],
+      [t === 'tr' ? 'Aciliyet' : 'Urgency', r.urgency],
+    ];
   };
 
   return (
@@ -207,9 +195,9 @@ export default function ApprovalQueue({
       {/* KPI Row */}
       <div className="grid grid-cols-3 gap-4">
         {[
-          { label: t === 'tr' ? 'Bekleyen' : 'Pending',   value: pendingCount,  color: 'text-amber-600',   bg: 'bg-amber-50',   filter: 'pending'  as const },
-          { label: t === 'tr' ? 'Onaylanan' : 'Approved', value: approvedCount, color: 'text-emerald-600', bg: 'bg-emerald-50', filter: 'approved' as const },
-          { label: t === 'tr' ? 'Reddedilen' : 'Rejected',value: rejectedCount, color: 'text-red-600',     bg: 'bg-red-50',     filter: 'rejected' as const },
+          { label: t === 'tr' ? 'Bekleyen' : 'Pending',   value: say('pending'),  color: 'text-amber-600',   bg: 'bg-amber-50',   filter: 'pending'  as const },
+          { label: t === 'tr' ? 'Onaylanan' : 'Approved', value: say('approved'), color: 'text-emerald-600', bg: 'bg-emerald-50', filter: 'approved' as const },
+          { label: t === 'tr' ? 'Reddedilen' : 'Rejected',value: say('rejected'), color: 'text-red-600',     bg: 'bg-red-50',     filter: 'rejected' as const },
         ].map(s => (
           <button key={s.filter} onClick={() => setActiveFilter(s.filter)}
             className={cn('p-4 rounded-2xl text-left transition-all hover:scale-[1.02] shadow-sm',
@@ -232,11 +220,11 @@ export default function ApprovalQueue({
           />
         </div>
         <div className="flex gap-2 overflow-x-auto">
-          {(['all', 'pending', 'approved', 'rejected'] as const).map(f => (
+          {(['all', 'pending', 'in_review', 'approved', 'rejected'] as const).map(f => (
             <button key={f} onClick={() => setActiveFilter(f)}
               className={cn('px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all',
                 activeFilter === f ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200')}>
-              {f === 'all' ? (t === 'tr' ? 'Tümü' : 'All') : statusLabel(f as ApprovalStatus)}
+              {f === 'all' ? (t === 'tr' ? 'Tümü' : 'All') : statusLabel(f)}
             </button>
           ))}
         </div>
@@ -248,7 +236,7 @@ export default function ApprovalQueue({
             {t === 'tr' ? 'Tür' : 'Type'}
           </button>
           {Object.entries(TYPE_META).map(([key, meta]) => (
-            <button key={key} onClick={() => setTypeFilter(typeFilter === key as ApprovalType ? 'all' : key as ApprovalType)}
+            <button key={key} onClick={() => setTypeFilter(typeFilter === key as OnayTuru ? 'all' : key as OnayTuru)}
               className={cn('px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all',
                 typeFilter === key ? `${meta.bg} ${meta.color}` : 'bg-gray-100 text-gray-500 hover:bg-gray-200')}>
               {meta.label[t]}
@@ -259,7 +247,17 @@ export default function ApprovalQueue({
 
       {/* Request List */}
       <div className="space-y-3">
-        {filtered.length === 0 && (
+        {alinamadi && (
+          <p className="text-center text-sm font-medium text-red-600 py-4">
+            {t === 'tr' ? 'Talepler alınamadı.' : 'Requests could not be loaded.'}
+          </p>
+        )}
+        {!requests && !alinamadi && (
+          <p className="text-center text-sm font-medium text-gray-400 py-16">
+            {t === 'tr' ? 'Talepler yükleniyor…' : 'Loading requests…'}
+          </p>
+        )}
+        {requests && !alinamadi && filtered.length === 0 && (
           <div className="text-center py-16 border-2 border-dashed border-gray-100 rounded-2xl">
             <CheckCircle2 className="w-12 h-12 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400 text-sm font-medium">
@@ -280,7 +278,7 @@ export default function ApprovalQueue({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.96 }}
                 className="apple-card p-5 flex items-start gap-4 cursor-pointer hover:shadow-md transition-all"
-                onClick={() => { setSelectedRequest(req); setManagerNote(req.managerNote || ''); }}
+                onClick={() => pencereyiAc(req)}
               >
                 <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0', meta.bg)}>
                   <Icon className={cn('w-5 h-5', meta.color)} />
@@ -289,7 +287,7 @@ export default function ApprovalQueue({
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-bold text-gray-900 text-sm truncate">{req.title}</p>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {req.priority !== 'low' && (
+                      {(req.priority === 'high' || req.priority === 'medium') && (
                         <span className={cn('text-[9px] font-bold px-1.5 py-0.5 rounded-full', PRIORITY_COLORS[req.priority])}>
                           {oncelikEtiketi(req.priority, currentLanguage)}
                         </span>
@@ -330,7 +328,7 @@ export default function ApprovalQueue({
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-[9999] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setSelectedRequest(null)}
+            onClick={pencereyiKapat}
           >
             <motion.div
               initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }}
@@ -366,6 +364,22 @@ export default function ApprovalQueue({
                   <p className="text-sm text-gray-700 leading-relaxed">{selectedRequest.description}</p>
                 </div>
 
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+                  {ayrintiSatirlari(selectedRequest).filter(([, deger]) => deger).map(([etiket, deger]) => (
+                    <React.Fragment key={etiket}>
+                      <dt className="text-gray-500">{etiket}</dt>
+                      <dd className="font-medium text-gray-800 break-words">{deger}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+                {selectedRequest.fileUrl && (
+                  <a href={selectedRequest.fileUrl} target="_blank" rel="noopener noreferrer"
+                    className="flex items-center gap-2 text-xs font-bold text-blue-700 hover:underline break-all">
+                    <FileText className="w-4 h-4 flex-shrink-0" />
+                    {selectedRequest.fileName || (t === 'tr' ? 'Ek dosya' : 'Attachment')}
+                  </a>
+                )}
+
                 {/* Payload preview */}
                 {selectedRequest.payload && (
                   <div className="bg-gray-50 rounded-2xl p-4">
@@ -384,7 +398,7 @@ export default function ApprovalQueue({
                 )}
 
                 {/* Existing manager note */}
-                {selectedRequest.managerNote && selectedRequest.status !== 'pending' && (
+                {selectedRequest.managerNote && (
                   <div className="bg-blue-50 rounded-2xl p-4">
                     <p className="text-[10px] font-bold text-blue-400 uppercase tracking-wider mb-1">
                       {t === 'tr' ? 'Yönetici Notu' : "Manager's Note"}
@@ -397,7 +411,7 @@ export default function ApprovalQueue({
                 )}
 
                 {/* Manager action area */}
-                {isMgr && selectedRequest.status === 'pending' && (
+                {isMgr && bekliyorMu(selectedRequest.status) && (
                   <div className="space-y-3">
                     <div>
                       <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
@@ -406,14 +420,25 @@ export default function ApprovalQueue({
                       <textarea
                         value={managerNote}
                         onChange={e => setManagerNote(e.target.value)}
+                        maxLength={2000}
                         rows={2}
                         placeholder={t === 'tr' ? 'Onay veya ret gerekçesi…' : 'Reason for approval or rejection…'}
                         className="apple-input w-full mt-1 resize-none text-sm"
                       />
                     </div>
                     <div className="flex gap-3">
+                      {selectedRequest.status === 'pending' && (
+                        <button
+                          onClick={() => handleDecision('in_review')}
+                          disabled={processing}
+                          className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-blue-50 text-blue-700 font-bold text-sm hover:bg-blue-100 transition-colors disabled:opacity-50"
+                        >
+                          <Clock className="w-4 h-4" />
+                          {t === 'tr' ? 'İncelemeye al' : 'Take under review'}
+                        </button>
+                      )}
                       <button
-                        onClick={() => handleDecision(false)}
+                        onClick={() => handleDecision('rejected')}
                         disabled={processing}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-red-50 text-red-700 font-bold text-sm hover:bg-red-100 transition-colors disabled:opacity-50"
                       >
@@ -421,7 +446,7 @@ export default function ApprovalQueue({
                         {t === 'tr' ? 'Reddet' : 'Reject'}
                       </button>
                       <button
-                        onClick={() => handleDecision(true)}
+                        onClick={() => handleDecision('approved')}
                         disabled={processing}
                         className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-500 text-white font-bold text-sm hover:bg-emerald-600 transition-colors disabled:opacity-50"
                       >
@@ -434,7 +459,7 @@ export default function ApprovalQueue({
                   </div>
                 )}
 
-                {!isMgr && selectedRequest.status === 'pending' && (
+                {!isMgr && bekliyorMu(selectedRequest.status) && (
                   <div className="flex items-center gap-2 bg-amber-50 rounded-2xl px-4 py-3">
                     <Clock className="w-4 h-4 text-amber-600 flex-shrink-0" />
                     <p className="text-xs text-amber-700 font-medium">
@@ -445,7 +470,7 @@ export default function ApprovalQueue({
               </div>
 
               <div className="px-6 pb-6">
-                <button onClick={() => setSelectedRequest(null)}
+                <button onClick={pencereyiKapat}
                   className="apple-button-secondary w-full">
                   {t === 'tr' ? 'Kapat' : 'Close'}
                 </button>
@@ -458,19 +483,6 @@ export default function ApprovalQueue({
   );
 }
 
-// ── Standalone helper to submit approval requests from any module ─────────────
-
-export async function submitApprovalRequest(
-  req: Omit<ApprovalRequest, 'id' | 'createdAt' | 'updatedAt' | 'resolvedAt'>
-): Promise<string> {
-  const docRef = await addDoc(collection(db, 'approvalRequests'), {
-    ...req,
-    status: 'pending',
-    createdAt: serverTimestamp(),
-  });
-  return docRef.id;
-}
-
 // ── Hook: returns pending count for notification badge ────────────────────────
 
 export function usePendingApprovalCount(userRole: string | null, userEmail?: string | null): number {
@@ -478,7 +490,7 @@ export function usePendingApprovalCount(userRole: string | null, userEmail?: str
   useEffect(() => {
     const isMgr = userRole === 'Admin' || userRole === 'Manager';
     if (!isMgr) { setCount(0); return; }
-    const q = query(collection(db, 'approvalRequests'), where('status', '==', 'pending'));
+    const q = query(collection(db, 'approvalRequests'), where('status', 'in', BEKLEYEN_DURUMLAR));
     const unsub = onSnapshot(q, snap => setCount(snap.size), () => setCount(0));
     return () => unsub();
   }, [userRole, userEmail]);

@@ -6008,7 +6008,7 @@ function AppContent() {
             <React.Suspense fallback={<div className="flex justify-center py-20"><div className="animate-spin w-8 h-8 border-4 border-brand border-t-transparent rounded-full" /></div>}>
               {/* Hukuk bloğu (Phase 598 sözleşme uyarıları + LegalModule) HukukPage'e çıkarıldı (2026-09-03, App.tsx bölme). */}
               <HukukPage
-                currentLanguage={currentLanguage} user={user}
+                currentLanguage={currentLanguage} user={user} userRole={userRole}
                 canAccess={canAccess} hasFullAccess={hasFullAccess}
                 p597Contracts={p597Contracts}
                 p598AlertDays={p598AlertDays} setP598AlertDays={setP598AlertDays}

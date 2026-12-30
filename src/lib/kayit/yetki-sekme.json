@@ -28,7 +28,7 @@
   "mrp :: üst=evet :: satır=yok :: tam=- :: salt=-",
   "muhasebe :: üst=evet :: satır=var :: tam=Admin,Accounting :: salt=Manager",
   "muhtasar :: üst=evet :: satır=yok :: tam=- :: salt=-",
-  "onaylar :: üst=evet :: satır=yok :: tam=- :: salt=-",
+  "onaylar :: üst=evet :: satır=var :: tam=Admin,Manager,Sales,Logistics,Accounting,HR,Purchasing,Legal,Corporate,Quality :: salt=-",
   "online-siparisler :: üst=evet :: satır=var :: tam=Admin,Manager,Sales :: salt=Accounting,Purchasing",
   "orders :: üst=evet :: satır=var :: tam=Admin,Manager,Sales :: salt=Accounting,Purchasing",
   "performans :: üst=evet :: satır=yok :: tam=- :: salt=-",

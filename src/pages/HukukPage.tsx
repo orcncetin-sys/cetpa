@@ -27,12 +27,14 @@ interface Props {
   /** Yalnız !!user (oturum açık mı) için kullanılıyor (firebase User yapısal olarak uyar). */
   user: { uid: string } | null;
   p597Contracts: P597Contract[];
+  /** Onay karar düğmeleri yalnız Yönetici / Müdür'e çizilir. */
+  userRole: string | null;
   p598AlertDays: number;
   setP598AlertDays: React.Dispatch<React.SetStateAction<number>>;
 }
 
 export default function HukukPage({
-  currentLanguage, canAccess, hasFullAccess, user,
+  currentLanguage, canAccess, hasFullAccess, user, userRole,
   p597Contracts, p598AlertDays, setP598AlertDays,
 }: Props) {
   return (
@@ -72,7 +74,7 @@ export default function HukukPage({
               </div>
             );
           })()}
-          <LegalModule currentLanguage={currentLanguage} isAuthenticated={!!user && hasFullAccess('hukuk')} />
+          <LegalModule currentLanguage={currentLanguage} isAuthenticated={!!user && hasFullAccess('hukuk')} userRole={userRole} />
         </>
       )}
     </motion.div>

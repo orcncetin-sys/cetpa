@@ -61,9 +61,13 @@ export const PUBLIC_WRITE_COLLECTIONS = new Set(['demoRequests', 'partnerApplica
  * herhangi bir personel rolü genel `/api/db/clientErrors` ucuyla 10 MB'a kadar serbest biçimli kayıt ekleyebiliyordu. Yazma ve silme
  * Yönetici DÂHİL kapanır (ikisi de daralma); OKUMA bugünküyle aynı (Yönetici, Müdür). 90 günlük saklama silmesi ham SQL'dir, etkilenmez.
  *
+ * `approvalRequests` (Onay Yönetimi C1b): talep ve karar YALNIZ `/api/onay/*` uçlarından yazılır (durum, talep eden ve karar
+ * veren sunucuda damgalanır, geçiş ve «kendi talebi» kuralı orada). Yanlış açılan talep silinmez, reddedilir. OKUMA (canlı liste
+ * ve rozet) Yönetici ve Müdür; öbür iç roller kendi taleplerini `GET /api/onay/talepler`'den alır.
+ *
  * `SERVER_ONLY_COLLECTIONS`'tan (collections.ts) FARKI: o sınıf okumaya da kapalıdır (/api/db ve akış).
  */
-export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri', 'clientErrors']);
+export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri', 'clientErrors', 'approvalRequests']);
 
 /**
  * Mağaza talebi İŞLEM yetkisi (dilim 2a, V3): site panelini görebilen ve aşama / açıklama / kalem teslim yazabilen roller =
@@ -274,7 +278,8 @@ const COLLECTION_PERMISSIONS: Record<string, { read: AppRole[], write: AppRole[]
   // (şartname D7 — bu turda silinmedi, Faz 4 ölü kod listesinde).
   documentTemplates: { read: [...STAFF_ROLES], write: ['Admin', 'Manager', 'Sales', 'Accounting'] },
   workflowTasks: { read: [...STAFF_ROLES], write: [...STAFF_ROLES] },
-  approvalRequests: { read: ['Admin', 'Manager', 'HR', 'Accounting', 'Sales', 'Logistics', 'Purchasing'], write: ['Admin', 'Manager', 'HR', 'Accounting'] },
+  // Yazım yalnız `/api/onay/*` uçlarından (`SUNUCU_YAZAR_COLLECTIONS`; `write: []` tek başına YETMEZ — Yönetici kısa yolu).
+  approvalRequests: { read: ['Admin', 'Manager'], write: [] },
 
   // ── Muhasebe / Finans / Kasa / Sabit Kıymet ──
   accountingPeriods: { read: ['Admin', 'Manager', 'Accounting'], write: ['Admin', 'Manager', 'Accounting'] },

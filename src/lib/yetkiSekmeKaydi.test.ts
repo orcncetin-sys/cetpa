@@ -41,9 +41,9 @@ describe('yetki kaydı: sekme', () => {
     expect(adlar).toHaveLength(43);
     expect(new Set(adlar).size).toBe(adlar.length);
     expect(govde.filter(s => s.includes(' :: üst=hayır ::'))).toHaveLength(2);
-    expect(govde.filter(s => s.includes(' :: satır=var ::'))).toHaveLength(28);
-    expect(Object.keys(TAB_PERMISSIONS)).toHaveLength(28);
-    expect(govde.filter(s => s.includes(' :: satır=yok ::'))).toHaveLength(15);
+    expect(govde.filter(s => s.includes(' :: satır=var ::'))).toHaveLength(29);
+    expect(Object.keys(TAB_PERMISSIONS)).toHaveLength(29);
+    expect(govde.filter(s => s.includes(' :: satır=yok ::'))).toHaveLength(14);
     for (const t of TOP_LEVEL_TABS) expect(adlar, t).toContain(t);
     dilBilgisiniSina(satirlar, ACIKLAMA, DIL_BILGISI);
     kayitDogrula(KAYIT, satirlar);

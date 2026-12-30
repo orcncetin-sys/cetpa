@@ -35,6 +35,8 @@ export const TAB_PERMISSIONS: Record<string, { full: UserRole[]; readonly: UserR
   settings:      { full: [UserRole.Admin, UserRole.Manager], readonly: [] },
   finance:       { full: [UserRole.Admin, UserRole.Accounting, UserRole.Manager], readonly: [UserRole.Sales, UserRole.Logistics, UserRole.Purchasing] },
   analytics:     { full: [UserRole.Admin, UserRole.Manager, UserRole.Accounting, UserRole.Sales], readonly: [UserRole.Logistics, UserRole.HR, UserRole.Purchasing] },
+  // Onay talebi her iç rolden açılır ve izlenir; karar yetkisi (Yönetici / Müdür) sunucudadır (`/api/onay/:id/karar`).
+  onaylar:       { full: [UserRole.Admin, UserRole.Manager, UserRole.Sales, UserRole.Logistics, UserRole.Accounting, UserRole.HR, UserRole.Purchasing, UserRole.Legal, UserRole.Corporate, UserRole.Quality], readonly: [] },
   // New ERP modules
   ebelge:        { full: [UserRole.Admin, UserRole.Accounting, UserRole.Manager], readonly: [] },   // H2 / İ5 (2026-10-11): Satış ve Lojistik sekmeyi GÖRMEZ — liste gelen e-faturayı (tedarikçi fatura no) taşır; küme = rbac.ts `eBelgeler` okuma. Çit: mikroRoutes.rolKapisi.test.ts
   bakim:         { full: [UserRole.Admin, UserRole.Manager, UserRole.Logistics], readonly: [UserRole.Purchasing] },

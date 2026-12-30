@@ -412,24 +412,6 @@ export interface Lead {
   cariKod?: string;
 }
 
-export interface ApprovalRequest {
-  id: string;
-  title: string;
-  description: string;
-  category: 'Sözleşme' | 'Belge' | 'Hukuki' | 'Uyum' | 'Diğer';
-  urgency: 'Düşük' | 'Orta' | 'Yüksek' | 'Kritik';
-  status: 'Bekliyor' | 'Onaylandı' | 'Reddedildi' | 'İncelemede';
-  requestedBy: string;
-  approvedBy?: string;
-  approvalNote?: string;
-  fileUrl?: string;
-  fileName?: string;
-  fileSize?: number;
-  relatedContractId?: string;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
 export type OnayDurumu = (typeof ONAY_DURUMLARI)[number];
 export type OnayTuru = (typeof ONAY_TURLERI)[number];
 export type OnayOnceligi = (typeof ONAY_ONCELIKLERI)[number];

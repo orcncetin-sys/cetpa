@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Scale, FileText, ShieldCheck, Plus, Search, Trash2, Edit2,
@@ -19,8 +19,12 @@ import {
   type LegalCase,
   type ComplianceItem,
   type LegalDoc,
-  type ApprovalRequest
+  type OnayDurumu,
+  type HukukKategorisi,
+  type HukukAciliyeti
 } from '../types';
+import { talepAc, kararVer, talepleriAl, type OnayKaydi, type OnayKarari } from '../services/onayIstemcisi';
+import { metniKes } from '../utils/muhasebe/ekstreOku';
 import { cn } from '../lib/utils';
 import { sortByCreatedAt, byField } from '../utils/fsSort';
 import { paraYaz } from '../utils/currency';
@@ -44,12 +48,22 @@ const SortHeader: React.FC<{ label: string; sortKey: string; currentSort: { key:
 
 // Contract, LegalCase, ComplianceItem are imported from ../types
 
+/** Onay durumu → ortak sözlük anahtarı ve renk; süzgeç çipleri de bu sırayla çizilir. */
+const ONAY_DURUMU: Record<OnayDurumu, { anahtar: 'bekliyor' | 'incelemede' | 'onaylandi' | 'reddedildi'; renk: string }> = {
+  pending:   { anahtar: 'bekliyor',   renk: 'bg-orange-100 text-orange-700' },
+  in_review: { anahtar: 'incelemede', renk: 'bg-blue-100 text-blue-700' },
+  approved:  { anahtar: 'onaylandi',  renk: 'bg-green-100 text-green-700' },
+  rejected:  { anahtar: 'reddedildi', renk: 'bg-red-100 text-red-700' },
+};
+const ONAY_SUZGECLERI = ['Tümü', 'pending', 'in_review', 'approved', 'rejected'] as const;
+
 interface LegalModuleProps {
   currentLanguage: 'tr' | 'en';
   isAuthenticated: boolean;
+  userRole: string | null;
 }
 
-const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
+const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage, userRole }) => {
   const [activeTab, setActiveTab] = useState<'contracts' | 'cases' | 'compliance' | 'documents' | 'approvals'>('contracts');
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [cases, setCases] = useState<LegalCase[]>([]);
@@ -62,12 +76,16 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
   }>>([]);
   const [compliance, setCompliance] = useState<ComplianceItem[]>([]);
   const [legalDocs, setLegalDocs] = useState<LegalDoc[]>([]);
-  const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
+  /** `null` = liste henüz alınamadı (yükleniyor ya da hata): sayaç, rozet ve boş liste iletisi basılmaz. */
+  const [approvals, setApprovals] = useState<OnayKaydi[] | null>(null);
+  const [onaylarAlinamadi, setOnaylarAlinamadi] = useState(false);
+  /** Liste isteği sırası: geç gelen eski yanıt yenisinin üstüne yazmaz. */
+  const onayIstekSirasi = useRef(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [contractsFilter, setContractsFilter] = useState<'Tümü' | 'Aktif' | 'Yenileme Bekliyor' | 'Süresi Dolan' | 'Taslak'>('Tümü');
   const [casesFilter, setCasesFilter] = useState<'Tümü' | 'Devam Ediyor' | 'Kazanılan' | 'Kaybedilen' | 'Temyiz'>('Tümü');
   const [complianceFilter, setComplianceFilter] = useState<'Tümü' | 'Uyumlu' | 'Uyumsuz' | 'İncelemede'>('Tümü');
-  const [approvalsFilter, setApprovalsFilter] = useState<'Tümü' | 'Bekliyor' | 'Onaylandı' | 'Reddedildi' | 'İncelemede'>('Tümü');
+  const [approvalsFilter, setApprovalsFilter] = useState<(typeof ONAY_SUZGECLERI)[number]>('Tümü');
   // KVKK politika paneli + veri talebi formu
   const [kvkkPolicyOpen, setKvkkPolicyOpen] = useState(false);
   const [kvkkReqEmail, setKvkkReqEmail] = useState('');
@@ -83,8 +101,8 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
   // Approval form state
   const [showApprovalForm, setShowApprovalForm] = useState(false);
   const [approvalForm, setApprovalForm] = useState({
-    title: '', description: '', category: 'Belge' as ApprovalRequest['category'],
-    urgency: 'Orta' as ApprovalRequest['urgency'], requestedBy: ''
+    title: '', description: '', category: 'Belge' as HukukKategorisi,
+    urgency: 'Orta' as HukukAciliyeti
   });
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
   const [approvalNoteMap, setApprovalNoteMap] = useState<Record<string, string>>({});
@@ -116,54 +134,78 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
     if (e.target.files?.[0]) setApprovalFile(e.target.files[0]);
   };
 
+  /** Hukuk onay listesi canlı DEĞİLDİR: açılışta, her talep ve her karar sonrasında uçtan yeniden alınır. */
+  const onaylariYenile = useCallback(async () => {
+    const sira = ++onayIstekSirasi.current;
+    const sonuc = await talepleriAl();
+    if (sira !== onayIstekSirasi.current) return;
+    if (sonuc.ok) setApprovals(sonuc.talepler.filter(a => a.type === 'legal'));
+    setOnaylarAlinamadi(!sonuc.ok);
+  }, []);
+
+  useEffect(() => { void onaylariYenile(); }, [onaylariYenile]);
+
   const handleSubmitApproval = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!approvalForm.title || !approvalForm.requestedBy) return;
+    if (!approvalForm.title) return;
     setUploading(true);
     try {
-      let fileUrl: string | undefined;
-      let fileName: string | undefined;
-      let fileSize: number | undefined;
+      let dosya: { fileUrl: string; fileName: string; fileSize: number } | undefined;
       if (approvalFile) {
         const storageRef = ref(storage, `approval-docs/${Date.now()}_${approvalFile.name}`);
         await uploadBytes(storageRef, approvalFile);
-        fileUrl = await getDownloadURL(storageRef);
-        fileName = approvalFile.name;
-        fileSize = approvalFile.size;
+        dosya = {
+          fileUrl: await getDownloadURL(storageRef),
+          fileName: metniKes(approvalFile.name, 200),
+          fileSize: approvalFile.size,
+        };
       }
-      await addDoc(collection(db, 'approvalRequests'), {
-        ...approvalForm, status: 'Bekliyor',
-        fileUrl, fileName, fileSize, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+      // Gövde alanları TEK TEK: talep edeni, durumu ve zamanı sunucu yazar.
+      const sonuc = await talepAc({
+        type: 'legal',
+        title: approvalForm.title,
+        description: approvalForm.description,
+        category: approvalForm.category,
+        urgency: approvalForm.urgency,
+        ...dosya,
       });
+      void onaylariYenile();
+      if (!sonuc.ok) {
+        showToast(sonuc.hata, 'error');
+        return;
+      }
       showToast(currentLanguage === 'tr' ? 'Onay talebi oluşturuldu' : 'Approval request submitted');
-      setApprovalForm({ title: '', description: '', category: 'Belge', urgency: 'Orta', requestedBy: '' });
+      setApprovalForm({ title: '', description: '', category: 'Belge', urgency: 'Orta' });
       setApprovalFile(null);
       setShowApprovalForm(false);
     } catch (err) {
+      // Buraya yalnız dosya yüklemesi düşer (istemci işlevleri fırlatmaz).
       logFirestoreError(err, OperationType.CREATE, 'approvalRequests', auth.currentUser?.uid);
       showToast(oc(currentLanguage).hata_olustu, 'error');
     } finally { setUploading(false); }
   };
 
-  const handleApprovalAction = async (id: string, action: 'Onaylandı' | 'Reddedildi' | 'İncelemede') => {
-    try {
-      const note = approvalNoteMap[id] || '';
-      await updateDoc(doc(db, 'approvalRequests', id), {
-        status: action, approvedBy: auth.currentUser?.email || 'unknown',
-        approvalNote: note, updatedAt: serverTimestamp()
-      });
-      showToast(
-        action === 'Onaylandı'
-          ? (currentLanguage === 'tr' ? 'Talep onaylandı' : 'Request approved')
-          : action === 'Reddedildi'
-          ? (currentLanguage === 'tr' ? 'Talep reddedildi' : 'Request rejected')
-          : (currentLanguage === 'tr' ? 'İncelemeye alındı' : 'Under review'),
-        action === 'Onaylandı' ? 'success' : action === 'Reddedildi' ? 'error' : 'info'
-      );
-      setApprovalNoteMap(prev => { const n = { ...prev }; delete n[id]; return n; });
-    } catch (err) {
-      logFirestoreError(err, OperationType.UPDATE, `approvalRequests/${id}`, auth.currentUser?.uid);
+  // Karar uçuştayken aynı kayda ikinci karar gönderilmez: ilki kaydedildikten sonra ikincisi «geçirilemez» hatası basardı.
+  const kararUcusta = useRef(new Set<string>());
+  const handleApprovalAction = async (id: string, karar: OnayKarari) => {
+    if (kararUcusta.current.has(id)) return;
+    kararUcusta.current.add(id);
+    const sonuc = await kararVer(id, karar, approvalNoteMap[id]);
+    kararUcusta.current.delete(id);
+    void onaylariYenile();
+    if (!sonuc.ok) {
+      showToast(sonuc.hata, 'error');
+      return;
     }
+    showToast(
+      sonuc.status === 'approved'
+        ? (currentLanguage === 'tr' ? 'Talep onaylandı' : 'Request approved')
+        : sonuc.status === 'rejected'
+        ? (currentLanguage === 'tr' ? 'Talep reddedildi' : 'Request rejected')
+        : (currentLanguage === 'tr' ? 'İncelemeye alındı' : 'Under review'),
+      sonuc.status === 'approved' ? 'success' : sonuc.status === 'rejected' ? 'error' : 'info'
+    );
+    setApprovalNoteMap(prev => { const n = { ...prev }; delete n[id]; return n; });
   };
 
   const handleDeleteDoc = async (id: string) => {
@@ -241,11 +283,6 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
         setLegalDocs(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as LegalDoc))));
       }, (err) => logFirestoreError(err, OperationType.LIST, 'legalDocs', auth.currentUser?.uid)));
     }, 450);
-    const t5 = setTimeout(() => {
-      unsubs.push(onSnapshot(query(collection(db, 'approvalRequests')), (snap) => {
-        setApprovals(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as ApprovalRequest))));
-      }, (err) => logFirestoreError(err, OperationType.LIST, 'approvalRequests', auth.currentUser?.uid)));
-    }, 600);
     const t6 = setTimeout(() => {
       unsubs.push(onSnapshot(query(collection(db, 'dataRequests')), (snap) => {
         setDataRequests(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as typeof dataRequests[number]))));
@@ -253,7 +290,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
     }, 750);
 
     return () => {
-      clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); clearTimeout(t4); clearTimeout(t5); clearTimeout(t6);
+      clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); clearTimeout(t4); clearTimeout(t6);
       unsubs.forEach(u => u());
     };
   }, []);
@@ -358,6 +395,10 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
   const activeContractsValue = contracts.filter(c => c.status === 'Aktif').reduce((sum, c) => sum + (Number(c.value) || 0), 0);
   const totalCasesValue = cases.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
+  const onayMgr = userRole === 'Admin' || userRole === 'Manager';
+  const onaySay = (durum: OnayDurumu) => (approvals ? approvals.filter(a => a.status === durum).length : '—');
+  const gorunenOnaylar = (approvals ?? []).filter(a => approvalsFilter === 'Tümü' || a.status === approvalsFilter);
+
   return (
     <div className="space-y-6">
       {/* Tabs */}
@@ -367,7 +408,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
           { id: 'cases', label: t.cases, icon: Scale, count: cases.length },
           { id: 'compliance', label: t.compliance, icon: ShieldCheck, count: compliance.length },
           { id: 'documents', label: t.documents, icon: Folder, count: legalDocs.length },
-          { id: 'approvals', label: oc(currentLanguage).onaylar, icon: CheckSquare, count: approvals.filter(a => a.status === 'Bekliyor').length },
+          { id: 'approvals', label: oc(currentLanguage).onaylar, icon: CheckSquare, count: approvals ? approvals.filter(a => a.status === 'pending' || a.status === 'in_review').length : null },
         ].map(tab => (
           <button
             key={tab.id}
@@ -899,10 +940,10 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
             {/* KPI Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {([
-                { label: oc(currentLanguage).bekliyor, count: approvals.filter(a => a.status === 'Bekliyor').length, color: 'text-orange-600', bg: 'bg-orange-50', icon: Clock },
-                { label: oc(currentLanguage).onaylandi, count: approvals.filter(a => a.status === 'Onaylandı').length, color: 'text-green-600', bg: 'bg-green-50', icon: CheckCircle2 },
-                { label: oc(currentLanguage).reddedildi, count: approvals.filter(a => a.status === 'Reddedildi').length, color: 'text-red-600', bg: 'bg-red-50', icon: ThumbsDown },
-                { label: oc(currentLanguage).incelemede, count: approvals.filter(a => a.status === 'İncelemede').length, color: 'text-blue-600', bg: 'bg-blue-50', icon: Eye },
+                { label: oc(currentLanguage).bekliyor, count: onaySay('pending'), color: 'text-orange-600', bg: 'bg-orange-50', icon: Clock },
+                { label: oc(currentLanguage).onaylandi, count: onaySay('approved'), color: 'text-green-600', bg: 'bg-green-50', icon: CheckCircle2 },
+                { label: oc(currentLanguage).reddedildi, count: onaySay('rejected'), color: 'text-red-600', bg: 'bg-red-50', icon: ThumbsDown },
+                { label: oc(currentLanguage).incelemede, count: onaySay('in_review'), color: 'text-blue-600', bg: 'bg-blue-50', icon: Eye },
               ] as const).map(kpi => (
                 <div key={kpi.label} className="apple-card p-5">
                   <div className="flex justify-between items-start mb-3">
@@ -919,8 +960,8 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
             {/* Filter + New Request */}
             <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
               <div className="flex flex-wrap gap-2">
-                {(['Tümü', 'Bekliyor', 'İncelemede', 'Onaylandı', 'Reddedildi'] as const).map(f => (
-                  <button key={f} onClick={() => setApprovalsFilter(f)} className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${approvalsFilter === f ? 'bg-[#ff4000] text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{f}</button>
+                {ONAY_SUZGECLERI.map(f => (
+                  <button key={f} onClick={() => setApprovalsFilter(f)} className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${approvalsFilter === f ? 'bg-[#ff4000] text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{f === 'Tümü' ? f : oc(currentLanguage)[ONAY_DURUMU[f].anahtar]}</button>
                 ))}
               </div>
               <button onClick={() => setShowApprovalForm(v => !v)} className="apple-button-primary flex items-center gap-2 px-5 py-2.5">
@@ -936,24 +977,18 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
                   {currentLanguage === 'tr' ? 'Yeni Onay Talebi' : 'New Approval Request'}
                 </h3>
                 <form onSubmit={handleSubmitApproval} className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{currentLanguage === 'tr' ? 'Başlık *' : 'Title *'}</label>
-                      <input value={approvalForm.title} onChange={e => setApprovalForm(p => ({ ...p, title: e.target.value }))} required className="apple-input w-full" placeholder={currentLanguage === 'tr' ? 'Talep başlığı...' : 'Request title...'} />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{currentLanguage === 'tr' ? 'Talep Eden *' : 'Requested By *'}</label>
-                      <input value={approvalForm.requestedBy} onChange={e => setApprovalForm(p => ({ ...p, requestedBy: e.target.value }))} required className="apple-input w-full" placeholder={currentLanguage === 'tr' ? 'Ad Soyad veya Departman...' : 'Name or Department...'} />
-                    </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{currentLanguage === 'tr' ? 'Başlık *' : 'Title *'}</label>
+                    <input value={approvalForm.title} onChange={e => setApprovalForm(p => ({ ...p, title: e.target.value }))} required maxLength={200} className="apple-input w-full" placeholder={currentLanguage === 'tr' ? 'Talep başlığı...' : 'Request title...'} />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{oc(currentLanguage).aciklama}</label>
-                    <textarea value={approvalForm.description} onChange={e => setApprovalForm(p => ({ ...p, description: e.target.value }))} rows={3} className="apple-input w-full resize-none" placeholder={currentLanguage === 'tr' ? 'Detay açıklaması...' : 'Detailed description...'} />
+                    <textarea value={approvalForm.description} onChange={e => setApprovalForm(p => ({ ...p, description: e.target.value }))} rows={3} maxLength={4000} className="apple-input w-full resize-none" placeholder={currentLanguage === 'tr' ? 'Detay açıklaması...' : 'Detailed description...'} />
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{oc(currentLanguage).kategori}</label>
-                      <select value={approvalForm.category} onChange={e => setApprovalForm(p => ({ ...p, category: e.target.value as ApprovalRequest['category'] }))} className="apple-input w-full">
+                      <select value={approvalForm.category} onChange={e => setApprovalForm(p => ({ ...p, category: e.target.value as HukukKategorisi }))} className="apple-input w-full">
                         <option value="Sözleşme">{oc(currentLanguage).sozlesme}</option>
                         <option value="Belge">{currentLanguage === 'tr' ? 'Belge' : 'Document'}</option>
                         <option value="Hukuki">{currentLanguage === 'tr' ? 'Hukuki' : 'Legal'}</option>
@@ -963,7 +998,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{currentLanguage === 'tr' ? 'Aciliyet' : 'Urgency'}</label>
-                      <select value={approvalForm.urgency} onChange={e => setApprovalForm(p => ({ ...p, urgency: e.target.value as ApprovalRequest['urgency'] }))} className="apple-input w-full">
+                      <select value={approvalForm.urgency} onChange={e => setApprovalForm(p => ({ ...p, urgency: e.target.value as HukukAciliyeti }))} className="apple-input w-full">
                         <option value="Düşük">{oc(currentLanguage).dusuk}</option>
                         <option value="Orta">{oc(currentLanguage).orta}</option>
                         <option value="Yüksek">{oc(currentLanguage).yuksek}</option>
@@ -999,7 +1034,13 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
             )}
 
             {/* Approval List */}
-            {approvals.filter(a => approvalsFilter === 'Tümü' || a.status === approvalsFilter).length === 0 ? (
+            {onaylarAlinamadi && (
+              <p className="text-center text-sm font-medium text-red-600 py-4">{currentLanguage === 'tr' ? 'Talepler alınamadı.' : 'Requests could not be loaded.'}</p>
+            )}
+            {!approvals && !onaylarAlinamadi && (
+              <p className="text-center text-sm font-medium text-gray-400 py-16">{currentLanguage === 'tr' ? 'Talepler yükleniyor…' : 'Loading requests…'}</p>
+            )}
+            {approvals && !onaylarAlinamadi && gorunenOnaylar.length === 0 ? (
               <div className="apple-card p-16 text-center">
                 <div className="w-20 h-20 bg-gray-50 rounded-3xl flex items-center justify-center mx-auto mb-5">
                   <CheckSquare className="w-10 h-10 text-gray-300" />
@@ -1009,7 +1050,7 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
               </div>
             ) : (
               <div className="space-y-4">
-                {approvals.filter(a => approvalsFilter === 'Tümü' || a.status === approvalsFilter).map(approval => (
+                {gorunenOnaylar.map(approval => (
                   <div key={approval.id} className="apple-card p-5">
                     <div className="flex flex-col md:flex-row gap-4 justify-between">
                       <div className="flex-1 min-w-0">
@@ -1023,12 +1064,10 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
                             approval.urgency === 'Orta' ? 'bg-yellow-100 text-yellow-700' :
                             'bg-green-100 text-green-700'
                           }`}>{approval.urgency}</span>
-                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            approval.status === 'Bekliyor' ? 'bg-orange-100 text-orange-700' :
-                            approval.status === 'Onaylandı' ? 'bg-green-100 text-green-700' :
-                            approval.status === 'Reddedildi' ? 'bg-red-100 text-red-700' :
-                            'bg-blue-100 text-blue-700'
-                          }`}>{approval.status}</span>
+                          {/* Bilinmeyen durum «Bekliyor» diye basılmaz: ham değer gri. */}
+                          <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${ONAY_DURUMU[approval.status]?.renk ?? 'bg-gray-100 text-gray-600'}`}>
+                            {ONAY_DURUMU[approval.status] ? oc(currentLanguage)[ONAY_DURUMU[approval.status].anahtar] : approval.status}
+                          </span>
                           <span className="text-[11px] text-gray-400">{currentLanguage === 'tr' ? 'Talep Eden:' : 'By:'} {approval.requestedBy}</span>
                           {approval.fileUrl && (
                             <a href={approval.fileUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-600 rounded-full text-[11px] font-bold hover:bg-blue-100 transition-colors">
@@ -1036,32 +1075,33 @@ const LegalModule: React.FC<LegalModuleProps> = ({ currentLanguage }) => {
                             </a>
                           )}
                         </div>
-                        {approval.approvalNote && (
+                        {approval.managerNote && (
                           <p className="text-xs text-gray-500 mt-2 italic bg-gray-50 px-3 py-2 rounded-xl">
-                            <span className="font-bold not-italic">{currentLanguage === 'tr' ? 'Not:' : 'Note:'}</span> {approval.approvalNote}
+                            <span className="font-bold not-italic">{currentLanguage === 'tr' ? 'Not:' : 'Note:'}</span> {approval.managerNote}
                             {approval.approvedBy && <span className="ml-2 text-gray-400 not-italic">— {approval.approvedBy}</span>}
                           </p>
                         )}
                       </div>
-                      {(approval.status === 'Bekliyor' || approval.status === 'İncelemede') && (
+                      {onayMgr && (approval.status === 'pending' || approval.status === 'in_review') && (
                         <div className="flex flex-col gap-2 shrink-0 min-w-[220px]">
                           <input
                             type="text"
                             placeholder={currentLanguage === 'tr' ? 'Not ekle (opsiyonel)...' : 'Add note (optional)...'}
                             value={approvalNoteMap[approval.id] || ''}
                             onChange={e => setApprovalNoteMap(prev => ({ ...prev, [approval.id]: e.target.value }))}
+                            maxLength={2000}
                             className="apple-input text-sm py-2 px-3 w-full"
                           />
                           <div className="flex gap-2">
-                            {approval.status === 'Bekliyor' && (
-                              <button onClick={() => handleApprovalAction(approval.id, 'İncelemede')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold hover:bg-blue-100 transition-colors">
+                            {approval.status === 'pending' && (
+                              <button onClick={() => handleApprovalAction(approval.id, 'in_review')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold hover:bg-blue-100 transition-colors">
                                 <Eye className="w-3.5 h-3.5" /> {currentLanguage === 'tr' ? 'İncele' : 'Review'}
                               </button>
                             )}
-                            <button onClick={() => handleApprovalAction(approval.id, 'Reddedildi')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-red-50 text-red-500 text-xs font-bold hover:bg-red-100 transition-colors">
+                            <button onClick={() => handleApprovalAction(approval.id, 'rejected')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-red-50 text-red-500 text-xs font-bold hover:bg-red-100 transition-colors">
                               <ThumbsDown className="w-3.5 h-3.5" /> {oc(currentLanguage).reddet}
                             </button>
-                            <button onClick={() => handleApprovalAction(approval.id, 'Onaylandı')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-green-50 text-green-600 text-xs font-bold hover:bg-green-100 transition-colors">
+                            <button onClick={() => handleApprovalAction(approval.id, 'approved')} className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-green-50 text-green-600 text-xs font-bold hover:bg-green-100 transition-colors">
                               <ThumbsUp className="w-3.5 h-3.5" /> {oc(currentLanguage).onayla}
                             </button>
                           </div>
