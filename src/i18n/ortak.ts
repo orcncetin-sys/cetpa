@@ -146,6 +146,7 @@ export const ORTAK = {
   firma: 'Firma',   // ×4
   yillik: 'Yıllık',   // ×4
   vazgec: 'Vazgeç',   // ×4
+  geri_al: 'Geri Al',   // ×2
   birim: 'Birim',   // ×4
   tahsil_edilen: 'Tahsil Edilen',   // ×4
   tutar_2: 'Tutar (₺)',   // ×4
@@ -779,6 +780,7 @@ export const ORTAK = {
   firma: 'Company',
   yillik: 'Yearly',
   vazgec: 'Cancel',
+  geri_al: 'Undo',
   birim: 'Unit',
   tahsil_edilen: 'Collected',
   tutar_2: 'Amount (₺)',

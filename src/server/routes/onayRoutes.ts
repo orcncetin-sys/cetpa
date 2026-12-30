@@ -6,7 +6,8 @@
  *   • `GET /api/onay/talepler` — Yönetici / Müdür kiracının hepsini, öbür iç roller yalnız kendi talebini alır.
  *   • `POST /api/satin-alma/siparis` — sipariş ve onay talebi TEK işlemde doğar.
  *   • `POST /api/satin-alma/siparis/:id` — içerik güncellenir ve YENİ talep açılır (iptal edilmiş sipariş böyle geri alınır).
- *   • `POST /api/satin-alma/siparis/:id/durum` — ilerletme ve iptal.
+ *   • `POST /api/satin-alma/siparis/:id/durum` — ilerletme ve iptal; teslimde stok girişi AYNI işlemde (GS1–GS5). `geriAl` ile
+ *     bir adım geri; teslimin stok girişi de AYNI işlemde geri alınır (GA3, GA4).
  *
  * Satın alma siparişinde kilit sırası her yolda: önce onay talebi satırı, sonra sipariş satırı. Her UPDATE okunan durumu koşul
  * olarak taşır; 0 satırda 409 ve işlemin TAMAMI geri alınır.
@@ -21,7 +22,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import { kendiTalebineKararVerebilir, ONAY_KARAR_ROLLERI, onayGecisiGecerli, onayKararRoluMu, onayOnceligi } from '../../lib/onayKurali.js';
 import { STAFF_ROLES, type DbOp } from '../../lib/rbac.js';
-import { duzenlenebilir, iptalEdilebilir, onayliMi, sonrakiDurum, SIPARIS_ACAN_ROLLER } from '../../lib/satinAlmaDurumu.js';
+import { duzenlenebilir, iptalEdilebilir, oncekiDurum, onayliMi, sonrakiDurum, SIPARIS_ACAN_ROLLER } from '../../lib/satinAlmaDurumu.js';
 import { satinAlmaTalebi, type TalepSiparisi } from '../../lib/satinAlmaTalebi.js';
 import { metniKes } from '../../utils/muhasebe/ekstreOku.js';
 import { kurusaYuvarla } from '../../utils/para.js';
@@ -51,6 +52,8 @@ export interface OnayRouteCtx {
   writeAuditLog: (actor: { uid: string; email: string }, action: string, details: string, diff?: undefined, kiraci?: string) => Promise<void>;
   /** server.ts `broadcastDocChange` — ham SQL yazımı açık istemcilere duyurulur. */
   broadcastDocChange: (coll: string, type: 'set' | 'delete', id: string, data?: unknown) => void;
+  /** Belge kimliği (GUID biçiminde değil): stok hareketi bununla yazılır, `teslimStokGirisi`. */
+  genDocId: () => string;
 }
 
 const KOLEKSIYON = 'approvalRequests';
@@ -67,8 +70,8 @@ const GECERSIZ_SIPARIS = { success: false, error: 'Sipariş bilgileri geçersiz.
 const TOPLAM_SINIRI = 1e12;
 
 type Veri = Record<string, unknown>;
-/** Yazılan bir belge: COMMIT'ten sonra yayınlanır. */
-interface Yazilan { coll: string; id: string; data: unknown }
+/** Yazılan bir belge: COMMIT'ten sonra yayınlanır. `silindi` ise `data` silinen belgenin son hâlidir (kiracı etiketi). */
+interface Yazilan { coll: string; id: string; data: unknown; silindi?: true }
 type SiparisIcerigi = ReturnType<typeof SatinAlmaGuncellemeGovdesi.parse>;
 
 /** Bir olayın zil bildirimi. `bekliyor` yetkililere, `karar` / `kapandi` talebin sahibine gider. */
@@ -212,6 +215,124 @@ function siparisIcerigi(g: SiparisIcerigi): (SiparisIcerigi & { totalAmount: num
   return Number.isFinite(totalAmount) && totalAmount < TOPLAM_SINIRI ? { ...g, totalAmount } : null;
 }
 
+/** Stok kartı kiracı süzgeci (genel yolunkiyle aynı): kendi etiketli ya da etiketsiz kart. `$2` kiracı. */
+const KART_SUZGECI = "(data->>'companyId' = $2 OR NOT (data ? 'companyId'))";
+/** Stok değeri sayı sayılır (yok / `null` → 0 ayrıca); bunun dışındaki değer bozuktur ve kart yazılmaz. */
+const STOK_SAYISI = /^\s*-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$/;
+interface KilitliKart { stok: unknown; ad: unknown }
+const stokOkunur = (k: KilitliKart): boolean => k.stok === null || (typeof k.stok === 'string' && STOK_SAYISI.test(k.stok));
+
+/** Teslim kaleminin stok kartı kimliği (kilitsiz): önce belge kimliği, sonra dolu `sku` (kendi etiketli kart önce). */
+async function kartKimligiBul(client: Sorgu, cid: string, kalem: Veri): Promise<string | null> {
+  if (typeof kalem.id === 'string' && kalem.id !== '') {
+    const r = await client.query(`SELECT id FROM docs WHERE coll = 'inventory' AND id = $1 AND ${KART_SUZGECI}`, [kalem.id, cid]);
+    if (r.rows.length) return String(r.rows[0].id);
+  }
+  if (typeof kalem.sku !== 'string' || kalem.sku.trim() === '') return null;
+  const r = await client.query(
+    `SELECT id FROM docs WHERE coll = 'inventory' AND data->>'sku' = $1 AND ${KART_SUZGECI} ORDER BY (data ? 'companyId') DESC, id LIMIT 1`,
+    [kalem.sku, cid],
+  );
+  return r.rows.length ? String(r.rows[0].id) : null;
+}
+
+/** Kartları KİMLİK SIRASIYLA `FOR UPDATE` kilitler; bulunamayan (silinmiş) kart sonuçta yoktur. */
+async function kartlariKilitle(client: Sorgu, kimlikler: readonly string[], cid: string): Promise<Map<string, KilitliKart>> {
+  const kartlar = new Map<string, KilitliKart>();
+  for (const id of [...new Set(kimlikler)].sort()) {
+    const r = await client.query(
+      `SELECT data->>'stockLevel' AS stok, data->>'name' AS ad FROM docs WHERE coll = 'inventory' AND id = $1 AND ${KART_SUZGECI} FOR UPDATE`,
+      [id, cid],
+    );
+    if (r.rows.length) kartlar.set(id, { stok: r.rows[0].stok, ad: r.rows[0].ad });
+  }
+  return kartlar;
+}
+
+/** Kilitli karta `fark` ekler; toplama SQL `numeric` ile, alt sınır yok. Kartın yazılan hâlini döner. */
+async function stokEkle(client: Sorgu, id: string, cid: string, fark: number): Promise<Yazilan> {
+  const r = await client.query(
+    `UPDATE docs SET data = jsonb_set(data, '{stockLevel}', to_jsonb(COALESCE((data->>'stockLevel')::numeric, 0) + $3::numeric)), updated_at = now() WHERE coll = 'inventory' AND id = $1 AND ${KART_SUZGECI} RETURNING data`,
+    [id, cid, fark],
+  );
+  return { coll: 'inventory', id, data: r.rows[0].data };
+}
+
+/**
+ * Teslimin stok girişi (GS1–GS3), çağıranın işlemi içinde. Kartı bulunamayan ya da stok değeri bozuk kalem stok yazmaz,
+ * adı `eslesmeyen`'e girer. Miktarı sonlu ve artı sayı olmayan kalem atlanır.
+ */
+async function teslimStokGirisi(client: Sorgu, cid: string, siparis: Veri, yeniKimlik: () => string): Promise<{
+  stokGirisi: Array<{ productId: string; miktar: number; hareketId: string }>; eslesmeyen: string[]; kartlar: Yazilan[]; hareketler: Yazilan[];
+}> {
+  const kalemler: Array<{ kalem: Veri; miktar: number; kartId: string | null }> = [];
+  for (const ham of Array.isArray(siparis.items) ? siparis.items as unknown[] : []) {
+    if (typeof ham !== 'object' || ham === null) continue;
+    const kalem = ham as Veri;
+    const miktar = kalem.quantity;
+    if (typeof miktar !== 'number' || !Number.isFinite(miktar) || miktar <= 0) continue;
+    kalemler.push({ kalem, miktar, kartId: await kartKimligiBul(client, cid, kalem) });
+  }
+  const kilitli = await kartlariKilitle(client, kalemler.flatMap(k => (k.kartId === null ? [] : [k.kartId])), cid);
+  const stokGirisi: Array<{ productId: string; miktar: number; hareketId: string }> = [];
+  const eslesmeyen: string[] = [];
+  // Aynı kart iki kalemde olabilir: ikisi de ayrı UPDATE ile girer, yayın son hâliyle bir kez yapılır.
+  const kartlar = new Map<string, Yazilan>();
+  const hareketler: Yazilan[] = [];
+  for (const { kalem, miktar, kartId } of kalemler) {
+    const kart = kartId === null ? undefined : kilitli.get(kartId);
+    if (kartId === null || !kart || !stokOkunur(kart)) {
+      eslesmeyen.push(metin(kalem.name) || metin(kalem.sku));
+      continue;
+    }
+    kartlar.set(kartId, await stokEkle(client, kartId, cid, miktar));
+    // GUID biçiminde OLMAZ: stok kodu göçü GUID kimlikli hareketi Mikro satırı sayar ve kartıyla birlikte taşımaz.
+    const hareketId = yeniKimlik();
+    const hareket = {
+      productId: kartId, ...(typeof kart.ad === 'string' ? { productName: kart.ad } : {}), type: 'in', quantity: miktar,
+      reason: `Satın Alma Siparişi #${metin(siparis.orderNumber)}`, notes: `Tedarikçi: ${metin(siparis.supplier)}`,
+      timestamp: new Date().toISOString(), companyId: cid,
+    };
+    await client.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3)', ['inventoryMovements', hareketId, JSON.stringify(hareket)]);
+    hareketler.push({ coll: 'inventoryMovements', id: hareketId, data: hareket });
+    stokGirisi.push({ productId: kartId, miktar, hareketId });
+  }
+  return { stokGirisi, eslesmeyen, kartlar: [...kartlar.values()], hareketler };
+}
+
+const teslimKaydiYok = (): Ret => new Ret(409, 'Bu teslimin stok girişi kaydı yok; geri alınamaz.');
+
+/** `stokGirisi` girdisi; beklenen biçimde değilse teslim geri alınamaz (hiçbir şey yazılmaz). */
+function stokGirdisi(ham: unknown): { productId: string; miktar: number; hareketId: string } {
+  const { productId, miktar, hareketId } = (typeof ham === 'object' && ham !== null ? ham : {}) as Veri;
+  if (typeof productId !== 'string' || productId === '' || typeof hareketId !== 'string' || hareketId === ''
+    || typeof miktar !== 'number' || !Number.isFinite(miktar) || miktar <= 0) throw teslimKaydiYok();
+  return { productId, miktar, hareketId };
+}
+
+/**
+ * Teslimin stok girişini geri alır (GA4), çağıranın işlemi içinde: kartlardan miktar düşülür (alt sınır yok) ve o teslimin
+ * stok hareketleri silinir. Kartlardan biri yoksa ya da stok değeri bozuksa fırlatır (işlemin TAMAMI geri alınır).
+ */
+async function teslimStokGeriAl(client: Sorgu, cid: string, stokGirisi: readonly unknown[]): Promise<Yazilan[]> {
+  const girdiler = stokGirisi.map(stokGirdisi);
+  const kilitli = await kartlariKilitle(client, girdiler.map(g => g.productId), cid);
+  if (girdiler.some(g => !kilitli.has(g.productId))) throw new Ret(409, 'Stok kartı bulunamadı; teslim geri alınamadı.');
+  if ([...kilitli.values()].some(k => !stokOkunur(k))) throw new Ret(409, 'Stok değeri bozuk; teslim geri alınamadı.');
+  const kartlar = new Map<string, Yazilan>();
+  const silinenler: Yazilan[] = [];
+  for (const { productId, miktar, hareketId } of girdiler) {
+    kartlar.set(productId, await stokEkle(client, productId, cid, -miktar));
+    // Belge zaten yoksa adım atlanır.
+    const r = await client.query(
+      "DELETE FROM docs WHERE coll = 'inventoryMovements' AND id = $1 AND data->>'companyId' = $2 RETURNING data",
+      [hareketId, cid],
+    );
+    if (r.rows.length) silinenler.push({ coll: 'inventoryMovements', id: hareketId, data: r.rows[0].data, silindi: true });
+  }
+  return [...kartlar.values(), ...silinenler];
+}
+
 /** Siparişin onay talebini yazar (SD5 özeti + damgalar). */
 async function talepYaz(
   client: Sorgu, talepId: string, siparisId: string, ozet: TalepSiparisi,
@@ -240,7 +361,11 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
     res.status(500).json({ success: false, error: ileti });
   };
   const yayinla = (yazilanlar: Yazilan[]): void => {
-    for (const y of yazilanlar) C.broadcastDocChange(y.coll, 'set', y.id, y.data);
+    for (const y of yazilanlar) {
+      // Tür AÇIK sabitle geçer: silme yayınlarını sayan çit taraması görsün.
+      if (y.silindi) C.broadcastDocChange(y.coll, 'delete', y.id, y.data);
+      else C.broadcastDocChange(y.coll, 'set', y.id, y.data);
+    }
   };
   const uyar = (ne: string, e: unknown): void => console.warn(`[onay] ${ne}:`, e instanceof Error ? e.message : String(e));
   /** Zil bildirimlerini yazar; sonuçlanan / kapanan talebin okunmamış `bekliyor` bildirimlerini okundu yapar. FIRLATMAZ. */
@@ -525,11 +650,52 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
     if (!KIMLIK.test(id)) { hata(res, '[/api/satin-alma/durum]', siparisBulunamadi(), ''); return; }
     const cozum = SatinAlmaDurumGovdesi.safeParse(req.body);
     if (!cozum.success) { res.status(400).json({ success: false, error: 'Durum bilgisi geçersiz.' }); return; }
-    const { durum } = cozum.data;
+    const govde = cozum.data;
+    const { durum } = govde;
+    // Dallar bu sırayla ayrılır: geri alma, işaretsiz teslim, teslim, öbürleri.
+    if ('geriAl' in govde) {
+      const hedef = govde.durum;
+      try {
+        const aktor = C.reqActor(req);
+        const cid = await C.reqCompanyId(req);
+        // `Sipariş Edildi`'ye dönüş teslimin geri alınmasıdır: stok yazar, bakım kilidine uyar (GS5).
+        if (hedef === 'Sipariş Edildi' && await bakimda(havuz, res)) return;
+        const { yazilanlar, eskiDurum } = await islemde(havuz, async client => {
+          const siparis = await siparisOku(client, id, cid, true);
+          if (!siparis) throw siparisBulunamadi();
+          // Stok girişi kaydı olmayan teslim, onay bağına bakılmadan kendi iletisiyle reddedilir.
+          if (hedef === 'Sipariş Edildi' && siparis.status === 'Teslim Alındı'
+            && (siparis.receivedApplied !== true || !Array.isArray(siparis.stokGirisi))) throw teslimKaydiYok();
+          if (oncekiDurum(siparis) !== hedef) throw new Ret(409, 'Sipariş bu duruma geri alınamaz.');
+          // Denetimlerden sonra `Teslim Alındı` satırında `stokGirisi` dizidir.
+          const teslimdi = siparis.status === 'Teslim Alındı';
+          const stok = teslimdi ? await teslimStokGeriAl(client, cid, siparis.stokGirisi as unknown[]) : [];
+          const simdi = new Date().toISOString();
+          const izler: unknown[] = Array.isArray(siparis.geriAlmalar) ? siparis.geriAlmalar : [];
+          const siparisYazimi = await siparisYaz(client, id, cid, siparis.status, {
+            status: hedef, updatedAt: simdi, geriAlmalar: [...izler, { adim: siparis.status, zaman: simdi, uid: aktor.uid }],
+            ...(teslimdi ? { receivedApplied: false } : {}),
+          }, teslimdi ? ['stokGirisi'] : []);
+          return { yazilanlar: [siparisYazimi, ...stok], eskiDurum: String(siparis.status) };
+        });
+        yayinla(yazilanlar);
+        await denetle(req, 'Satın alma siparişi adımı geri alındı', `${id}: ${eskiDurum} → ${hedef}`, cid);
+        res.json({ success: true, status: hedef });
+      } catch (e) {
+        hata(res, '[/api/satin-alma/durum]', e, 'Sipariş durumu değiştirilemedi.');
+      }
+      return;
+    }
+    const teslim = durum === 'Teslim Alındı';
+    if (teslim && !('stokSunucuda' in govde && govde.stokSunucuda)) {
+      res.status(409).json({ success: false, error: 'Uygulama güncellendi; sayfayı yenileyip yeniden deneyin.' });
+      return;
+    }
     try {
       const aktor = C.reqActor(req);
       const cid = await C.reqCompanyId(req);
-      const { yazilanlar, kapanan } = await islemde(havuz, async client => {
+      if (teslim && await bakimda(havuz, res)) return;
+      const { yazilanlar, kapanan, eslesmeyen } = await islemde(havuz, async client => {
         const simdi = new Date().toISOString();
         if (durum !== 'İptal Edildi') {
           const siparis = await siparisOku(client, id, cid, true);
@@ -537,7 +703,15 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           if (sonrakiDurum(siparis) !== durum) {
             throw new Ret(409, onayliMi(siparis) ? 'Sipariş bu duruma geçirilemez.' : 'Onaylanmamış sipariş ilerletilemez.');
           }
-          return { yazilanlar: [await siparisYaz(client, id, cid, siparis.status, { status: durum, updatedAt: simdi })], kapanan: null };
+          // Stoku zaten girilmiş satırda (GS4) yalnız durum ilerler.
+          const giris = teslim && siparis.receivedApplied !== true ? await teslimStokGirisi(client, cid, siparis, C.genDocId) : null;
+          const siparisYazimi = await siparisYaz(client, id, cid, siparis.status, {
+            status: durum, updatedAt: simdi, ...(giris ? { receivedApplied: true, stokGirisi: giris.stokGirisi } : {}),
+          });
+          return {
+            yazilanlar: [siparisYazimi, ...(giris ? [...giris.kartlar, ...giris.hareketler] : [])],
+            kapanan: null, eslesmeyen: giris?.eslesmeyen ?? [],
+          };
         }
         const { siparis, talepId, talep } = await siparisVeTalebiKilitle(client, id, cid);
         if (!iptalEdilebilir(siparis)) throw new Ret(409, 'Bu sipariş artık iptal edilemez.');
@@ -554,12 +728,12 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           status: durum, updatedAt: simdi,
           ...(bagKapanir ? { onay: { ...onayBagi(siparis), durum: 'cancelled' } } : {}),
         }));
-        return { yazilanlar: yazilan, kapanan };
+        return { yazilanlar: yazilan, kapanan, eslesmeyen: [] as string[] };
       });
       yayinla(yazilanlar);
       await denetle(req, 'Satın alma siparişi durumu değişti', `${id}: ${durum}`, cid);
       if (kapanan) await bildir(havuz, cid, aktor.uid, kapanan);
-      res.json({ success: true, status: durum });
+      res.json({ success: true, status: durum, ...(eslesmeyen.length ? { eslesmeyen } : {}) });
     } catch (e) {
       hata(res, '[/api/satin-alma/durum]', e, 'Sipariş durumu değiştirilemedi.');
     }

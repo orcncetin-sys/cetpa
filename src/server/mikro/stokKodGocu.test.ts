@@ -485,7 +485,7 @@ describe('DH1 · koleksiyon → alan yolu tablosu (gerçek belge biçimleriyle)'
       priceLists: { productId: { productId: KART }, 'items[].productId': { items: [{ productId: KART, sku: 'YENI' }] }, 'items[].sku': { items: [{ productId: 'x', sku: E }] } },
       inventoryMovements: { sth_stok_kod: { sth_stok_kod: E }, sku: { sku: E }, productId: { productId: KART } },
       stockDiscrepancies: skuKart, locationStocks: skuKart, consignments: skuKart,
-      purchaseOrders: { sku: { sku: E }, inventoryId: { inventoryId: KART }, 'items[].sku': { items: [{ id: 'x', sku: E }] }, 'items[].id': { items: [{ id: KART, sku: 'YENI' }] } },
+      purchaseOrders: { sku: { sku: E }, inventoryId: { inventoryId: KART }, 'items[].sku': { items: [{ id: 'x', sku: E }] }, 'items[].id': { items: [{ id: KART, sku: 'YENI' }] }, 'stokGirisi[].productId': { stokGirisi: [{ productId: KART, miktar: 1, hareketId: 'h' }] } },
       bom: { productSku: { productSku: E }, 'components[].sku': { components: [{ sku: E }] }, 'components[].inventoryId': { components: [{ sku: 'YENI', inventoryId: KART }] } },
       skuMappings: { mikroSku: { mikroSku: E } },
       warehouseItems: { sku: { sku: E } },

@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, onayliMi, sonrakiDurum,
+  SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, oncekiDurum, onayliMi, sonrakiDurum,
 } from './satinAlmaDurumu';
 
 const DURUMLAR = ['Taslak', 'Beklemede', 'Sipariş Edildi', 'Teslim Alındı', 'İptal Edildi'] as const;
@@ -111,5 +111,32 @@ describe('eksik / bozuk kayıt', () => {
     expect(duzenlenebilir({ status: 'Beklemede', onay: 'approved' })).toBe(false);
     expect(duzenlenebilir(null)).toBe(false);
     expect(iptalEdilebilir(null)).toBe(false);
+  });
+});
+
+describe('oncekiDurum — bir adım geri (GA1)', () => {
+  const teslim = (ek: Record<string, unknown> = {}) => ({ ...siparis('Teslim Alındı', 'approved'), receivedApplied: true, stokGirisi: [], ...ek });
+
+  it('onaylı «Sipariş Edildi» → «Beklemede»', () => {
+    expect(oncekiDurum(siparis('Sipariş Edildi', 'approved'))).toBe('Beklemede');
+  });
+  it('onaylı ve stok girişi kayıtlı «Teslim Alındı» → «Sipariş Edildi» (boş dizi de kayıttır)', () => {
+    expect(oncekiDurum(teslim())).toBe('Sipariş Edildi');
+    expect(oncekiDurum(teslim({ stokGirisi: [{ productId: 'k', miktar: 1, hareketId: 'h' }] }))).toBe('Sipariş Edildi');
+  });
+  it('stok girişi kaydı olmayan eski teslim geri alınamaz', () => {
+    for (const ek of [{ receivedApplied: undefined }, { receivedApplied: false }, { receivedApplied: 'true' }, { stokGirisi: undefined }, { stokGirisi: null }, { stokGirisi: {} }]) {
+      expect(oncekiDurum(teslim(ek)), JSON.stringify(ek)).toBeNull();
+    }
+  });
+  it('onay bağı olmayan ya da onaylı olmayan kayıt geri alınamaz', () => {
+    for (const bag of BAGLAR.filter(b => b !== 'approved')) {
+      expect(oncekiDurum(siparis('Sipariş Edildi', bag)), String(bag)).toBeNull();
+      expect(oncekiDurum({ ...siparis('Teslim Alındı', bag), receivedApplied: true, stokGirisi: [] }), String(bag)).toBeNull();
+    }
+  });
+  it('öbür durumlar ve bozuk kayıt: null, fırlatmaz', () => {
+    for (const d of ['Taslak', 'Beklemede', 'İptal Edildi'] as const) expect(oncekiDurum(siparis(d, 'approved')), d).toBeNull();
+    for (const ham of BOZUK) expect(oncekiDurum(ham as Parameters<typeof oncekiDurum>[0])).toBeNull();
   });
 });

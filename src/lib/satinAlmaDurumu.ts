@@ -57,6 +57,19 @@ export function sonrakiDurum(siparis: SiparisDurumGirdisi): 'Sipariş Edildi' | 
   return siparis?.status === 'Sipariş Edildi' ? 'Teslim Alındı' : null;
 }
 
+/**
+ * Yanlış basılan adımın geri döneceği durum; yoksa `null`. «Teslim Alındı» yalnız stok girişi kaydı (`receivedApplied` +
+ * `stokGirisi`) olan satırda geri alınabilir. Onay bağına dokunulmaz.
+ */
+export function oncekiDurum(
+  siparis: (SiparisDurumGirdisi & { receivedApplied?: unknown; stokGirisi?: unknown }) | null | undefined,
+): 'Beklemede' | 'Sipariş Edildi' | null {
+  if (!onayliMi(siparis)) return null;
+  if (siparis?.status === 'Sipariş Edildi') return 'Beklemede';
+  return siparis?.status === 'Teslim Alındı' && siparis.receivedApplied === true && Array.isArray(siparis.stokGirisi)
+    ? 'Sipariş Edildi' : null;
+}
+
 export function iptalEdilebilir(siparis: SiparisDurumGirdisi): boolean {
   const status = siparis?.status;
   return status === 'Taslak' || status === 'Beklemede' || status === 'Sipariş Edildi';

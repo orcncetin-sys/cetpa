@@ -25,6 +25,9 @@ export interface SiparisGovdesi {
   mikroCariKod?: string;
 }
 export type SiparisDurumHedefi = 'Sipariş Edildi' | 'Teslim Alındı' | 'İptal Edildi';
+export type SiparisGeriAlHedefi = 'Beklemede' | 'Sipariş Edildi';
+/** `eslesmeyen`: teslimde stoka girmeyen kalemler; yoksa alan HİÇ yoktur. */
+export type SiparisDurumSonucu = { ok: true; status: string; eslesmeyen?: string[] } | OnayHatasi;
 
 /** Boş (yalnız boşluk dâhil), `null` ya da tanımsız alan gövdeye hiç konmaz. */
 const dolu = <K extends string>(ad: K, v: string | null | undefined): Partial<Record<K, string>> =>
@@ -56,7 +59,21 @@ export function siparisGuncelle(id: string, govde: SiparisGovdesi): Promise<{ ok
     (metin(g.talepId) ? { ok: true, talepId: g.talepId } : null));
 }
 
-export function siparisDurumu(id: string, durum: SiparisDurumHedefi): Promise<{ ok: true; status: string } | OnayHatasi> {
-  return cagir<{ ok: true; status: string }>(`/api/satin-alma/siparis/${encodeURIComponent(id)}/durum`, { durum }, 'Sipariş durumu değiştirilemedi.', g =>
-    (metin(g.status) ? { ok: true, status: g.status } : null));
+const doluMetinDizisi = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(a => typeof a === 'string');
+
+/** Durum ucunun TEK çağrısı (ilerletme, iptal, geri alma). */
+function durumCagrisi(id: string, govde: unknown): Promise<SiparisDurumSonucu> {
+  return cagir<{ ok: true; status: string; eslesmeyen?: string[] }>(
+    `/api/satin-alma/siparis/${encodeURIComponent(id)}/durum`, govde, 'Sipariş durumu değiştirilemedi.',
+    g => (metin(g.status) ? { ok: true, status: g.status, ...(doluMetinDizisi(g.eslesmeyen) ? { eslesmeyen: g.eslesmeyen } : {}) } : null));
+}
+
+/** Teslimde stok girişini sunucu yapar: `stokSunucuda` işareti olmayan teslim reddedilir. */
+export function siparisDurumu(id: string, durum: SiparisDurumHedefi): Promise<SiparisDurumSonucu> {
+  return durumCagrisi(id, durum === 'Teslim Alındı' ? { durum, stokSunucuda: true } : { durum });
+}
+
+/** Bir adım geri; teslim geri alınıyorsa stok girişini sunucu geri alır. */
+export function siparisGeriAl(id: string, durum: SiparisGeriAlHedefi): Promise<SiparisDurumSonucu> {
+  return durumCagrisi(id, { durum, geriAl: true });
 }

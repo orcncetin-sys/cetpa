@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { onayRoutes } from './routes/onayRoutes';
+import { bicimliGuidAnahtari } from './mikro/stokKodGocu';
 import { SRC_KOK, kodSatirlari } from '../test/kaynakTarama';
 
 vi.mock('dotenv', () => ({ default: { config: () => ({ parsed: {} }) }, config: () => ({ parsed: {} }) }));
@@ -62,6 +63,16 @@ vi.mock('pg', async () => {
       const kanca = g.__onayKanca as (() => Promise<unknown>) | undefined;
       if (kanca) { delete g.__onayKanca; await kanca(); }
     }
+    // Stok kartı: kilit ve yazım ayrı etiketlenir; kilitten önce tek seferlik kanca, istenen sıradaki yazım düşürülür.
+    if (/^SELECT .* FOR UPDATE$/i.test(duz) && duz.includes("'inventory'")) {
+      const kanca = g.__onayEnvanterKanca as (() => Promise<unknown>) | undefined;
+      if (kanca) { delete g.__onayEnvanterKanca; await kanca(); }
+      gunluk.push(`ENVANTER-KİLİT ${String(p?.[0])}`);
+    } else if (/^UPDATE docs/i.test(duz) && duz.includes("coll = 'inventory'")) {
+      if (typeof g.__onayEnvanterDusen === 'number' && --g.__onayEnvanterDusen === 0) throw new Error('GİZLİ-HAM-İLETİ: stok yazımı düştü');
+      gunluk.push(`ENVANTER-YAZIM ${String(p?.[0])}`);
+    } else if (/^INSERT INTO docs/i.test(duz) && p?.[0] === 'inventoryMovements') gunluk.push('HAREKET-YAZIM');
+    else if (/^DELETE FROM docs/i.test(duz) && duz.includes("coll = 'inventoryMovements'")) gunluk.push('HAREKET-SİLME');
     // SQL sırası kaydı: yalnız iddia edilen ifadeler.
     if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(duz)) gunluk.push(duz.toUpperCase());
     else if (/^INSERT INTO docs/i.test(duz)) {
@@ -105,7 +116,13 @@ vi.mock('pg', async () => {
   };
   // Açık bağlantı sayılır: her testin sonunda 0 olmalı (bağlantı her yolda havuza geri verilir).
   class Pool {
-    query = q;
+    // İşlem DIŞI (havuzdan) giden stok sorguları ayrıca kaydedilir: stok yazımı durum yazımıyla aynı bağlantıda olmalı.
+    query = (text: unknown, params?: unknown[]) => {
+      const s = globalThis as Record<string, unknown>;
+      const metin = `${typeof text === 'string' ? text : String((text as { text?: string }).text)} ${String(params?.[0])}`;
+      if (/inventory/.test(metin)) ((s.__onayHavuzStok ??= []) as string[]).push(metin);
+      return q(text, params);
+    };
     async connect() {
       const s = globalThis as Record<string, unknown>;
       s.__onayAcik = Number(s.__onayAcik || 0) + 1;
@@ -225,7 +242,9 @@ const icerik = (ek: Veri = {}): Veri => ({ supplier: 'Örnek Tedarik', items: KA
 const siparisGovdesi = (ek: Veri = {}): Veri => ({ istekKimligi: randomUUID(), ...icerik(), ...ek });
 const siparisIste = (g: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', SIPARIS_YOLU, belirtec(uid), g);
 const guncelle = (id: string, g: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', guncelleYolu(id), belirtec(uid), g);
-const durumIste = (id: string, d: unknown, uid = 'ic-satinalma'): Promise<Yanit> => istek('POST', durumYolu(id), belirtec(uid), { durum: d });
+/** Teslim isteği stok girişini sunucuya bırakan işaretle gider (GA2). */
+const durumIste = (id: string, d: unknown, uid = 'ic-satinalma'): Promise<Yanit> =>
+  istek('POST', durumYolu(id), belirtec(uid), d === 'Teslim Alındı' ? { durum: d, stokSunucuda: true } : { durum: d });
 const siparis = async (id: string): Promise<Veri> => {
   const r = await pg().query("SELECT data FROM docs WHERE coll = 'purchaseOrders' AND id = $1", [id]);
   if (!r.rows.length) throw new Error(`sipariş yok: ${id}`);
@@ -299,8 +318,9 @@ beforeAll(async () => {
   // Yayın sırası kaydı: server.ts ile AYNI pgShim örneği.
   const { dbEvents } = await import('./pgShim');
   const dinleyici = (o: { coll: string; type: string; id: string; cid?: string; data?: Record<string, unknown> }): void => {
-    if (o.coll !== 'approvalRequests' && o.coll !== 'purchaseOrders') return;
-    gunluk().push(`${o.coll === 'purchaseOrders' ? 'SİPARİŞ-YAYIN' : 'YAYIN'} ${o.type} ${o.cid ?? '(etiketsiz)'}`);
+    const ad = ({ approvalRequests: 'YAYIN', purchaseOrders: 'SİPARİŞ-YAYIN', inventory: 'ENVANTER-YAYIN', inventoryMovements: 'HAREKET-YAYIN' } as Record<string, string>)[o.coll];
+    if (!ad) return;
+    gunluk().push(`${ad} ${o.type} ${o.cid ?? '(etiketsiz)'}`);
     yayinlar.push(o);
   };
   dbEvents.on('change', dinleyici);
@@ -354,13 +374,15 @@ afterEach(() => {
 
 beforeEach(async () => {
   if (!G.__onayPg) return;
-  await pg().query("DELETE FROM docs WHERE coll IN ('approvalRequests', 'auditLog', 'purchaseOrders', 'inventory', 'opsLocks', 'notifications')");
+  await pg().query("DELETE FROM docs WHERE coll IN ('approvalRequests', 'auditLog', 'purchaseOrders', 'inventory', 'inventoryMovements', 'opsLocks', 'notifications')");
   delete G.__onayPatlat;
   delete G.__onaySifirSatir;
   delete G.__onaySiparisSifirSatir;
   delete G.__onayKanca;
   delete G.__onayYazimOncesi;
   delete G.__onayBildirimDusen;
+  delete G.__onayEnvanterKanca;
+  delete G.__onayEnvanterDusen;
   bildirimYayinlari = [];
   (G.__onayKilitler as string[]).length = 0;
   gunluk().length = 0;
@@ -423,7 +445,7 @@ describe('onay uçları — kayıt, kapı ve kaynak çiti', () => {
     onayRoutes(app, {
       getPgPool: () => null, requireAuth: gec, requireMfaVerified: gec, requireStaff: gec,
       getUserRole: async () => 'Admin', reqCompanyId: async () => KIRACI, reqActor: () => ({ uid: 'u', email: 'u@example.test' }),
-      writeAuditLog: async () => undefined, broadcastDocChange: () => undefined, requireCollectionAccess: () => gec,
+      writeAuditLog: async () => undefined, broadcastDocChange: () => undefined, requireCollectionAccess: () => gec, genDocId: () => 'x',
     });
     const s = app.listen(0);
     await new Promise<void>(r => s.once('listening', () => r()));
@@ -1198,7 +1220,8 @@ describe('SU6 — sipariş durumu', () => {
     const d = await siparisDenetimleri();
     expect([d[0].action, d[0].details]).toEqual(['Satın alma siparişi durumu değişti', `${a.id}: Sipariş Edildi`]);
     expect((await durumIste(a.id, 'Sipariş Edildi')).j).toEqual(GECILEMEZ);
-    expect((await durumIste(a.id, 'Teslim Alındı', 'ic-admin')).j).toEqual({ success: true, status: 'Teslim Alındı' });
+    // Düzenekte stok kartı yok: iki kalem de eşleşmez (GS3).
+    expect((await durumIste(a.id, 'Teslim Alındı', 'ic-admin')).j).toEqual({ success: true, status: 'Teslim Alındı', eslesmeyen: ['Örnek Ürün A', 'Örnek Ürün B'] });
     expect(await siparis(a.id)).toMatchObject({ status: 'Teslim Alındı', onay: { talepId: a.talepId, durum: 'approved' } });
   });
 
@@ -1308,6 +1331,457 @@ describe('SU6 — sipariş durumu', () => {
     const r = await durumIste(a.id, 'İptal Edildi');
     expect([r.s, r.j]).toEqual([409, DEGISTI]);
     await geriAlindi(once);
+  });
+});
+
+describe('SU6 — teslimde stok girişi sunucuda (GS1–GS5)', () => {
+  const kartKoy = (id: string, ek: Veri = {}): Promise<unknown> =>
+    belgeKoy('inventory', id, { companyId: KIRACI, name: `Kart ${id}`, stockLevel: 10, ...ek });
+  const kart = async (id: string): Promise<Veri> =>
+    (await pg().query("SELECT data FROM docs WHERE coll = 'inventory' AND id = $1", [id])).rows[0].data as Veri;
+  const stok = async (id: string): Promise<unknown> => (await kart(id)).stockLevel;
+  const hareketler = async (): Promise<Array<{ id: string; data: Veri }>> =>
+    (await pg().query("SELECT id, data FROM docs WHERE coll = 'inventoryMovements' ORDER BY data->>'productId', data->>'quantity'")).rows
+      .map(r => ({ id: String(r.id), data: r.data as Veri }));
+  const kalem = (ek: Veri): Veri => ({ name: 'Uydurma Kalem', quantity: 2, purchasePrice: 1, ...ek });
+  const gecilen = (items: unknown, ek: Veri = {}): Promise<unknown> =>
+    siparisKoy('s-teslim', { status: 'Sipariş Edildi', onay: { talepId: 't-teslim', durum: 'approved' }, items, ...ek });
+  const teslim = (uid = 'ic-satinalma'): Promise<Yanit> => durumIste('s-teslim', 'Teslim Alındı', uid);
+  const girisi = async (): Promise<Array<{ productId: string; miktar: number; hareketId: string }>> =>
+    (await siparis('s-teslim')).stokGirisi as Array<{ productId: string; miktar: number; hareketId: string }>;
+  const stokGoruntusu = async (): Promise<unknown> =>
+    (await pg().query("SELECT coll, id, data FROM docs WHERE coll IN ('purchaseOrders', 'inventory', 'inventoryMovements') ORDER BY coll, id")).rows;
+  const TAMAM = { success: true, status: 'Teslim Alındı' };
+
+  it('iki kalem: iki kartın stoku artar, iki hareket yazılır, sipariş satırı bayrak ve `stokGirisi` taşır', async () => {
+    await kartKoy('k-b', { stockLevel: 7 });
+    await kartKoy('k-a');
+    await gecilen([kalem({ id: 'k-b', quantity: 3 }), kalem({ id: 'k-a', quantity: 2.5 })]);
+    await temizle();
+    G.__onayHavuzStok = [];
+    const r = await teslim();
+    // Stok okuması, yazımı ve hareket kaydı durum yazımıyla AYNI bağlantıda (GS4).
+    expect(G.__onayHavuzStok).toEqual([]);
+    expect([r.s, r.j, r.basliklar['cache-control']]).toEqual([200, TAMAM, 'no-store']);
+    expect([await stok('k-a'), await stok('k-b')]).toEqual([12.5, 10]);
+    const h = await hareketler();
+    expect(h).toHaveLength(2);
+    for (const [i, [urun, ad, miktar]] of ([['k-a', 'Kart k-a', 2.5], ['k-b', 'Kart k-b', 3]] as const).entries()) {
+      expect(String(h[i].data.timestamp)).toMatch(ISO);
+      // Belge kimliği GUID biçiminde OLMAZ: stok kodu göçü GUID kimlikli hareketi Mikro satırı sayar ve kartıyla birlikte taşımaz.
+      expect(h[i].id).toMatch(/^[A-Za-z0-9]{20}$/);
+      expect(bicimliGuidAnahtari(h[i].id)).toBe('');
+      expect(h[i].data).toEqual({ productId: urun, productName: ad, type: 'in', quantity: miktar, reason: 'Satın Alma Siparişi #PO-ORNEK',
+        notes: 'Tedarikçi: Örnek Tedarik', timestamp: h[i].data.timestamp, companyId: KIRACI });
+    }
+    const s = await siparis('s-teslim');
+    expect([s.status, s.receivedApplied]).toEqual(['Teslim Alındı', true]);
+    expect(await girisi()).toEqual([{ productId: 'k-b', miktar: 3, hareketId: h[1].id }, { productId: 'k-a', miktar: 2.5, hareketId: h[0].id }]);
+    await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+    // Kartlar kalem sırasıyla değil KİMLİK sırasıyla kilitlenir; yayınların hepsi COMMIT'ten sonra.
+    expect(gunluk()).toEqual([
+      'BEGIN', 'ENVANTER-KİLİT k-a', 'ENVANTER-KİLİT k-b', 'ENVANTER-YAZIM k-b', 'HAREKET-YAZIM', 'ENVANTER-YAZIM k-a', 'HAREKET-YAZIM',
+      'SİPARİŞ-GÜNCELLEME', 'COMMIT',
+      `SİPARİŞ-YAYIN set ${KIRACI}`, `ENVANTER-YAYIN set ${KIRACI}`, `ENVANTER-YAYIN set ${KIRACI}`, `HAREKET-YAYIN set ${KIRACI}`, `HAREKET-YAYIN set ${KIRACI}`,
+      'DENETİM',
+    ]);
+    expect(yayinlar.find(y => y.coll === 'inventory' && y.id === 'k-a')?.data).toEqual(await kart('k-a'));
+    expect(yayinlar.find(y => y.coll === 'purchaseOrders')?.data).toEqual(s);
+  });
+
+  it('eşleşme: önce kart kimliği, sonra dolu `sku` (kendi etiketli kart etiketsizden önce, grup içinde kimlik sırası); etiketsiz eski kart da eşleşir', async () => {
+    await kartKoy('k-kimlik', { sku: 'BASKA-KOD' });
+    await kartKoy('k-koda-gore', { sku: 'ORN-KOD-A' });
+    await belgeKoy('inventory', 'a-etiketsiz', { sku: 'ORN-KOD-B', stockLevel: 1 });
+    await kartKoy('z-kendi', { sku: 'ORN-KOD-B' });
+    await kartKoy('z-kendi-2', { sku: 'ORN-KOD-B' });
+    await belgeKoy('inventory', 'eski-etiketsiz', { sku: 'ORN-KOD-C', stockLevel: 1 });
+    await gecilen([
+      kalem({ id: 'k-kimlik', sku: 'ORN-KOD-A', name: 'bir' }), kalem({ id: 'yok-1', sku: 'ORN-KOD-B', name: 'iki' }),
+      kalem({ sku: 'ORN-KOD-C', name: 'üç' }), kalem({ id: 'yok-2', sku: 'ORN-KOD-A', name: 'dört' }),
+    ]);
+    expect((await teslim()).j).toEqual(TAMAM);
+    expect((await girisi()).map(g => g.productId)).toEqual(['k-kimlik', 'z-kendi', 'eski-etiketsiz', 'k-koda-gore']);
+    expect([await stok('a-etiketsiz'), await stok('z-kendi'), await stok('z-kendi-2'), await stok('eski-etiketsiz')]).toEqual([1, 12, 10, 3]);
+  });
+
+  it('başka kiracının kartına kimlikle de `sku` ile de DOKUNULMAZ', async () => {
+    await kartKoy('k-yabanci', { companyId: BASKA, sku: 'ORN-KOD-Y' });
+    const once = await kart('k-yabanci');
+    await gecilen([kalem({ id: 'k-yabanci', name: 'kimlikle' }), kalem({ sku: 'ORN-KOD-Y', name: 'kodla' })]);
+    await temizle();
+    expect((await teslim()).j).toEqual({ ...TAMAM, eslesmeyen: ['kimlikle', 'kodla'] });
+    expect(await kart('k-yabanci')).toEqual(once);
+    expect([await girisi(), await hareketler(), yayinlar.filter(y => y.coll === 'inventory')]).toEqual([[], [], []]);
+    expect(gunluk().filter(x => x.startsWith('ENVANTER'))).toEqual([]);
+  });
+
+  it('boş `sku` eşleşmez; kartı olmayan kalem `eslesmeyen`de (ad yoksa `sku`) ve öbür kalem yine girer', async () => {
+    await kartKoy('k-var');
+    await kartKoy('k-kodsuz', { sku: '' });
+    await kartKoy('k-hic-kodsuz');
+    await gecilen([kalem({ sku: '', name: 'boş kodlu' }), kalem({ name: 'kodsuz' }), { id: 'yok', sku: 'ORN-KOD-YOK', quantity: 1 }, kalem({ id: 'k-var' })]);
+    expect((await teslim()).j).toEqual({ ...TAMAM, eslesmeyen: ['boş kodlu', 'kodsuz', 'ORN-KOD-YOK'] });
+    expect([await stok('k-var'), await stok('k-kodsuz'), await stok('k-hic-kodsuz')]).toEqual([12, 10, 10]);
+  });
+
+  it('miktarı sonlu ve artı sayı olmayan kalem atlanır; kalem listesi dizi değilse de teslim olur', async () => {
+    await kartKoy('k-a');
+    await gecilen([...[0, -1, '3', null, undefined].map(quantity => kalem({ id: 'k-a', quantity })), null, 'bozuk']);
+    expect((await teslim()).j).toEqual(TAMAM);
+    expect([await stok('k-a'), await girisi(), (await siparis('s-teslim')).receivedApplied]).toEqual([10, [], true]);
+    await gecilen(undefined);
+    expect((await teslim()).j).toEqual(TAMAM);
+    expect(await girisi()).toEqual([]);
+  });
+
+  it('eski stok değeri: yok / null → 0, sayı biçimli metin sayı gibi okunur; eksi stokta kırpma yok', async () => {
+    const degerler: Array<[string, unknown, number]> = [
+      ['yok', undefined, 2], ['bos', null, 2], ['metin', '5', 7], ['bosluklu', ' 2.5 ', 4.5], ['nokta', '.5', 2.5], ['us', '1e1', 12], ['eksi', -5, -3],
+    ];
+    for (const [id, stockLevel] of degerler) await kartKoy(id, { stockLevel });
+    await gecilen(degerler.map(([id]) => kalem({ id })));
+    expect((await teslim()).j).toEqual(TAMAM);
+    for (const [id, , sonuc] of degerler) expect(await stok(id), id).toBe(sonuc);
+  });
+
+  it('sayıya çevrilemeyen stok değeri: kart YAZILMAZ, kalem `eslesmeyen`de', async () => {
+    const bozuk: unknown[] = ['', 'NaN', 'Infinity', '5,5', 'on', true, { adet: 1 }, [1]];
+    for (const [i, stockLevel] of bozuk.entries()) await kartKoy(`b-${i}`, { stockLevel });
+    await gecilen(bozuk.map((_, i) => kalem({ id: `b-${i}`, name: `bozuk ${i}` })));
+    expect((await teslim()).j).toEqual({ ...TAMAM, eslesmeyen: bozuk.map((_, i) => `bozuk ${i}`) });
+    for (const [i, stockLevel] of bozuk.entries()) expect(await stok(`b-${i}`), String(i)).toEqual(stockLevel);
+    expect([await girisi(), await hareketler()]).toEqual([[], []]);
+  });
+
+  it('ondalık miktarlar kaymaz; aynı karta iki kalemin ikisi de girer', async () => {
+    await kartKoy('k-a', { stockLevel: 0.1 });
+    await gecilen([kalem({ id: 'k-a', quantity: 0.1 }), kalem({ id: 'k-a', quantity: 0.1 })]);
+    await temizle();
+    expect((await teslim()).j).toEqual(TAMAM);
+    expect(await stok('k-a')).toBe(0.3);
+    expect((await girisi()).map(g => [g.productId, g.miktar])).toEqual([['k-a', 0.1], ['k-a', 0.1]]);
+    expect(await hareketler()).toHaveLength(2);
+    expect(gunluk().filter(x => x.startsWith('ENVANTER'))).toEqual(['ENVANTER-KİLİT k-a', 'ENVANTER-YAZIM k-a', 'ENVANTER-YAZIM k-a', `ENVANTER-YAYIN set ${KIRACI}`]);
+  });
+
+  it('çözümden sonra silinen kart: stok ve hareket yazılmaz, kalem `eslesmeyen`de', async () => {
+    await kartKoy('k-a');
+    await kartKoy('k-silinen');
+    await gecilen([kalem({ id: 'k-a' }), kalem({ id: 'k-silinen', name: 'silinen' })]);
+    G.__onayEnvanterKanca = () => pg().query("DELETE FROM docs WHERE coll = 'inventory' AND id = 'k-silinen'");
+    expect((await teslim()).j).toEqual({ ...TAMAM, eslesmeyen: ['silinen'] });
+    expect((await girisi()).map(g => g.productId)).toEqual(['k-a']);
+    expect((await hareketler()).map(h => h.data.productId)).toEqual(['k-a']);
+  });
+
+  it('`receivedApplied` olan satırda durum ilerler; stok, hareket ve `stokGirisi` yazılmaz', async () => {
+    await kartKoy('k-a');
+    await gecilen([kalem({ id: 'k-a' }), kalem({ id: 'yok' })], { receivedApplied: true });
+    expect((await teslim()).j).toEqual(TAMAM);
+    const s = await siparis('s-teslim');
+    expect([s.status, 'stokGirisi' in s, await stok('k-a'), await hareketler()]).toEqual(['Teslim Alındı', false, 10, []]);
+  });
+
+  it('işaretsiz teslim isteği (eski sekme) 409; durum, stok, hareket değişmez', async () => {
+    await kartKoy('k-a');
+    await gecilen([kalem({ id: 'k-a' })]);
+    await temizle();
+    const once = await stokGoruntusu();
+    const r = await istek('POST', durumYolu('s-teslim'), belirtec('ic-satinalma'), { durum: 'Teslim Alındı' });
+    expect([r.s, r.j]).toEqual([409, { success: false, error: 'Uygulama güncellendi; sayfayı yenileyip yeniden deneyin.' }]);
+    expect([await stokGoruntusu(), gunluk(), yayinlar]).toEqual([once, [], []]);
+  });
+
+  it('bakım kilidi varken teslim 423 ve hiçbir şey yazılmaz', async () => {
+    await kartKoy('k-a');
+    await gecilen([kalem({ id: 'k-a' })]);
+    await belgeKoy('opsLocks', 'bakim', { aciklama: 'uydurma bakım', baslangic: new Date().toISOString() });
+    await temizle();
+    const once = await stokGoruntusu();
+    const r = await teslim();
+    expect([r.s, r.j.success, typeof r.j.error]).toEqual([423, false, 'string']);
+    expect([await stokGoruntusu(), gunluk(), yayinlar]).toEqual([once, [], []]);
+  });
+
+  it('ikinci kalemin yazımı düşerse HİÇBİR şey yazılmaz; yayın ve denetim yok', async () => {
+    await kartKoy('k-a');
+    await kartKoy('k-b');
+    await gecilen([kalem({ id: 'k-a' }), kalem({ id: 'k-b' })]);
+    await temizle();
+    const once = await stokGoruntusu();
+    G.__onayEnvanterDusen = 2;
+    const hataCasusu = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await teslim();
+    hataCasusu.mockRestore();
+    expect([r.s, r.j]).toEqual([500, { success: false, error: 'Sipariş durumu değiştirilemedi.' }]);
+    expect(await stokGoruntusu()).toEqual(once);
+    expect([gunluk().at(-1), yayinlar, await siparisDenetimleri()]).toEqual(['ROLLBACK', [], []]);
+  });
+
+  it('sipariş yazımı 0 satıra düşerse stok da geri alınır (409)', async () => {
+    await kartKoy('k-a');
+    await gecilen([kalem({ id: 'k-a' })]);
+    await temizle();
+    const once = await stokGoruntusu();
+    G.__onaySiparisSifirSatir = true;
+    expect((await teslim()).j).toEqual(DEGISTI);
+    expect([await stokGoruntusu(), yayinlar]).toEqual([once, []]);
+  });
+
+  describe('bir adım geri (GA3, GA4, GA4b)', () => {
+    const GERI_ALINAMAZ = { success: false, error: 'Sipariş bu duruma geri alınamaz.' };
+    const KAYIT_YOK = { success: false, error: 'Bu teslimin stok girişi kaydı yok; geri alınamaz.' };
+    const KART_YOK = { success: false, error: 'Stok kartı bulunamadı; teslim geri alınamadı.' };
+    const BOZUK = { success: false, error: 'Stok değeri bozuk; teslim geri alınamadı.' };
+    const geriIste = (id: string, d: 'Beklemede' | 'Sipariş Edildi', uid = 'ic-satinalma'): Promise<Yanit> =>
+      istek('POST', durumYolu(id), belirtec(uid), { durum: d, geriAl: true });
+    const geriAl = (uid = 'ic-satinalma'): Promise<Yanit> => geriIste('s-teslim', 'Sipariş Edildi', uid);
+    /** İki kartlı teslim edilmiş sipariş (uçtan): k-a 10 → 12,5; k-b 7 → 10. */
+    const teslimEdilmis = async (ek: Veri = {}): Promise<void> => {
+      await kartKoy('k-b', { stockLevel: 7 });
+      await kartKoy('k-a');
+      await gecilen([kalem({ id: 'k-b', quantity: 3 }), kalem({ id: 'k-a', quantity: 2.5 })], ek);
+      expect((await teslim()).j).toEqual(TAMAM);
+      await temizle();
+    };
+    /** Stok girişi kaydı elle yazılmış teslim satırı. */
+    const teslimSatiri = (ek: Veri): Promise<unknown> => gecilen([], { status: 'Teslim Alındı', receivedApplied: true, ...ek });
+    /** Hiçbir şey yazılmadan reddedildi. */
+    const reddedildi = async (ad: string, ileti: Veri, d: 'Beklemede' | 'Sipariş Edildi' = 'Sipariş Edildi'): Promise<void> => {
+      await temizle();
+      const once = await stokGoruntusu();
+      const r = await geriIste('s-teslim', d);
+      expect([r.s, r.j], ad).toEqual([409, ileti]);
+      expect(await stokGoruntusu(), ad).toEqual(once);
+      expect([yayinlar, await siparisDenetimleri()], ad).toEqual([[], []]);
+      expect([gunluk().at(-1), gunluk().includes('COMMIT')], ad).toEqual(['ROLLBACK', false]);
+    };
+
+    it('`Sipariş Edildi` → `Beklemede`: stok adımı yok, `geriAlmalar` girdisi; onay bağı ve talep aynı; denetim', async () => {
+      const a = await onayli();
+      await kartKoy('orn-1');
+      expect((await durumIste(a.id, 'Sipariş Edildi')).s).toBe(200);
+      const [t, once] = [await talep(a.talepId), await siparis(a.id)];
+      // Stok yazmayan dal bakım kilidine takılmaz (GS5 yalnız stok yazabilen dallar için).
+      await belgeKoy('opsLocks', 'bakim', { aciklama: 'uydurma bakım', baslangic: new Date().toISOString() });
+      await temizle();
+      const r = await geriIste(a.id, 'Beklemede', 'ic-mudur');
+      expect([r.s, r.j, r.basliklar['cache-control']]).toEqual([200, { success: true, status: 'Beklemede' }, 'no-store']);
+      const s = await siparis(a.id);
+      const [iz] = s.geriAlmalar as Veri[];
+      expect(String(iz.zaman)).toMatch(ISO);
+      expect(s).toEqual({ ...once, status: 'Beklemede', updatedAt: s.updatedAt, geriAlmalar: [{ adim: 'Sipariş Edildi', zaman: iz.zaman, uid: 'ic-mudur' }] });
+      expect([await talep(a.talepId), await stok('orn-1'), bildirimYayinlari]).toEqual([t, 10, []]);
+      await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+      expect(gunluk()).toEqual(['BEGIN', 'SİPARİŞ-GÜNCELLEME', 'COMMIT', `SİPARİŞ-YAYIN set ${KIRACI}`, 'DENETİM']);
+      expect(yayinlar[0].data).toEqual(s);
+      const d = (await siparisDenetimleri()).map(x => [x.action, x.details]);
+      expect(d).toEqual([['Satın alma siparişi adımı geri alındı', `${a.id}: Sipariş Edildi → Beklemede`]]);
+    });
+
+    it('`Teslim Alındı` → `Sipariş Edildi`: stok düşer, hareketler silinir (kiracı etiketli silme olayı), bayrak iner, `stokGirisi` kalkar', async () => {
+      await teslimEdilmis();
+      const [h, once] = [await hareketler(), await siparis('s-teslim')];
+      G.__onayHavuzStok = [];
+      const r = await geriAl();
+      expect(G.__onayHavuzStok).toEqual([]);
+      expect([r.s, r.j]).toEqual([200, { success: true, status: 'Sipariş Edildi' }]);
+      expect([await stok('k-a'), await stok('k-b'), await hareketler()]).toEqual([10, 7, []]);
+      const s = await siparis('s-teslim');
+      const [iz] = s.geriAlmalar as Veri[];
+      const beklenen: Veri = { ...once, status: 'Sipariş Edildi', receivedApplied: false, updatedAt: s.updatedAt,
+        geriAlmalar: [{ adim: 'Teslim Alındı', zaman: iz.zaman, uid: 'ic-satinalma' }] };
+      delete beklenen.stokGirisi;
+      expect(s).toEqual(beklenen);
+      await bekle(() => gunluk().includes('DENETİM'), 5_000, 'denetim kaydı');
+      expect(gunluk()).toEqual([
+        'BEGIN', 'ENVANTER-KİLİT k-a', 'ENVANTER-KİLİT k-b', 'ENVANTER-YAZIM k-b', 'HAREKET-SİLME', 'ENVANTER-YAZIM k-a', 'HAREKET-SİLME',
+        'SİPARİŞ-GÜNCELLEME', 'COMMIT',
+        `SİPARİŞ-YAYIN set ${KIRACI}`, `ENVANTER-YAYIN set ${KIRACI}`, `ENVANTER-YAYIN set ${KIRACI}`,
+        `HAREKET-YAYIN delete ${KIRACI}`, `HAREKET-YAYIN delete ${KIRACI}`,
+        'DENETİM',
+      ]);
+      expect(yayinlar.filter(y => y.coll === 'inventoryMovements').map(y => [y.id, 'data' in y]).sort()).toEqual(h.map(x => [x.id, false]).sort());
+      expect(yayinlar.find(y => y.coll === 'inventory' && y.id === 'k-a')?.data).toEqual(await kart('k-a'));
+      expect((await siparisDenetimleri()).map(x => x.details)).toContain('s-teslim: Teslim Alındı → Sipariş Edildi');
+    });
+
+    it('iki sipariş 10’ar teslim, 20 çıkış, ikisi geri alınır ve yeniden teslim alınır: son stok geri almalardan önceki gibi', async () => {
+      await kartKoy('k-a', { stockLevel: 0 });
+      for (const id of ['s-bir', 's-iki']) {
+        await siparisKoy(id, { status: 'Sipariş Edildi', onay: { talepId: 't', durum: 'approved' }, items: [kalem({ id: 'k-a', quantity: 10 })] });
+        expect((await durumIste(id, 'Teslim Alındı')).s).toBe(200);
+      }
+      await kartKoy('k-a', { stockLevel: 0 });
+      for (const id of ['s-bir', 's-iki']) expect((await geriIste(id, 'Sipariş Edildi')).s).toBe(200);
+      expect(await stok('k-a')).toBe(-20);
+      for (const id of ['s-bir', 's-iki']) expect((await durumIste(id, 'Teslim Alındı')).s).toBe(200);
+      expect([await stok('k-a'), (await hareketler()).length]).toEqual([0, 2]);
+    });
+
+    it('aynı karta iki kalemli teslim: ikisi de ayrı yazımla düşer, ondalık kaymaz', async () => {
+      await kartKoy('k-a', { stockLevel: 0.1 });
+      await gecilen([kalem({ id: 'k-a', quantity: 0.1 }), kalem({ id: 'k-a', quantity: 0.1 })]);
+      expect((await teslim()).j).toEqual(TAMAM);
+      await temizle();
+      expect((await geriAl()).s).toBe(200);
+      expect([await stok('k-a'), await hareketler()]).toEqual([0.1, []]);
+      expect(gunluk().filter(x => x.startsWith('ENVANTER'))).toEqual(['ENVANTER-KİLİT k-a', 'ENVANTER-YAZIM k-a', 'ENVANTER-YAZIM k-a', `ENVANTER-YAYIN set ${KIRACI}`]);
+    });
+
+    it('stok değeri yok / null → 0 sayılır, metin sayı gibi okunur; etiketsiz eski kart da düşer', async () => {
+      await kartKoy('yok', { stockLevel: undefined });
+      await kartKoy('bos', { stockLevel: null });
+      await kartKoy('metin', { stockLevel: '5' });
+      await belgeKoy('inventory', 'eski', { stockLevel: 1 });
+      await teslimSatiri({ stokGirisi: ['yok', 'bos', 'metin', 'eski'].map(productId => ({ productId, miktar: 2, hareketId: `h-${productId}` })) });
+      expect((await geriAl()).s).toBe(200);
+      expect([await stok('yok'), await stok('bos'), await stok('metin'), await stok('eski')]).toEqual([-2, -2, 3, -1]);
+    });
+
+    it('boş `stokGirisi` (hiçbir kalem stoka girmemiş) geri alınır', async () => {
+      await teslimSatiri({ stokGirisi: [] });
+      expect((await geriAl()).j).toEqual({ success: true, status: 'Sipariş Edildi' });
+      const s = await siparis('s-teslim');
+      expect([s.status, s.receivedApplied, 'stokGirisi' in s]).toEqual(['Sipariş Edildi', false, false]);
+    });
+
+    it('stok girişi kaydı olmayan teslim (bayrak yok / `true` değil, `stokGirisi` dizi değil) 409; onay bağına bakılmaz', async () => {
+      await kartKoy('k-a');
+      const giris = [{ productId: 'k-a', miktar: 2, hareketId: 'h-1' }];
+      for (const [ad, ek] of [
+        ['bayraksız', { stokGirisi: giris, receivedApplied: undefined }], ['bayrak false', { stokGirisi: giris, receivedApplied: false }],
+        ['bayrak metin', { stokGirisi: giris, receivedApplied: 'true' }], ['giriş yok', {}], ['giriş dizi değil', { stokGirisi: {} }],
+        ['onaysız ve girişsiz', { onay: undefined }],
+      ] as const) {
+        await teslimSatiri(ek);
+        await reddedildi(ad, KAYIT_YOK);
+      }
+    });
+
+    it('bozuk `stokGirisi` girdisi: hiçbir şey yazılmaz', async () => {
+      await kartKoy('k-a');
+      const tam = { productId: 'k-a', miktar: 2, hareketId: 'h-1' };
+      for (const bozuk of [null, 'metin', { ...tam, productId: '' }, { ...tam, miktar: '2' }, { ...tam, miktar: -2 }, { ...tam, miktar: undefined }, { ...tam, hareketId: 7 }]) {
+        await teslimSatiri({ stokGirisi: [tam, bozuk] });
+        await reddedildi(JSON.stringify(bozuk), KAYIT_YOK);
+      }
+    });
+
+    it('silinmiş ya da başka kiracının kartı: 409 ve hiçbir şey yazılmaz', async () => {
+      await teslimEdilmis();
+      await pg().query("DELETE FROM docs WHERE coll = 'inventory' AND id = 'k-a'");
+      await reddedildi('silinmiş', KART_YOK);
+      await kartKoy('k-a', { companyId: BASKA });
+      await reddedildi('başka kiracı', KART_YOK);
+      expect(gunluk().filter(x => x.startsWith('ENVANTER-YAZIM'))).toEqual([]);
+    });
+
+    it('stok değeri bozuk kart: 409 ve hiçbir şey yazılmaz', async () => {
+      await teslimEdilmis();
+      for (const stockLevel of ['', 'NaN', '5,5', true, { adet: 1 }]) {
+        await kartKoy('k-b', { stockLevel });
+        await reddedildi(JSON.stringify(stockLevel), BOZUK);
+      }
+    });
+
+    it('hareket belgesi önceden silinmişse geri alma yine olur; başka kiracının belgesine dokunulmaz', async () => {
+      await teslimEdilmis();
+      const [bir, iki] = await hareketler();
+      await pg().query("DELETE FROM docs WHERE coll = 'inventoryMovements' AND id = $1", [bir.id]);
+      await belgeKoy('inventoryMovements', iki.id, { ...iki.data, companyId: BASKA });
+      expect((await geriAl()).s).toBe(200);
+      expect([await stok('k-a'), await stok('k-b')]).toEqual([10, 7]);
+      expect((await hareketler()).map(h => h.id)).toEqual([iki.id]);
+      expect(yayinlar.filter(y => y.coll === 'inventoryMovements')).toEqual([]);
+    });
+
+    it('bakım kilidi varken teslimin geri alınması 423 ve hiçbir şey yazılmaz', async () => {
+      await teslimEdilmis();
+      await belgeKoy('opsLocks', 'bakim', { aciklama: 'uydurma bakım', baslangic: new Date().toISOString() });
+      const once = await stokGoruntusu();
+      const r = await geriAl();
+      expect([r.s, r.j.success, typeof r.j.error]).toEqual([423, false, 'string']);
+      expect([await stokGoruntusu(), gunluk(), yayinlar]).toEqual([once, [], []]);
+    });
+
+    it('yanlış hedef ve onaysız kayıt 409; olmayan ve başka kiracının siparişi 404', async () => {
+      await teslimEdilmis();
+      await reddedildi('teslim → Beklemede', GERI_ALINAMAZ, 'Beklemede');
+      for (const [status, d] of [['Beklemede', 'Beklemede'], ['Beklemede', 'Sipariş Edildi'], ['Sipariş Edildi', 'Sipariş Edildi'], ['İptal Edildi', 'Beklemede'], ['Taslak', 'Beklemede']] as const) {
+        await gecilen([], { status });
+        await reddedildi(`${status} → ${d}`, GERI_ALINAMAZ, d);
+      }
+      for (const onay of [undefined, { talepId: 't', durum: 'pending' }, { talepId: 't', durum: 'cancelled' }]) {
+        await gecilen([], { onay });
+        await reddedildi(`onay ${JSON.stringify(onay)}`, GERI_ALINAMAZ, 'Beklemede');
+        await teslimSatiri({ onay, stokGirisi: [] });
+        await reddedildi(`teslim, onay ${JSON.stringify(onay)}`, GERI_ALINAMAZ);
+      }
+      await siparisKoy('s-baska', { companyId: BASKA, status: 'Sipariş Edildi', onay: { talepId: 't', durum: 'approved' } });
+      for (const id of ['yok', 's-baska']) {
+        for (const d of ['Beklemede', 'Sipariş Edildi'] as const) expect((await geriIste(id, d)).s, `${id} ${d}`).toBe(404);
+      }
+    });
+
+    it('Lojistik, Muhasebe ve Satış geri alamaz (403)', async () => {
+      await teslimEdilmis();
+      const once = await stokGoruntusu();
+      for (const uid of ['ic-lojistik', 'ic-muhasebe', 'ic-satis']) {
+        for (const d of ['Beklemede', 'Sipariş Edildi'] as const) expect((await geriIste('s-teslim', d, uid)).s, `${uid} ${d}`).toBe(403);
+      }
+      expect([await stokGoruntusu(), yayinlar]).toEqual([once, []]);
+    });
+
+    it('koşullu yazım 0 satır → 409 ve tam geri alma (iki dal)', async () => {
+      await teslimEdilmis();
+      G.__onaySiparisSifirSatir = true;
+      await reddedildi('teslim', DEGISTI);
+      await gecilen([]);
+      await reddedildi('sipariş edildi', DEGISTI, 'Beklemede');
+    });
+
+    it('geri alma okunan durumu koşul olarak taşır: yazımdan önce durum değişmişse 409', async () => {
+      await gecilen([]);
+      await temizle();
+      G.__onayYazimOncesi = () => pg().query("UPDATE docs SET data = jsonb_set(data, '{status}', '\"İptal Edildi\"') WHERE coll = 'purchaseOrders' AND id = 's-teslim'");
+      const r = await geriIste('s-teslim', 'Beklemede');
+      expect(G.__onayYazimOncesi, 'kanca koştu').toBeUndefined();
+      expect([r.s, r.j, 'geriAlmalar' in await siparis('s-teslim'), yayinlar]).toEqual([409, DEGISTI, false, []]);
+    });
+
+    it('ikinci kartın yazımı düşerse HİÇBİR şey yazılmaz; yayın ve denetim yok', async () => {
+      await teslimEdilmis();
+      const once = await stokGoruntusu();
+      G.__onayEnvanterDusen = 2;
+      const hataCasusu = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const r = await geriAl();
+      hataCasusu.mockRestore();
+      expect([r.s, r.j]).toEqual([500, { success: false, error: 'Sipariş durumu değiştirilemedi.' }]);
+      expect(await stokGoruntusu()).toEqual(once);
+      expect([gunluk().at(-1), yayinlar, await siparisDenetimleri()]).toEqual(['ROLLBACK', [], []]);
+    });
+
+    it('bayraksız `Sipariş Edildi` isteği (durum `Teslim Alındı`) geri alma SAYILMAZ', async () => {
+      await teslimEdilmis();
+      const once = await stokGoruntusu();
+      const r = await durumIste('s-teslim', 'Sipariş Edildi');
+      expect([r.s, r.j]).toEqual([409, { success: false, error: 'Sipariş bu duruma geçirilemez.' }]);
+      expect([await stokGoruntusu(), yayinlar]).toEqual([once, []]);
+    });
+
+    it('geri alınan sipariş yeniden ilerletilir, stok yeniden girer; aynı geri alma yinelenince 409; iz birikir', async () => {
+      await teslimEdilmis();
+      expect((await geriAl()).s).toBe(200);
+      await reddedildi('yineleme', GERI_ALINAMAZ);
+      expect((await teslim()).j).toEqual(TAMAM);
+      expect([await stok('k-a'), await stok('k-b'), (await hareketler()).length, (await girisi()).length]).toEqual([12.5, 10, 2, 2]);
+      expect((await geriAl()).s).toBe(200);
+      expect((await geriIste('s-teslim', 'Beklemede')).s).toBe(200);
+      expect((await siparis('s-teslim')).geriAlmalar).toMatchObject([{ adim: 'Teslim Alındı' }, { adim: 'Teslim Alındı' }, { adim: 'Sipariş Edildi' }]);
+      expect((await durumIste('s-teslim', 'Sipariş Edildi')).s).toBe(200);
+    });
   });
 });
 

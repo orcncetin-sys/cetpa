@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ShoppingCart, Plus, Search, CheckCircle, Clock, AlertCircle, Trash2, Edit2, Package, Truck, DollarSign, X, Eye, TrendingUp, FileDown, Ban } from 'lucide-react';
-import { collection, query, onSnapshot, addDoc, updateDoc, doc, deleteDoc, serverTimestamp, incrementField } from '../lib/dbClient';
+import { ShoppingCart, Plus, Search, CheckCircle, Clock, AlertCircle, Trash2, Edit2, Package, Truck, DollarSign, X, Eye, TrendingUp, FileDown, Ban, Undo2 } from 'lucide-react';
+import { collection, query, onSnapshot, addDoc, updateDoc, doc, deleteDoc, serverTimestamp } from '../lib/dbClient';
 import { db } from '../firebase';
 import MikroPushButton from './MikroPushButton';
 import { satinAlmaTalepPayload } from '../services/mikroEvrak';
@@ -14,8 +14,8 @@ import { logFirestoreError, OperationType } from '../utils/firebase';
 import { eslesir } from '../utils/arama';
 import { exportPurchaseOrderPDF, exportGoodsReceiptPDF } from '../utils/pdf';
 import { InventoryItem, Order, Supplier } from '../types';
-import { siparisAc, siparisGovdesi, siparisGuncelle, siparisDurumu, type SiparisDurumHedefi } from '../services/satinAlmaIstemcisi';
-import { SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, onayliMi, sonrakiDurum, type GorunenDurum, type SiparisOnayBagi } from '../lib/satinAlmaDurumu';
+import { siparisAc, siparisGovdesi, siparisGuncelle, siparisDurumu, siparisGeriAl, type SiparisDurumHedefi, type SiparisDurumSonucu } from '../services/satinAlmaIstemcisi';
+import { SIPARIS_ACAN_ROLLER, duzenlenebilir, gorunenDurum, iptalEdilebilir, oncekiDurum, onayliMi, sonrakiDurum, type GorunenDurum, type SiparisOnayBagi } from '../lib/satinAlmaDurumu';
 import { useToast } from './Toast';
 import { araMikroCari, cariAramaHataMetni, cariAramaMetniYeterli, syncSupplierToMikro, type MikroCariItem } from '../services/mikroService';
 import { ucKapisindanGecer } from '../lib/mikroUcKapilari';
@@ -76,8 +76,12 @@ interface PurchaseOrder {
   productName?: string;
   sku?: string;
   quantity?: number;
-  /** Teslim alınan siparişin stok girişi yapıldı. */
+  /** Teslim alınan siparişin stok girişi yapıldı (sunucu yazar). */
   receivedApplied?: boolean;
+  /** Teslimin stok girişi kaydı: geri alma bu girdileri düşer (sunucu yazar). */
+  stokGirisi?: { productId: string; miktar: number; hareketId: string }[];
+  /** Geri alınan adımların izi (sunucu yazar). */
+  geriAlmalar?: { adim: string; zaman: string; uid: string }[];
   /** Yalnız Mikro alış faturasından türetilen SALT OKUNUR satırda dolu; `purchaseOrders`'ta karşılığı yoktur. */
   gecmis?: GecmisAlisSatiri;
 }
@@ -578,45 +582,62 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
     mikroAramaSifirla();
   };
 
-  /** Durum geçişi sunucudadır; stok girişi yalnız uç başarılı döndükten sonra yapılır. */
-  const handleDurum = async (orderId: string, durum: SiparisDurumHedefi) => {
-    if (!siparisListedeMi(listeRef.current, orderId) || durumUcusta.current.has(orderId)) return;
-    const order = listeRef.current.find(o => o.id === orderId);
+  /** Durum ucuna giden her istek: satır bazlı uçuş koruması ve bildirimler. Stoku sunucu yazar; ekran yazmaz. */
+  const durumIstegi = async (orderId: string, istek: () => Promise<SiparisDurumSonucu>) => {
+    if (durumUcusta.current.has(orderId)) return;
     durumUcusta.current.add(orderId);
     setDurumBekleyen(new Set(durumUcusta.current));
     try {
-      const sonuc = await siparisDurumu(orderId, durum);
+      const sonuc = await istek();
       if (!sonuc.ok) {
         toast(sonuc.hata, 'error');
         return;
       }
-
-      // Teslim alındıysa stok girişi — idempotent (receivedApplied flag ile çift giriş
-      // engeli) + atomik increment (önce read-modify-write + flag yoktu).
-      if (durum === 'Teslim Alındı') {
-        if (order && order.receivedApplied !== true) {
-          for (const item of Array.isArray(order.items) ? order.items : []) {
-            const invItem = inventory.find(i => i.id === item.id || i.sku === item.sku);
-            const qty = Number(item.quantity) || 0;
-            if (invItem && qty > 0) {
-              await incrementField('inventory', invItem.id, 'stockLevel', qty, 0);
-              await addDoc(collection(db, 'inventoryMovements'), {
-                productId: invItem.id, productName: invItem.name, type: 'in', quantity: qty,
-                reason: `Satın Alma Siparişi #${order.orderNumber}`, notes: `Tedarikçi: ${order.supplier}`,
-                timestamp: serverTimestamp()
-              });
-            }
-          }
-          await updateDoc(doc(db, 'purchaseOrders', orderId), { receivedApplied: true });
-        }
+      if (sonuc.eslesmeyen) {
+        const adlar = sonuc.eslesmeyen.slice(0, 5).join(', ');
+        const kalan = sonuc.eslesmeyen.length - 5;
+        toast(currentLanguage === 'tr'
+          ? `Stoka girmeyen kalemler (stok kartı yok ya da stok değeri bozuk): ${adlar}${kalan > 0 ? ` ve ${kalan} kalem daha` : ''}`
+          : `Items not added to stock (no stock card or invalid stock value): ${adlar}${kalan > 0 ? ` and ${kalan} more` : ''}`, 'error');
       }
     } catch (error) {
       console.error('Error updating status:', error);
-      toast(currentLanguage === 'tr' ? 'Sipariş teslim alındı ama stok girişi tamamlanamadı.' : 'The order was received but the stock entry did not complete.', 'error');
+      toast(currentLanguage === 'tr' ? 'Sipariş durumu değiştirilemedi.' : 'The order status could not be changed.', 'error');
     } finally {
       durumUcusta.current.delete(orderId);
       setDurumBekleyen(new Set(durumUcusta.current));
     }
+  };
+
+  const handleDurum = async (orderId: string, durum: SiparisDurumHedefi) => {
+    if (!siparisListedeMi(listeRef.current, orderId)) return;
+    await durumIstegi(orderId, () => siparisDurumu(orderId, durum));
+  };
+
+  /** Yanlış basılan adımı bir adım geri alır. Hedef pencere açılırken sabitlenir; onaydan sonra güncel satırla yeniden sınanır. */
+  const handleGeriAl = async (order: PurchaseOrder) => {
+    const hedef = oncekiDurum(order);
+    if (!hedef) return;
+    const turkce = currentLanguage === 'tr';
+    const no = order.orderNumber || '—';
+    const gorunen = durumMetni({ ...order, status: hedef });
+    const stokCumlesi = order.status !== 'Teslim Alındı' ? '' : turkce
+      ? ' Bu siparişin stok girişi de geri alınır. Mikro\'ya bağlı ürünlerde stok bir sonraki eşitlemede Mikro\'daki değere döner.'
+      : ' The stock entry for this order will also be reversed. For products linked to Mikro, stock returns to the Mikro value at the next sync.';
+    const ok = await confirmAction({
+      title: turkce ? 'Adımı Geri Al' : 'Undo Step',
+      message: (turkce ? `${no} numaralı sipariş «${gorunen}» durumuna geri alınacak.` : `Order ${no} will be moved back to "${gorunen}".`) + stokCumlesi,
+      confirmLabel: oc(currentLanguage).geri_al,
+      cancelLabel: oc(currentLanguage).vazgec,
+      variant: 'warning',
+    });
+    if (!ok) return;
+    const guncel = listeRef.current.find(o => o.id === order.id);
+    if (!guncel || oncekiDurum(guncel) !== hedef) {
+      toast(turkce ? 'Sipariş bu sırada değişti.' : 'The order changed in the meantime.', 'error');
+      return;
+    }
+    await durumIstegi(order.id, () => siparisGeriAl(order.id, hedef));
   };
 
   const handleIptal = async (order: PurchaseOrder) => {
@@ -1081,6 +1102,16 @@ export default function PurchasingModule({ currentLanguage, isAuthenticated, sip
                           title={currentLanguage === 'tr' ? 'Teslim Alındı' : 'Mark as Received'}
                         >
                           <CheckCircle className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!saltOkunur && yazabilir && oncekiDurum(order) !== null && (
+                        <button 
+                          onClick={() => handleGeriAl(order)}
+                          disabled={durumBekleyen.has(order.id)}
+                          className="p-2 hover:bg-amber-50 rounded-xl text-amber-600 transition-all disabled:opacity-40"
+                          title={currentLanguage === 'tr' ? 'Bir Adım Geri Al' : 'Undo Last Step'}
+                        >
+                          <Undo2 className="w-4 h-4" />
                         </button>
                       )}
                       {!saltOkunur && yazabilir && iptalEdilebilir(order) && (

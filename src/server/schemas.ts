@@ -252,9 +252,15 @@ export const SatinAlmaSiparisGovdesi = z.object({
 /** Güncelleme gövdesi: aynı alanlar, tekrar anahtarı YOK (gelirse 400). */
 export const SatinAlmaGuncellemeGovdesi = SatinAlmaSiparisGovdesi.omit({ istekKimligi: true });
 
-export const SatinAlmaDurumGovdesi = z.object({
-  durum: z.enum(['Sipariş Edildi', 'Teslim Alındı', 'İptal Edildi']),
-}).strict();
+/**
+ * Üç biçim: ileri adım / iptal; teslim (stok girişini sunucu yapar: `stokSunucuda`); bir adım geri (`geriAl`). İşaretsiz teslim
+ * (güncelleme sırasında açık kalmış sekme) şemadan geçer, uç hiçbir şey yazmadan 409 verir.
+ */
+export const SatinAlmaDurumGovdesi = z.union([
+  z.object({ durum: z.enum(['Sipariş Edildi', 'İptal Edildi']) }).strict(),
+  z.object({ durum: z.literal('Teslim Alındı'), stokSunucuda: z.literal(true).optional() }).strict(),
+  z.object({ durum: z.enum(['Beklemede', 'Sipariş Edildi']), geriAl: z.literal(true) }).strict(),
+]);
 
 // Mağaza sipariş talebi şeması — KİMLİKSİZ uç `POST /api/magaza/siparis-talebi` (routes/magazaRoutes.ts).
 // Rota ortak `validate()` yardımcısını KULLANMAZ (400'de zod ayrıntısı döndürür); kendi `safeParse` + sabit 400.

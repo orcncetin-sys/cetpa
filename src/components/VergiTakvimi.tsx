@@ -256,7 +256,7 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
                       <CheckCircle2 className="w-3.5 h-3.5 group-hover/done:hidden" />
                       <span className="hidden group-hover/done:inline">↩</span>
                       <span className="group-hover/done:hidden">{oc(tr).tamam}</span>
-                      <span className="hidden group-hover/done:inline">{tr ? 'Geri Al' : 'Undo'}</span>
+                      <span className="hidden group-hover/done:inline">{oc(tr).geri_al}</span>
                     </button>
                   ) : (
                     <span className="ml-3 flex items-center gap-1 text-xs font-semibold text-green-600">

@@ -6,11 +6,11 @@ import { describe, it, expect } from 'vitest';
 import { KOLEKSIYON_SUNUCU_ALANLARI, SESLI_RET_KOLEKSIYONLARI, SUNUCU_TURETILEN_ALANLAR, TENANT_COLLECTIONS } from './collections';
 import { sesliRetGerekli, sunucuAlanKorumaSql, sunucuAlanlariniDusur, sunucuKorumaVar, sunucuTuretilenAlanlar } from './tenantErisim';
 
-const ON_BIR_ALAN = ['status', 'onay', 'items', 'totalAmount', 'supplier', 'supplierId', 'mikroCariKod', 'orderNumber', 'istekKimligi', 'istekOzeti', 'katkiUidler'];
+const KORUNAN_ALANLAR = ['status', 'onay', 'items', 'totalAmount', 'supplier', 'supplierId', 'mikroCariKod', 'orderNumber', 'istekKimligi', 'istekOzeti', 'katkiUidler', 'receivedApplied', 'stokGirisi', 'geriAlmalar'];
 
 describe('sunucunun alanları', () => {
-  it('`purchaseOrders`: on bir alan', () => {
-    expect([...sunucuTuretilenAlanlar('purchaseOrders')].sort()).toEqual([...ON_BIR_ALAN].sort());
+  it('`purchaseOrders`: on dört alan', () => {
+    expect([...sunucuTuretilenAlanlar('purchaseOrders')].sort()).toEqual([...KORUNAN_ALANLAR].sort());
     expect(sunucuKorumaVar('purchaseOrders')).toBe(true);
   });
   it('genel adlı alanlar bütün koleksiyonlara yayılan haritaya girmez', () => {
@@ -23,9 +23,9 @@ describe('sunucunun alanları', () => {
   });
   it('düşürme ve SQL koruması aynı listeden beslenir', () => {
     expect(sunucuAlanlariniDusur('purchaseOrders', { status: 'x', 'onay.durum': 'approved', 'items.0': 1, notes: 'n', receivedApplied: true }))
-      .toEqual({ notes: 'n', receivedApplied: true });
+      .toEqual({ notes: 'n' });
     const sql = sunucuAlanKorumaSql('purchaseOrders');
-    for (const alan of ON_BIR_ALAN) expect(sql, alan).toContain(`docs.data ? '${alan}'`);
+    for (const alan of KORUNAN_ALANLAR) expect(sql, alan).toContain(`docs.data ? '${alan}'`);
   });
 });
 
@@ -39,11 +39,11 @@ describe('genel yolun ret yüklemi', () => {
     expect(sesliRetGerekli('purchaseOrders', {}, false)).toBe(true);
   });
   it('satır varken yalnız sunucu alanı taşıyan gövde (nokta yolu dâhil) reddedilir', () => {
-    for (const alan of ON_BIR_ALAN) {
+    for (const alan of KORUNAN_ALANLAR) {
       expect(sesliRetGerekli('purchaseOrders', { [alan]: null }, true), alan).toBe(true);
       expect(sesliRetGerekli('purchaseOrders', { [`${alan}.alt`]: 1 }, true), `${alan}.alt`).toBe(true);
     }
-    expect(sesliRetGerekli('purchaseOrders', { notes: 'n', receivedApplied: true, expectedDate: '2026-01-02', updatedAt: 'x', statusNotu: 'y' }, true)).toBe(false);
+    expect(sesliRetGerekli('purchaseOrders', { notes: 'n', expectedDate: '2026-01-02', updatedAt: 'x', statusNotu: 'y' }, true)).toBe(false);
     expect(sesliRetGerekli('purchaseOrders', undefined, true)).toBe(false);
   });
   it('küme dışındaki koleksiyona karışmaz', () => {

@@ -124,9 +124,11 @@ describe('DH1 · gerçek biçim: her yazılan koleksiyon YALNIZ tablodaki yolla 
     }
   });
 
-  it('purchaseOrders (sku + inventoryId + items[].sku + items[].id), bom (productSku + components[]), priceLists, skuMappings', () => {
+  it('purchaseOrders (sku + inventoryId + items[].sku + items[].id + stokGirisi[].productId), bom (productSku + components[]), priceLists, skuMappings', () => {
     expect(belgeyiTasi(tanim('purchaseOrders'), { companyId: 'A', sku: ESKI, inventoryId: 'k-eski', items: [{ id: 'k-eski', sku: ESKI, qty: 1 }] }, bag())?.veri)
       .toEqual({ companyId: 'A', sku: YENI, inventoryId: 'k-yeni', items: [{ id: 'k-yeni', sku: YENI, qty: 1 }] });
+    expect(belgeyiTasi(tanim('purchaseOrders'), { companyId: 'A', stokGirisi: [{ productId: 'k-eski', miktar: 2, hareketId: 'h1' }, { productId: 'baska', miktar: 1, hareketId: 'h2' }] }, bag())?.veri)
+      .toEqual({ companyId: 'A', stokGirisi: [{ productId: 'k-yeni', miktar: 2, hareketId: 'h1' }, { productId: 'baska', miktar: 1, hareketId: 'h2' }] });
     expect(belgeyiTasi(tanim('bom'), { companyId: 'A', productSku: ESKI, components: [{ sku: ESKI, inventoryId: 'k-eski' }, { sku: 'X' }] }, bag())?.veri)
       .toEqual({ companyId: 'A', productSku: YENI, components: [{ sku: YENI, inventoryId: 'k-yeni' }, { sku: 'X' }] });
     expect(belgeyiTasi(tanim('priceLists'), { companyId: 'A', productId: 'k-eski', items: [{ productId: 'k-eski', sku: ESKI }] }, bag())?.veri)

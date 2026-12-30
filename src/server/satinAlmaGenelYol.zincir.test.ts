@@ -129,6 +129,7 @@ const KORUNAN_GOVDELER: Array<Record<string, unknown>> = [
   { status: 'Sipariş Edildi' }, { onay: { talepId: 'talep-1', durum: 'approved' } }, { items: [] }, { totalAmount: 1 },
   { supplier: 'Başka Örnek' }, { supplierId: 'ted-2' }, { mikroCariKod: 'ORN-CARI-2' }, { orderNumber: 'PO-BASKA001' },
   { istekKimligi: 'istek-2' }, { istekOzeti: 'ozet-2' }, { katkiUidler: [] },
+  { receivedApplied: true }, { stokGirisi: [] }, { geriAlmalar: [] },
   { 'onay.durum': 'approved' }, { 'items.0': { id: 'x' } }, { notes: 'yanında', status: 'Beklemede' },
 ];
 const YAZIMLAR: Array<[ad: string, yap: (b: Record<string, string>, id: string, g: Record<string, unknown>) => Promise<Yanit>]> = [
@@ -192,11 +193,11 @@ describe('sunucu alanı taşıyan gövde', () => {
   it('açık alanlar yazılır, sunucu alanları aynen kalır (PATCH / PUT / PUT?merge=1 / cas)', async () => {
     for (const [ad, yap] of YAZIMLAR.filter(([a]) => a !== 'POST')) {
       const id = await siparisKur();
-      const r = await yap(ic('Purchasing'), id, { notes: `yeni ${ad}`, receivedApplied: true, expectedDate: '2026-02-03', updatedAt: '2026-02-03T00:00:00.000Z' });
+      const r = await yap(ic('Purchasing'), id, { notes: `yeni ${ad}`, expectedDate: '2026-02-03', updatedAt: '2026-02-03T00:00:00.000Z' });
       expect(r.s, `${ad}: ${r.metin}`).toBe(200);
       // Düz PUT açık alanları tam değiştirir (`createdAt` gövdede yoksa gider); sunucu alanları her yöntemde kalır.
       const { notes: _n, createdAt: _c, ...korunan } = SIPARIS;
-      expect(await belgeOku('purchaseOrders', id), ad).toMatchObject({ ...korunan, notes: `yeni ${ad}`, receivedApplied: true, expectedDate: '2026-02-03' });
+      expect(await belgeOku('purchaseOrders', id), ad).toMatchObject({ ...korunan, notes: `yeni ${ad}`, expectedDate: '2026-02-03' });
     }
   });
 
@@ -252,7 +253,7 @@ describe('atomik artırma', () => {
     await pg().query("UPDATE docs SET data = data - 'onay' - 'mikroCariKod' WHERE coll = 'purchaseOrders' AND id = $1", [id]);
     const once = await belgeOku('purchaseOrders', id);
     for (const b of [ic('Admin'), SUPER, ic('Purchasing')]) {
-      for (const alan of ['totalAmount', 'onay', 'mikroCariKod', 'status', 'items', 'katkiUidler']) {
+      for (const alan of ['totalAmount', 'onay', 'mikroCariKod', 'status', 'items', 'katkiUidler', 'receivedApplied', 'stokGirisi', 'geriAlmalar']) {
         const r = await artir('purchaseOrders', id, alan, b);
         expect([r.s, r.j], alan).toEqual([400, { error: 'Bu alan artırılamaz.' }]);
       }

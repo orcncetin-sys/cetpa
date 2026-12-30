@@ -4644,7 +4644,7 @@ async function startServer() {
   // KONUM: express.json + apiLimiter'dan SONRA. Ayrıntı: routes/onayRoutes.ts.
   onayRoutes(app, {
     getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireStaff, requireCollectionAccess, getUserRole, reqCompanyId, reqActor,
-    writeAuditLog, broadcastDocChange,
+    writeAuditLog, broadcastDocChange, genDocId,
   });
 
   // Aynı VKN'li Mikro carileri ÖLÇÜSÜ (şartname «Mikro bağlantı B» B3-a; SALT OKUMA, ops jetonu): `GET /api/ops/cari-kod-tani`.

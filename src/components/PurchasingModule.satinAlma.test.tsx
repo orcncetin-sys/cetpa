@@ -90,6 +90,7 @@ const SATIRLAR: [string, string, string | undefined, string][] = [
   ['S-IPTAL', 'İptal Edildi', 'cancelled', 'İptal Edildi'],
   ['S-DIGER', 'Sipariş Edildi', undefined, 'Sipariş Edildi'],
 ];
+const STOK_KAYDI = { receivedApplied: true, stokGirisi: [{ productId: 'u1', miktar: 2, hareketId: 'h1' }] };
 const HEPSI = SATIRLAR.map(([no, status, durum]) => kayit(no, status, durum));
 
 const urun = (ek: Record<string, unknown> = {}) =>
@@ -112,7 +113,7 @@ async function ciz({ rol = UserRole.Admin, okur = true, siparisOkuyabilir, urunl
 }
 const satir = (no: string) => screen.getByText(`#${no}`).closest('tr') as HTMLTableRowElement;
 const numaralar = () => [...document.querySelectorAll('tbody tr')].map(tr => tr.querySelector('td span')?.textContent ?? '').filter(s => s.startsWith('#'));
-const DUGMELER = ['Sipariş Geçildi', 'Teslim Alındı', 'İptal Et', 'İncele', 'Düzenle', 'Sil'];
+const DUGMELER = ['Sipariş Geçildi', 'Teslim Alındı', 'Bir Adım Geri Al', 'İptal Et', 'İncele', 'Düzenle', 'Sil'];
 const dugmeler = (no: string) => [
   ...(within(satir(no)).queryByTestId('mikro-gonder') ? ['Mikro'] : []),
   ...DUGMELER.filter(t => within(satir(no)).queryByTitle(t)),
@@ -140,17 +141,21 @@ describe('rol ve görünen duruma göre düğmeler', () => {
   const DUZENLENEN = ['S-TASLAK', 'S-ESKI', 'S-BEKLIYOR', 'S-INCELEME', 'S-RED', 'S-ONAYLIIPTAL', 'S-IPTAL'];
   const IPTAL_EDILEN = ['S-TASLAK', 'S-ESKI', 'S-BEKLIYOR', 'S-INCELEME', 'S-ONAYLI', 'S-GECILDI', 'S-DIGER'];
   const ONAYSIZ = ['S-TASLAK', 'S-ESKI', 'S-DIGER'];
-  const ONAYLI = ['S-ONAYLI', 'S-GECILDI', 'S-TESLIM'];
+  // S-TESLIM stok girişi kaydı olmayan eski teslimdir (geri alınamaz); S-KAYITLI'nın kaydı vardır.
+  const ONAYLI = ['S-ONAYLI', 'S-GECILDI', 'S-TESLIM', 'S-KAYITLI'];
+  const GERI_ALINAN = ['S-GECILDI', 'S-KAYITLI'];
+  const MATRIS: typeof SATIRLAR = [...SATIRLAR, ['S-KAYITLI', 'Teslim Alındı', 'approved', 'Teslim Alındı']];
 
   it.each([...acan, UserRole.Accounting])('%s', async rol => {
     await ciz({ rol });
-    await yayinla(HEPSI);
-    for (const [no, , , metni] of SATIRLAR) {
+    await yayinla([...HEPSI, kayit('S-KAYITLI', 'Teslim Alındı', 'approved', STOK_KAYDI)]);
+    for (const [no, , , metni] of MATRIS) {
       expect(rozet(no), no).toBe(metni);
       expect(dugmeler(no), no).toEqual([
         ...(yazan.includes(rol) && ONAYLI.includes(no) ? ['Mikro'] : []),
         ...(yazan.includes(rol) && no === 'S-ONAYLI' ? ['Sipariş Geçildi'] : []),
         ...(yazan.includes(rol) && no === 'S-GECILDI' ? ['Teslim Alındı'] : []),
+        ...(yazan.includes(rol) && GERI_ALINAN.includes(no) ? ['Bir Adım Geri Al'] : []),
         ...(yazan.includes(rol) && IPTAL_EDILEN.includes(no) ? ['İptal Et'] : []),
         'İncele',
         ...(acan.includes(rol) && DUZENLENEN.includes(no) ? ['Düzenle'] : []),
@@ -335,14 +340,32 @@ describe('durum düğmeleri', () => {
     expect(veriYazimi()).toBe(0);
   });
 
-  it('«Teslim Alındı»: uç başarılıysa stok adımları koşar', async () => {
+  it('«Teslim Alındı»: uç `stokSunucuda` ile çağrılır; ekran stok, hareket ya da bayrak yazmaz', async () => {
     await ciz();
     await yayinla([kayit('S-GECILDI', 'Sipariş Edildi', 'approved')]);
     await tikla(within(satir('S-GECILDI')).getByTitle('Teslim Alındı'));
-    expect(istekler()[0][1]).toEqual({ durum: 'Teslim Alındı' });
-    expect(vi.mocked(incrementField).mock.calls).toEqual([['inventory', 'u1', 'stockLevel', 2, 0]]);
-    expect(addDoc).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(updateDoc).mock.calls.map(c => c[1])).toEqual([{ receivedApplied: true }]);
+    expect(istekler()).toEqual([['/api/satin-alma/siparis/s-gecildi/durum', { durum: 'Teslim Alındı', stokSunucuda: true }]]);
+    expect(incrementField).not.toHaveBeenCalled();
+    expect(addDoc).not.toHaveBeenCalled();
+    expect(updateDoc).not.toHaveBeenCalled();
+    expect(veriYazimi()).toBe(0);
+    expect(document.querySelector('.bg-red-600\\/95')).toBeNull();
+  });
+
+  const ADLAR = ['Kalem 1', 'Kalem 2', 'Kalem 3', 'Kalem 4', 'Kalem 5', 'Kalem 6', 'Kalem 7'];
+  it.each<['tr' | 'en', string, number, string]>([
+    ['tr', 'Teslim Alındı', 2, 'Stoka girmeyen kalemler (stok kartı yok ya da stok değeri bozuk): Kalem 1, Kalem 2'],
+    ['tr', 'Teslim Alındı', 5, 'Stoka girmeyen kalemler (stok kartı yok ya da stok değeri bozuk): Kalem 1, Kalem 2, Kalem 3, Kalem 4, Kalem 5'],
+    ['tr', 'Teslim Alındı', 7, 'Stoka girmeyen kalemler (stok kartı yok ya da stok değeri bozuk): Kalem 1, Kalem 2, Kalem 3, Kalem 4, Kalem 5 ve 2 kalem daha'],
+    ['en', 'Mark as Received', 2, 'Items not added to stock (no stock card or invalid stock value): Kalem 1, Kalem 2'],
+    ['en', 'Mark as Received', 6, 'Items not added to stock (no stock card or invalid stock value): Kalem 1, Kalem 2, Kalem 3, Kalem 4, Kalem 5 and 1 more'],
+  ])('stoka girmeyen kalemler hata türünde bildirilir (%s, %s, %i ad)', async (dil, dugme, adet, ileti) => {
+    h.authFetch.mockImplementation(async () => yanit(200, { success: true, status: 'Teslim Alındı', eslesmeyen: ADLAR.slice(0, adet) }));
+    await ciz({ dil });
+    await yayinla([kayit('S-GECILDI', 'Sipariş Edildi', 'approved')]);
+    await tikla(within(satir('S-GECILDI')).getByTitle(dugme));
+    expect(screen.getByText(ileti).className).toContain('bg-red-600');
+    expect(veriYazimi()).toBe(0);
   });
 
   it('«Teslim Alındı»: stoku girilmiş kayıtta stok ikinci kez yazılmaz', async () => {
@@ -386,6 +409,85 @@ describe('durum düğmeleri', () => {
     await yayinla([]);
     await tikla(screen.getByRole('button', { name: 'İptal Et' }));
     expect(h.authFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('bir adım geri al', () => {
+  const gecildi = () => kayit('S-GECILDI', 'Sipariş Edildi', 'approved');
+  const teslim = () => kayit('S-KAYITLI', 'Teslim Alındı', 'approved', STOK_KAYDI);
+  const geriAlDugmesi = (no: string, ad = 'Bir Adım Geri Al') => within(satir(no)).getByTitle(ad);
+  const STOK_TR = ' Bu siparişin stok girişi de geri alınır. Mikro\'ya bağlı ürünlerde stok bir sonraki eşitlemede Mikro\'daki değere döner.';
+  const STOK_EN = ' The stock entry for this order will also be reversed. For products linked to Mikro, stock returns to the Mikro value at the next sync.';
+
+  it.each<['tr' | 'en', () => Kayit, string, string, string, string, string, string]>([
+    ['tr', gecildi, 'S-GECILDI', 'Bir Adım Geri Al', 'Adımı Geri Al', 'S-GECILDI numaralı sipariş «Onaylandı» durumuna geri alınacak.', 'Geri Al', 'Vazgeç'],
+    ['tr', teslim, 'S-KAYITLI', 'Bir Adım Geri Al', 'Adımı Geri Al', `S-KAYITLI numaralı sipariş «Sipariş Edildi» durumuna geri alınacak.${STOK_TR}`, 'Geri Al', 'Vazgeç'],
+    ['en', gecildi, 'S-GECILDI', 'Undo Last Step', 'Undo Step', 'Order S-GECILDI will be moved back to "Approved".', 'Undo', 'Cancel'],
+    ['en', teslim, 'S-KAYITLI', 'Undo Last Step', 'Undo Step', `Order S-KAYITLI will be moved back to "Ordered".${STOK_EN}`, 'Undo', 'Cancel'],
+  ])('pencere metinleri (%s, %#); «Vazgeç» istek atmaz', async (dil, satiri, no, dugme, baslik, ileti, onayla, vazgec) => {
+    await ciz({ dil });
+    await yayinla([satiri()]);
+    await tikla(geriAlDugmesi(no, dugme));
+    expect(screen.getByRole('heading', { name: baslik })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: baslik }).nextElementSibling?.textContent).toBe(ileti);
+    expect(screen.getByRole('button', { name: onayla })).toBeInTheDocument();
+    await tikla(screen.getByRole('button', { name: vazgec }));
+    expect(h.authFetch).not.toHaveBeenCalled();
+    expect(veriYazimi()).toBe(0);
+  });
+
+  it.each<[() => Kayit, string, string]>([[gecildi, 'S-GECILDI', 'Beklemede'], [teslim, 'S-KAYITLI', 'Sipariş Edildi']])(
+    'onaylanınca istek `geriAl` ile gider (%#); ekran veri yazmaz', async (satiri, no, hedef) => {
+      await ciz({ rol: UserRole.Purchasing });
+      await yayinla([satiri()]);
+      await tikla(geriAlDugmesi(no));
+      await tikla(screen.getByRole('button', { name: 'Geri Al' }));
+      expect(istekler()).toEqual([[`/api/satin-alma/siparis/${no.toLowerCase()}/durum`, { durum: hedef, geriAl: true }]]);
+      expect(veriYazimi()).toBe(0);
+      expect(document.querySelector('.bg-red-600\\/95')).toBeNull();
+    });
+
+  it.each<[string, () => Kayit[]]>([
+    ['satır listeden silinir', () => []],
+    ['satır bir adım ileri gider (hedef yeniden hesaplanmaz)', () => [kayit('S-GECILDI', 'Teslim Alındı', 'approved', STOK_KAYDI)]],
+    ['satır zaten geri alınmıştır', () => [kayit('S-GECILDI', 'Beklemede', 'approved')]],
+    ['onay bağı düşer', () => [kayit('S-GECILDI', 'Sipariş Edildi')]],
+  ])('pencere açıkken %s: istek yok, bildirim görünür', async (_ad, sonraki) => {
+    await ciz();
+    await yayinla([gecildi()]);
+    await tikla(geriAlDugmesi('S-GECILDI'));
+    await yayinla(sonraki());
+    await tikla(screen.getByRole('button', { name: 'Geri Al' }));
+    expect(h.authFetch).not.toHaveBeenCalled();
+    expect(screen.getByText('Sipariş bu sırada değişti.').className).toContain('bg-red-600');
+  });
+
+  it('uçuşta o satırın düğmeleri pasif; öbür satır açık', async () => {
+    let coz: (v: unknown) => void = () => {};
+    h.authFetch.mockImplementation(() => new Promise(r => { coz = r; }));
+    await ciz();
+    await yayinla([gecildi(), teslim()]);
+    const d = geriAlDugmesi('S-GECILDI');
+    await tikla(d);
+    await tikla(screen.getByRole('button', { name: 'Geri Al' }));
+    expect(d).toBeDisabled();
+    expect(within(satir('S-GECILDI')).getByTitle('Teslim Alındı')).toBeDisabled();
+    expect(within(satir('S-GECILDI')).getByTitle('İptal Et')).toBeDisabled();
+    expect(geriAlDugmesi('S-KAYITLI')).not.toBeDisabled();
+    await act(async () => { coz(yanit(200, { success: true, status: 'Beklemede' })); });
+    await bekle();
+    expect(d).not.toBeDisabled();
+    expect(h.authFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('uç başarısızsa sunucunun iletisi görünür', async () => {
+    h.authFetch.mockImplementation(async () => yanit(409, { success: false, error: 'Stok kartı bulunamadı; teslim geri alınamadı.' }));
+    await ciz();
+    await yayinla([teslim()]);
+    await tikla(geriAlDugmesi('S-KAYITLI'));
+    await tikla(screen.getByRole('button', { name: 'Geri Al' }));
+    expect(screen.getByText('Stok kartı bulunamadı; teslim geri alınamadı.').className).toContain('bg-red-600');
+    expect(veriYazimi()).toBe(0);
   });
 });
 

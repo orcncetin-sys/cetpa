@@ -234,10 +234,10 @@ export const SUNUCU_TURETILEN_ALANLAR: ReadonlyMap<string, readonly string[]> = 
  * (gövdeden düşürme, yazım anı SQL koruması, pgShim, artırma reddi — hepsi tenantErisim.sunucuTuretilenAlanlar'dan), ama yalnız
  * KENDİ koleksiyonunda. Ayrı harita: buradaki adlar (`status`, `items` …) başka koleksiyonlarda da geçen genel adlardır; öbür
  * haritanın anahtarları artırma yasağını BÜTÜN koleksiyonlara yayar (server.ts SAHIPLIK_ALANLARI).
- *   • `purchaseOrders`: sipariş onay talebiyle birlikte doğar; durum, onay bağı, içerik ve tekrar anahtarı sunucunundur.
+ *   • `purchaseOrders`: sipariş onay talebiyle birlikte doğar; durum, onay bağı, içerik, tekrar anahtarı ve teslim / geri alma izi sunucunundur.
  */
 export const KOLEKSIYON_SUNUCU_ALANLARI: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
-  ['purchaseOrders', ['status', 'onay', 'items', 'totalAmount', 'supplier', 'supplierId', 'mikroCariKod', 'orderNumber', 'istekKimligi', 'istekOzeti', 'katkiUidler']],
+  ['purchaseOrders', ['status', 'onay', 'items', 'totalAmount', 'supplier', 'supplierId', 'mikroCariKod', 'orderNumber', 'istekKimligi', 'istekOzeti', 'katkiUidler', 'receivedApplied', 'stokGirisi', 'geriAlmalar']],
 ]);
 
 /**

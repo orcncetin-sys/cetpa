@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const authFetch = vi.hoisted(() => vi.fn());
 vi.mock('./authFetch', () => ({ authFetch }));
 
-import { siparisAc, siparisGuncelle, siparisDurumu, siparisGovdesi, type SiparisGirdisi } from './satinAlmaIstemcisi';
-import { SatinAlmaSiparisGovdesi, SatinAlmaGuncellemeGovdesi } from '../server/schemas';
+import { siparisAc, siparisGuncelle, siparisDurumu, siparisGeriAl, siparisGovdesi, type SiparisGirdisi } from './satinAlmaIstemcisi';
+import { SatinAlmaSiparisGovdesi, SatinAlmaGuncellemeGovdesi, SatinAlmaDurumGovdesi } from '../server/schemas';
 
 const yanit = (kod: number, govde: unknown): Response => new Response(typeof govde === 'string' ? govde : JSON.stringify(govde), { status: kod });
 const istek = (i = 0): [string, RequestInit | undefined] => authFetch.mock.calls[i] as [string, RequestInit | undefined];
@@ -69,12 +69,38 @@ describe('istek biçimi', () => {
     expect(istek()[0]).toBe('/api/satin-alma/siparis/po1/durum');
     expect(govdesi()).toStrictEqual({ durum: 'Sipariş Edildi' });
   });
+  it('siparisDurumu teslimde `stokSunucuda` yollar; iptalde yollamaz; gövdeler gerçek şemadan geçer', async () => {
+    authFetch.mockImplementation(async () => yanit(200, { success: true, status: 'Teslim Alındı' }));
+    await siparisDurumu('po1', 'Teslim Alındı');
+    await siparisDurumu('po1', 'İptal Edildi');
+    expect(govdesi(0)).toStrictEqual({ durum: 'Teslim Alındı', stokSunucuda: true });
+    expect(govdesi(1)).toStrictEqual({ durum: 'İptal Edildi' });
+    for (const i of [0, 1]) expect(SatinAlmaDurumGovdesi.safeParse(govdesi(i)).success).toBe(true);
+  });
+  it.each(['Beklemede', 'Sipariş Edildi'] as const)('siparisGeriAl (%s): aynı uç, gövde TAM `{ durum, geriAl: true }`', async hedef => {
+    authFetch.mockResolvedValue(yanit(200, { success: true, status: hedef }));
+    await expect(siparisGeriAl('a/b', hedef)).resolves.toStrictEqual({ ok: true, status: hedef });
+    expect(istek()[0]).toBe('/api/satin-alma/siparis/a%2Fb/durum');
+    expect(istek()[1]?.method).toBe('POST');
+    expect(govdesi()).toStrictEqual({ durum: hedef, geriAl: true });
+    expect(SatinAlmaDurumGovdesi.safeParse(govdesi()).success).toBe(true);
+  });
+  it('`eslesmeyen` dolu metin dizisiyse sonuca girer', async () => {
+    authFetch.mockResolvedValue(yanit(200, { success: true, status: 'Teslim Alındı', eslesmeyen: ['Örnek Ürün'] }));
+    await expect(siparisDurumu('po1', 'Teslim Alındı')).resolves.toStrictEqual({ ok: true, status: 'Teslim Alındı', eslesmeyen: ['Örnek Ürün'] });
+  });
+  it.each<[string, unknown]>([['alan yok', undefined], ['boş dizi', []], ['metin', 'Örnek'], ['metin olmayan öğe', ['Örnek', 3]], ['null', null]])(
+    '`eslesmeyen` %s: alan HİÇ yok, sonuç başarılı', async (_ad, eslesmeyen) => {
+      authFetch.mockResolvedValue(yanit(200, { success: true, status: 'Teslim Alındı', eslesmeyen }));
+      await expect(siparisDurumu('po1', 'Teslim Alındı')).resolves.toStrictEqual({ ok: true, status: 'Teslim Alındı' });
+    });
 });
 
 const ISLEVLER = [
   ['siparisAc', () => siparisAc({ ...GOVDE, istekKimligi: KIMLIK }), 'Sipariş açılamadı.', { success: true, id: 'po1', talepId: 't1' }],
   ['siparisGuncelle', () => siparisGuncelle('po1', GOVDE), 'Sipariş güncellenemedi.', { success: true, id: 'po1' }],
   ['siparisDurumu', () => siparisDurumu('po1', 'İptal Edildi'), 'Sipariş durumu değiştirilemedi.', { success: true }],
+  ['siparisGeriAl', () => siparisGeriAl('po1', 'Beklemede'), 'Sipariş durumu değiştirilemedi.', { success: true }],
 ] as const;
 
 describe.each(ISLEVLER)('%s — hata yolları (asla fırlatmaz)', (_ad, cagir, sabit, eksik) => {
