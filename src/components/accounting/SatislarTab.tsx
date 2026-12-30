@@ -11,8 +11,11 @@ import { kirilimSirala, type SatisKpi, type SatisKaydi, type SatisCiftSayimOzeti
 import { ac } from '../../i18n/accounting';
 import { faturasizEtiketi } from '../../utils/durumEtiketi';
 import { op } from '../../i18n/orders';
+import { siparisTarih } from '../../utils/siparis';
+import { type MfIkizAlanlari } from '../../utils/pano/mikroBirlesim';
+import { type MikroFaturaDetayVerisi } from '../MikroFaturaDetay';
 
-type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
+type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string; onClick?: () => void }[]; total?: string };
 type MikroSatisRow = MikroFatura & { musteri: string };
 type SatisSortKey = 'customerName' | 'totalPrice' | 'date' | 'faturali' | 'kdvOran';
 
@@ -42,14 +45,34 @@ interface SatislarTabProps {
   satisSortDir: 'asc' | 'desc';
   toggleSatisSort: (key: SatisSortKey) => void;
   displayedSatis: Order[];
+  /** Siparişin Mikro faturası (pencere nesnesi); bulunamazsa null. Verilmezse sipariş satırı tıklanmaz. */
+  siparisFaturasi?: (o: MfIkizAlanlari & { ettn?: unknown }) => MikroFaturaDetayVerisi | null;
+  /** Fatura Detayı'nı açar; verilmezse HİÇBİR satır tıklanmaz. */
+  onFaturaAc?: (f: MikroFaturaDetayVerisi) => void;
 }
 
 export default function SatislarTab({
   t, currentLanguage, satisKayitlari, setDrillDown, formatConv, kpiCurrency, setKpiCurrency,
   satisKaynak, setSatisKaynak, satisOzet, mikroDahil,
   mikroSatisSatirlari, satisCiftSayim, satisKaynaksizNotu = null, satisSearch, setSatisSearch, satisYil, setSatisYil,
-  satisSortKey, satisSortDir, toggleSatisSort, displayedSatis,
+  satisSortKey, satisSortDir, toggleSatisSort, displayedSatis, siparisFaturasi, onFaturaAc,
 }: SatislarTabProps) {
+  // Satırdan Fatura Detayı (ST1, ST2, ST5): fatura bulunamazsa / pencere bağlanmadıysa tıklama YOK (imleç ve ipucu da yok).
+  const faturaTiklamasi = (f: MikroFaturaDetayVerisi | null | undefined) => (onFaturaAc && f ? () => onFaturaAc(f) : undefined);
+  const mikroPencere = (f: MikroSatisRow): MikroFaturaDetayVerisi => ({ ...f, uuid: f.uuid, belgeNo: f.belgeNo });
+  const mikroKimlikten = new Map(mikroSatisSatirlari.map(f => [f.id, f]));
+  /** Ayrıntı listesi kaydının tıklama alanı: Mikro kaydı KENDİ faturasını (kimlikten), sipariş kaydı bulunan faturayı açar. */
+  const kayitTiklamasi = (o: SatisKaydi) => {
+    if (!onFaturaAc) return {};
+    const kendi = o.mikroFaturaKimligi === undefined ? undefined : mikroKimlikten.get(o.mikroFaturaKimligi);
+    const onClick = faturaTiklamasi(kendi ? mikroPencere(kendi) : siparisFaturasi?.(o));
+    return onClick ? { onClick } : {};
+  };
+  /** Ayrıntı listesinin alt satırı (ST6): Mikro kaydında faturanın tarihi, siparişte kayıttaki sipariş tarihi; yoksa boş. */
+  const altTarih = (o: SatisKaydi) => {
+    const tarih = o.mikroFaturaKimligi === undefined ? siparisTarih(o) : mikroKimlikten.get(o.mikroFaturaKimligi)?.tarih;
+    return tarih ? tarihYaz(tarih) : '';
+  };
   // Bilinmeyen tutar 0 DEĞİL bilinmiyordur (CLAUDE.md): drill-down satırında '—',
   // kart toplamında `ekranTutari` (hiç bilinen yoksa '—', kısmi toplam + "N kayıt tutarsız").
   const tutarConv = (v: unknown) => formatConv(bilinenSayi(v) ? Number(v) : NaN);
@@ -79,7 +102,7 @@ export default function SatislarTab({
       {/* KPI Cards Row 1 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {/* Toplam Sipariş — count, no currency toggle */}
-        <button onClick={() => setDrillDown({ title: oc(currentLanguage).tum_siparisler, rows: satisKayitlari.map((o) => ({ label: o.customerName || '—', sub: o.syncedAt ? tarihYaz(o.syncedAt) : '', badge: faturasizEtiketi(o, currentLanguage) ?? op(currentLanguage).faturali_rozet, badgeColor: faturasizEtiketi(o, currentLanguage) === null ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400', value: tutarConv(o.totalPrice) })), total: notlu(satisOzet.ciro, formatConv) })} className="apple-card p-4 text-left cursor-pointer flex flex-col justify-between">
+        <button onClick={() => setDrillDown({ title: oc(currentLanguage).tum_siparisler, rows: satisKayitlari.map((o) => ({ label: o.customerName || '—', sub: altTarih(o), badge: faturasizEtiketi(o, currentLanguage) ?? op(currentLanguage).faturali_rozet, badgeColor: faturasizEtiketi(o, currentLanguage) === null ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400', value: tutarConv(o.totalPrice), ...kayitTiklamasi(o) })), total: notlu(satisOzet.ciro, formatConv) })} className="apple-card p-4 text-left cursor-pointer flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 rounded-xl bg-brand/10 flex items-center justify-center">
               <ShoppingCart size={15} className="text-brand" />
@@ -103,7 +126,7 @@ export default function SatislarTab({
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mt-1">Toplam Ciro{mikroDahil && satisOzet.mikro.ciro.toplam > 0 ? (oc(currentLanguage).mikro_dahil) : ''}</p>
         </div>
         {/* Faturalı / Faturasız — count, no currency toggle */}
-        <button onClick={() => setDrillDown({ title: ac(currentLanguage).faturali_siparisler, rows: satisKayitlari.filter((o) => o.faturali).map((o) => ({ label: o.customerName || '—', sub: o.syncedAt ? tarihYaz(o.syncedAt) : '', badge: faturasizEtiketi(o, currentLanguage) ?? op(currentLanguage).faturali_rozet, badgeColor: faturasizEtiketi(o, currentLanguage) === null ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400', value: tutarConv(o.totalPrice) })), total: notlu(satisOzet.faturaliCiro, formatConv) })} className="apple-card p-4 text-left cursor-pointer flex flex-col justify-between">
+        <button onClick={() => setDrillDown({ title: ac(currentLanguage).faturali_siparisler, rows: satisKayitlari.filter((o) => o.faturali).map((o) => ({ label: o.customerName || '—', sub: altTarih(o), badge: faturasizEtiketi(o, currentLanguage) ?? op(currentLanguage).faturali_rozet, badgeColor: faturasizEtiketi(o, currentLanguage) === null ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400', value: tutarConv(o.totalPrice), ...kayitTiklamasi(o) })), total: notlu(satisOzet.faturaliCiro, formatConv) })} className="apple-card p-4 text-left cursor-pointer flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 rounded-xl bg-blue-100 flex items-center justify-center">
               <FileText size={15} className="text-blue-600" />
@@ -131,7 +154,7 @@ export default function SatislarTab({
       {/* KPI Cards Row 2 */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         {/* Faturalı Ciro */}
-        <div onClick={() => setDrillDown({ title: ac(currentLanguage).faturali_ciro_detayi, rows: satisKayitlari.filter((o) => o.faturali).map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice) })), total: notlu(satisOzet.faturaliCiro, formatConv) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
+        <div onClick={() => setDrillDown({ title: ac(currentLanguage).faturali_ciro_detayi, rows: satisKayitlari.filter((o) => o.faturali).map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice), ...kayitTiklamasi(o) })), total: notlu(satisOzet.faturaliCiro, formatConv) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 rounded-xl bg-green-100 flex items-center justify-center">
               <CheckCircle size={15} className="text-green-600" />
@@ -143,7 +166,7 @@ export default function SatislarTab({
           <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mt-1">Faturalı Ciro{mikroDahil && satisOzet.mikro.ciro.toplam > 0 ? (oc(currentLanguage).mikro_dahil) : ''}</p>
         </div>
         {/* Faturasız Ciro */}
-        <div onClick={() => setDrillDown({ title: ac(currentLanguage).faturasiz_ciro_detayi, rows: satisKayitlari.filter((o) => !o.faturali).map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice) })), total: notlu(satisOzet.faturasizCiro, formatConv) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
+        <div onClick={() => setDrillDown({ title: ac(currentLanguage).faturasiz_ciro_detayi, rows: satisKayitlari.filter((o) => !o.faturali).map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice), ...kayitTiklamasi(o) })), total: notlu(satisOzet.faturasizCiro, formatConv) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center">
               <FileText size={15} className="text-gray-500" />
@@ -158,7 +181,7 @@ export default function SatislarTab({
         {/* Ortalama TÜRETİLEN sayıdır (tamTutar kapısı, modülde): adet 0 ya da bir kaydın
             tutarı bile bilinmiyorsa '—' — "₺0 ortalama" sahte kesinliktir. Kart yalnız Cetpa
             siparişlerini, drill-down toplamı Mikro dahil kayıtları ortalar (kaynak paritesi). */}
-        <div onClick={() => setDrillDown({ title: ac(currentLanguage).ortalama_siparis_analizi, rows: satisKayitlari.map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice) })), total: satisOzet.kayitOrtalamasi === null ? '—' : formatConv(satisOzet.kayitOrtalamasi) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
+        <div onClick={() => setDrillDown({ title: ac(currentLanguage).ortalama_siparis_analizi, rows: satisKayitlari.map((o) => ({ label: o.customerName || '—', value: tutarConv(o.totalPrice), ...kayitTiklamasi(o) })), total: satisOzet.kayitOrtalamasi === null ? '—' : formatConv(satisOzet.kayitOrtalamasi) })} role="button" tabIndex={0} className="apple-card p-4 cursor-pointer flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <div className="w-8 h-8 rounded-xl bg-brand/10 flex items-center justify-center">
               <BarChart3 size={15} className="text-brand" />
@@ -272,11 +295,14 @@ export default function SatislarTab({
             <tbody>
               {satisKaynak !== 'mikro' && displayedSatis.length === 0 && mikroSatisSatirlari.length === 0 &&
                 <tr><td colSpan={5} className="text-center py-8 text-gray-400">{t.noRecords}</td></tr>}
-              {satisKaynak !== 'mikro' && displayedSatis.map((o) => (
-                <tr key={o.id} className="border-b border-gray-50 hover:bg-gray-50">
+              {satisKaynak !== 'mikro' && displayedSatis.map((o) => {
+                const tikla = onFaturaAc ? faturaTiklamasi(siparisFaturasi?.(o)) : undefined;
+                return (
+                <tr key={o.id} onClick={tikla} title={tikla ? ac(currentLanguage).detay_ve_xml_pdf_icin_tiklayin : undefined}
+                  className={`border-b border-gray-50 hover:bg-gray-50${tikla ? ' cursor-pointer' : ''}`}>
                   <td className="py-2.5 px-3 font-medium text-gray-800">{o.customerName}</td>
                   <td className="py-2.5 px-3 text-gray-500 hidden sm:table-cell text-xs">
-                    {tarihYaz(o.syncedAt)}
+                    {tarihYaz(siparisTarih(o))}
                   </td>
                   <td className="py-2.5 px-3 text-right font-semibold">{formatTRY(o.totalPrice)}</td>
                   <td className="py-2.5 px-3 text-center">
@@ -290,12 +316,16 @@ export default function SatislarTab({
                   {/* Oranı bilinmeyen sipariş '%0' değil '—' (sahte kesinlik). */}
                   <td className="py-2.5 px-3 text-center text-xs text-gray-500 hidden sm:table-cell">{bilinenSayi(o.kdvOran) ? `%${o.kdvOran}` : '—'}</td>
                 </tr>
-              ))}
+                );
+              })}
               {/* Mikro satış faturaları — Cetpa satırlarından rozetle ayrılır.
                   Cetpa'dan Mikro'ya gönderilmiş olanlar mükerrer sayılmasın diye
                   mikroEvrakNo eşleşmesiyle zaten elenmiş durumda. */}
-              {satisKaynak !== 'cetpa' && mikroSatisSatirlari.map(f => (
-                <tr key={`mikro-${f.id}`} className="border-b border-gray-50 hover:bg-blue-50/40 bg-blue-50/20">
+              {satisKaynak !== 'cetpa' && mikroSatisSatirlari.map(f => {
+                const tikla = faturaTiklamasi(mikroPencere(f));
+                return (
+                <tr key={`mikro-${f.id}`} onClick={tikla} title={tikla ? ac(currentLanguage).detay_ve_xml_pdf_icin_tiklayin : undefined}
+                  className={`border-b border-gray-50 hover:bg-blue-50/40 bg-blue-50/20${tikla ? ' cursor-pointer' : ''}`}>
                   <td className="py-2.5 px-3 font-medium text-gray-800">
                     {f.musteri}
                     <span className="ml-1.5 text-[9px] font-bold bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded-full align-middle">MİKRO</span>
@@ -310,7 +340,8 @@ export default function SatislarTab({
                     {formatTRY(f.kdv)}{f.oranKarma ? (ac(currentLanguage).karma) : (f.oran !== null ? ` (%${f.oran})` : '')}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

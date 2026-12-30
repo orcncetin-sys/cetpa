@@ -189,3 +189,32 @@ export function hareketSirasi(a: EkstreHareketGirdisi, b: EkstreHareketGirdisi):
   if (sb === null) return -1;
   return sb - sa;
 }
+
+/** Banka & Kasa'da hesabın GÖRÜNEN bakiyesi ve nereden geldiği. `bakiye: null` = bilinmiyor (0 değil). */
+export type GorunenBakiye =
+  | { kaynak: 'kayit'; bakiye: number | null }
+  | { kaynak: 'ekstre'; bakiye: number; tarih: string }
+  | { kaynak: 'ekstre-belirsiz' | 'birim-uyusmuyor'; bakiye: null };
+
+/**
+ * Hesap kimliği → görünen bakiye (şartname «Banka & Kasa bakiyesi ekstreden» BK1). Sıra bağlayıcıdır: ekstre satırı yoksa
+ * kayıttaki `balance`; hesabın birimi yoksa ya da ekstre satırlarından birininki farklı / yoksa bilinmiyor; son bakiye
+ * belirlenemiyorsa bilinmiyor (kayıttakine DÜŞÜLMEZ); aksi hâlde ekstrenin son bakiyesi. `tarih` SON HAREKETİN günüdür.
+ * Girdiler değiştirilmez.
+ */
+export function gorunenBakiyeler(
+  hesaplar: readonly { id: string; currency?: unknown; balance?: number | null }[],
+  hareketler: readonly (EkstreHareketGirdisi & { accountId?: unknown; currency?: unknown })[],
+): Map<string, GorunenBakiye> {
+  return new Map(hesaplar.map((hesap): [string, GorunenBakiye] => {
+    const satirlar = hareketler.filter(h => h.accountId === hesap.id);
+    const kapsam = ekstreKapsami(satirlar);
+    if (kapsam.adet === 0) return [hesap.id, { kaynak: 'kayit', bakiye: hesap.balance ?? null }];
+    // «Ekstre satırı mı» sorusu kapsamın kendisine sorulur (koşul iki yerde yazılmasın).
+    if (!hesap.currency || satirlar.some(h => h.currency !== hesap.currency && ekstreKapsami([h]).adet > 0)) {
+      return [hesap.id, { kaynak: 'birim-uyusmuyor', bakiye: null }];
+    }
+    if (kapsam.sonBakiye === null || kapsam.sonTarih === null) return [hesap.id, { kaynak: 'ekstre-belirsiz', bakiye: null }];
+    return [hesap.id, { kaynak: 'ekstre', bakiye: kapsam.sonBakiye, tarih: kapsam.sonTarih }];
+  }));
+}

@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
-  isaretliTutar, gunSinirlari, ekstreKapsami, tarihtekiBakiye, hareketSirasi, type EkstreHareketGirdisi,
+  isaretliTutar, gunSinirlari, ekstreKapsami, tarihtekiBakiye, hareketSirasi, gorunenBakiyeler, type EkstreHareketGirdisi,
 } from './ekstreHareket';
 
 /** İşaretli tutar + işlem sonrası bakiye ile ekstre satırı. */
@@ -180,5 +180,60 @@ describe('hareketSirasi', () => {
       { id: 'd', date: '2026-03-02', daySeq: 1 }, { id: 'e', date: '2026-03-02' }, { id: 'f' },
     ];
     expect([...girdi].sort(hareketSirasi).map(x => x.id)).toEqual(['d', 'c', 'b', 'e', 'a', 'f']);
+  });
+});
+
+// Şartname «Muhasebe · Banka & Kasa bakiyesi ekstreden» BK1: görünen bakiye dört durumdan biridir; sıra bağlayıcıdır.
+describe('gorunenBakiyeler', () => {
+  const satir = (accountId: string, tutar: number, bakiye: number, ek: Record<string, unknown> = {}) =>
+    ({ ...s(tutar, bakiye), accountId, currency: 'TRY', ...ek });
+  const hesap = { id: 'a', currency: 'TRY', balance: 10 };
+  const bir = (h: { id: string; currency?: unknown; balance?: number | null }, t: Parameters<typeof gorunenBakiyeler>[1]) =>
+    gorunenBakiyeler([h], t).get(h.id);
+
+  it('ekstre satırı olmayan farklı birimli satır ekstreli hesabın bakiyesini etkilemez', () => {
+    const t = [satir('a', 100, 1100), satir('a', 5, 9, { source: 'mikro', currency: 'USD' })];
+    expect(bir(hesap, t)).toEqual({ kaynak: 'ekstre', bakiye: 1100, tarih: '2026-03-02' });
+  });
+  it('1: ekstre satırı yok → kayıttaki bakiye; Mikro / elle satır ve bakiyesiz satır ekstre satırı sayılmaz', () => {
+    const t = [
+      satir('a', 100, 1100, { source: 'mikro' }),
+      satir('a', 100, 1200, { source: undefined }),
+      { accountId: 'a', date: '2026-03-02', amount: 5, type: 'credit', source: 'import', currency: 'USD' },
+    ];
+    expect(bir(hesap, t)).toEqual({ kaynak: 'kayit', bakiye: 10 });
+    expect(bir({ id: 'a', currency: 'TRY' }, [])).toEqual({ kaynak: 'kayit', bakiye: null });
+    expect(bir({ id: 'a', currency: 'TRY', balance: null }, [])).toEqual({ kaynak: 'kayit', bakiye: null });
+  });
+  it('1: ekstresiz ve birimsiz hesap da kayıttan okunur', () => {
+    expect(bir({ id: 'a', balance: 7 }, [])).toEqual({ kaynak: 'kayit', bakiye: 7 });
+  });
+  it('2: ekstre bakiyesi ve son hareket tarihi', () => {
+    const t = [satir('a', 100, 1100), satir('a', 50, 1150, { date: '2026-03-05' })];
+    expect(bir(hesap, t)).toEqual({ kaynak: 'ekstre', bakiye: 1150, tarih: '2026-03-05' });
+  });
+  it('3: son bakiye belirlenemiyor → bilinmiyor; kayıttaki bakiyeye düşülmez', () => {
+    expect(bir(hesap, [satir('a', 100, 1100), satir('a', 100, 5000)])).toEqual({ kaynak: 'ekstre-belirsiz', bakiye: null });
+  });
+  it('4: satırlardan birinin birimi farklı ya da yok; hesabın birimi yok', () => {
+    const uyusmuyor = { kaynak: 'birim-uyusmuyor', bakiye: null };
+    expect(bir(hesap, [satir('a', 100, 1100), satir('a', 50, 1150, { date: '2026-03-05', currency: 'USD' })])).toEqual(uyusmuyor);
+    expect(bir(hesap, [satir('a', 100, 1100, { currency: undefined })])).toEqual(uyusmuyor);
+    expect(bir({ id: 'a', balance: 10 }, [satir('a', 100, 1100)])).toEqual(uyusmuyor);
+    expect(bir({ id: 'a', balance: 10 }, [satir('a', 100, 1100, { currency: undefined })])).toEqual(uyusmuyor);
+  });
+  it('sıra: birim farklı ve zincir kopuk → «birim-uyusmuyor»', () => {
+    const t = [satir('a', 100, 1100, { currency: 'USD' }), satir('a', 100, 5000, { currency: 'USD' })];
+    expect(bir(hesap, t)?.kaynak).toBe('birim-uyusmuyor');
+  });
+  it('başka hesabın satırı karışmaz; her hesap için bir sonuç; girdi değişmez', () => {
+    const hesaplar = [hesap, { id: 'b', currency: 'TRY', balance: 20 }];
+    const t = [satir('b', 100, 2100), satir('yok', 100, 9000, { currency: 'USD' })];
+    const once = structuredClone({ hesaplar, t });
+    const sonuc = gorunenBakiyeler(hesaplar, t);
+    expect(sonuc.get('a')).toEqual({ kaynak: 'kayit', bakiye: 10 });
+    expect(sonuc.get('b')).toEqual({ kaynak: 'ekstre', bakiye: 2100, tarih: '2026-03-02' });
+    expect(sonuc.size).toBe(2);
+    expect({ hesaplar, t }).toEqual(once);
   });
 });

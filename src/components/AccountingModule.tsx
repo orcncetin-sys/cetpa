@@ -7,7 +7,7 @@ import { bilinenSayi, ekranTutari, sayiSirala, tamTutar } from '../utils/para';
 import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari as mikroSatisSatirlariHesapla,
   cetpaSatisSatirlari, satisKayitlari as satisKayitlariHesapla, satisKpi,
-  satisIkizAnahtarlari, satisYerelListesi, satisCiftSayimOzeti, satisKaynaksizDisi,
+  satisIkizAnahtarlari, satisYerelListesi, satisCiftSayimOzeti, satisKaynaksizDisi, siparisFaturasi,
 } from '../utils/muhasebe/satislar';
 import { faturaTutarlari, mikroFaturaSatirlari as mikroFaturaSatirlariHesapla } from '../utils/muhasebe/faturalar';
 import { mikroMizanSatirlari, mizanHesapla, fisDogrula } from '../utils/muhasebe/mizan';
@@ -15,6 +15,7 @@ import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizD
 import { kdvDonemi } from '../utils/muhasebe/kdvBeyan';
 import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { bankaKayitGovdesi, dovizBakiyeleri, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
+import { gorunenBakiyeler } from '../utils/muhasebe/ekstreHareket';
 import { mikroCarileriAyir, bakiyeliCariKodlari, cariKarsilastirici, cariEslesir, cariKodu, musteridenTedarikci } from '../utils/muhasebe/cariImport';
 // Hesap tek kaynakta (utils/muhasebe/isletmeSermayesi.ts) — ön-doldurmanın alacak süzgeci (odemeTakipli)
 // ve stok değeri (depoDeger.depoToplamlari) artık oradan gelir; bu dosyada kopya yok.
@@ -324,7 +325,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // DrillDown modal
   const [drillDown, setDrillDown] = useState<{
     title: string;
-    rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[];
+    /** `onClick` yalnız Satışlar'ın kayıt listelerinde gelir (satırdan Fatura Detayı, ST5). */
+    rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string; onClick?: () => void }[];
     total?: string;
   } | null>(null);
 
@@ -1457,8 +1459,10 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   // KPI computations — Hesap tek kaynakta (utils/muhasebe/bankaHesap.ts dovizBakiyeleri):
-  // bakiyesi bilinmeyen (DB'de null/sayı olmayan) hesap toplama girmez, sayılır; hiç bilinen yoksa NaN → paraYaz '—'.
-  const bankaBakiyeleri = dovizBakiyeleri(bankAccounts);
+  // bakiyesi bilinmeyen hesap toplama girmez, sayılır; hiç bilinen yoksa NaN → paraYaz '—'. Toplam, sayaç ve «Bakiye»
+  // sıralaması GÖRÜNEN bakiyeden okur (ekstreHareket.gorunenBakiyeler: ekstresi olan hesapta ekstreden, yoksa kayıttan).
+  const gorunenBakiye = gorunenBakiyeler(bankAccounts, bankTransactions);
+  const bankaBakiyeleri = dovizBakiyeleri(bankAccounts.map(a => ({ currency: a.currency, balance: gorunenBakiye.get(a.id)?.bakiye })));
   const tryBalance = ekranTutari(bankaBakiyeleri.TRY);
   const usdBalance = ekranTutari(bankaBakiyeleri.USD);
   const eurBalance = ekranTutari(bankaBakiyeleri.EUR);
@@ -1475,6 +1479,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       return !q || alanMetni(a.bankName).toLowerCase().includes(q) || alanMetni(a.accountHolder).toLowerCase().includes(q) || alanMetni(a.iban).toLowerCase().includes(q) || alanMetni(a.accountType).toLowerCase().includes(q);
     })
     .sort((a, b) => {
+      // Bakiye: görünen değer; bilinmeyen her iki yönde de SONDA (para.sayiSirala).
+      if (bankSortKey === 'balance') return sayiSirala(gorunenBakiye.get(a.id)?.bakiye, gorunenBakiye.get(b.id)?.bakiye, bankSortDir === 'desc');
       const av = a[bankSortKey] ?? '';
       const bv = b[bankSortKey] ?? '';
       const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'tr');
@@ -1589,6 +1595,12 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // drill-down için orders şekline çevrilir (orders BOŞ olduğu için detaylar
   // "Kayıt bulunamadı" gösteriyordu — 2026-08-02).
   const satisKayitlari = satisKayitlariHesapla(satisYerel, mikroSatisSatirlari, mikroDahil);
+  // Sipariş satırından Fatura Detayı (ST2/ST3): eşleştirme SÜZÜLMEMİŞ fatura listesinde (yıl / arama süzgeci satırı
+  // tıklanamaz yapmasın); pencere nesnesi Faturalar sekmesininkiyle aynı biçimde.
+  const satisSiparisFaturasi = (o: Parameters<typeof siparisFaturasi>[0]): MikroFaturaDetayVerisi | null => {
+    const f = siparisFaturasi(o, mikroFaturalar);
+    return f ? { ...f, musteri: cariAdMap.get(f.cariKod) || f.cariKod || '—', belgeNo: f.belgeNo } : null;
+  };
 
   // Satışlar computed — hesap tek kaynakta (utils/muhasebe/satislar.cetpaSatisSatirlari):
   // arama tr-TR küçük harf, bilinmeyen tutar/oran/tarih her iki yönde de sona.
@@ -2046,6 +2058,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           satisSearch={satisSearch} setSatisSearch={setSatisSearch} satisYil={satisYil} setSatisYil={setSatisYil}
           satisSortKey={satisSortKey} satisSortDir={satisSortDir} toggleSatisSort={toggleSatisSort}
           displayedSatis={displayedSatis}
+          siparisFaturasi={satisSiparisFaturasi} onFaturaAc={setFaturaDetay}
         />
       )}
 
@@ -2388,7 +2401,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
                   <table className="apple-table">
                     <tbody>
                       {drillDown.rows.map((row, i) => (
-                        <tr key={i} className="border-b border-gray-50 hover:bg-gray-50">
+                        <tr key={i} onClick={row.onClick} title={row.onClick ? ac(currentLanguage).detay_ve_xml_pdf_icin_tiklayin : undefined}
+                          className={`border-b border-gray-50 hover:bg-gray-50${row.onClick ? ' cursor-pointer' : ''}`}>
                           <td className="py-2.5 px-5">
                             <div className="font-medium text-gray-800">{row.label}</div>
                             {row.sub && <div className="text-xs text-gray-400">{row.sub}</div>}
@@ -2501,6 +2515,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           fatura={faturaDetay}
           currentLanguage={currentLanguage}
           onClose={() => setFaturaDetay(null)}
+          // Satışlar ayrıntı listesinden açıldıysa pencere listenin (z-[70]) üstünde durur; liste kapanmaz.
+          listeUstunde={drillDown !== null}
         />
       )}
 

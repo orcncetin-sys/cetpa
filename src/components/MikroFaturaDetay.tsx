@@ -73,6 +73,8 @@ interface Props {
   fatura: MikroFaturaDetayVerisi;
   currentLanguage: string;
   onClose: () => void;
+  /** Açık bir ayrıntı listesinin (z-[70]) üstünden açılıyorsa true; verilmezse bugünkü katman. */
+  listeUstunde?: boolean;
 }
 
 const tl = (n: number) => paraYaz(n);
@@ -85,7 +87,7 @@ interface OdemeAyrintisi {
   kalemler: Array<{ tarih: string; evrakTip: number | null; cinsi: number | null; seri: string; sira: number | null; aciklama: string; tutar: number }>;
 }
 
-export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: Props) {
+export default function MikroFaturaDetay({ fatura, currentLanguage, onClose, listeUstunde }: Props) {
   const tr = currentLanguage === 'tr';
   const [indiriliyor, setIndiriliyor] = useState<'xml' | 'pdf' | null>(null);
   const [hata, setHata] = useState<string | null>(null);
@@ -366,7 +368,8 @@ export default function MikroFaturaDetay({ fatura, currentLanguage, onClose }: P
     // z-[60]: bu modal çoğu yerde BAŞKA bir z-50 modalın içinden açılır (Fiyat Karşılaştırma → İşlem Detayı → evrak,
     // cari ekstre, ürün detayı). Aynı z-50'de DOM sırası kazanıyordu ve fatura, onu açan İşlem Detayı'nın ALTINDA
     // kalıyordu (2026-09-18 kullanıcı bildirimi). Bildirim/toast katmanları z-[100]+ — onların altında kalır.
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    // `listeUstunde` (Satışlar ayrıntı listesi z-[70] açıkken): z-[75] — liste altında açık kalır.
+    <div className={`fixed inset-0 ${listeUstunde ? 'z-[75]' : 'z-[60]'} flex items-center justify-center bg-black/40 p-4`} onClick={onClose}>
       {/* Kalem tablosu eklendiği için genişletildi; uzun faturada gövde kaydırılır. */}
       {/* max-w-2xl (eski: max-w-lg): kalem tablosu 8 sütun oldu (Net Birim eklendi) — 512px'te ürün adı 3-4 satıra kırılıyordu. */}
       <div className="bg-white rounded-2xl w-full max-w-2xl shadow-xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>

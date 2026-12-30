@@ -47,7 +47,8 @@
 import { bilinenSayi, toplaBilinen, tutarBirlestir, tamTutar, ekranTutari, sayiSirala, type Tutar } from '../para';
 import { siparisTarihMs, type SiparisTarihAlanlari } from '../siparis';
 import { mfIkiziListede, mfYerelDisi, type MfIkizAlanlari } from '../pano/mikroBirlesim';
-import { MF_KAYNAGI, mfKaynaksizMi } from '../../lib/mfKaynagi';
+import { MF_KAYNAGI, mfKaynaksizMi, mikroFaturaAnahtari } from '../../lib/mfKaynagi';
+import { cetpaEttnAnahtari, guidAnahtari } from '../../lib/ettn';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from './faturasizDisi';
 
 // ── Girdi tipleri: MİNİMAL ve yapısal — kanonik Order / Customer / MikroFatura uyar, bağımlı değil ──
@@ -89,6 +90,8 @@ export interface SatisKaydi extends MfIkizAlanlari {
   oranKarma?: boolean;
   kdvTutari?: unknown;
   syncedAt?: unknown;
+  /** Mikro faturasından üretilen kayıtta o faturanın kimliği (ST5: satırdan Fatura Detayı). Sipariş kaydında yok. */
+  mikroFaturaKimligi?: string;
 }
 
 export type SatisSiralamaAnahtari = 'customerName' | 'totalPrice' | 'date' | 'faturali' | 'kdvOran';
@@ -219,9 +222,37 @@ export function satisKayitlari<T extends SatisSiparisi>(
         oranKarma: f.oranKarma,
         kdvTutari: f.kdv,
         syncedAt: undefined,
+        ...(f.id ? { mikroFaturaKimligi: f.id } : {}),
       }))
     : [];
   return [...orders, ...mikro];
+}
+
+// ── Sipariş → Mikro faturası (Satışlar satırından Fatura Detayı, ST2) ────────────────────────────
+
+/**
+ * Siparişin Mikro faturası, YALNIZ iki kesin anahtarla: (a) Mikro faturasından üretilen siparişte (MF) `mikroEvrak`'ın seri +
+ * sırası = faturanın `faturaNo`'su (boş seri olağan); (b) diğerlerinde geçerli ETTN = faturanın `uuid`'si. Aday yalnız GİDEN
+ * faturadır ve TAM BİR tane olmalıdır; yoksa `null`. Mikro'da faturası kalmamış MF → `null`. `mikroEvrakNo`, ad, tutar ve tarih
+ * eşlemede KULLANILMAZ. `faturalar` SÜZÜLMEMİŞ liste olmalıdır (sipariş yıl / arama süzgecinin dışındaki faturayı da bulur).
+ */
+export function siparisFaturasi<T extends SatisFaturasi & { uuid?: unknown }>(
+  order: MfIkizAlanlari & { ettn?: unknown },
+  faturalar: readonly T[],
+): T | null {
+  if (mfKaynaksizMi(order)) return null;
+  let tutuyor: (f: T) => boolean;
+  if (order.source === MF_KAYNAGI && order.mikroEvrak) {
+    const anahtar = mikroFaturaAnahtari(order.mikroEvrak.seri, order.mikroEvrak.sira);
+    if (anahtar === '') return null;
+    tutuyor = f => f.faturaNo === anahtar;
+  } else {
+    const ettn = cetpaEttnAnahtari(order.ettn);
+    if (ettn === '') return null;
+    tutuyor = f => guidAnahtari(f.uuid) === ettn;
+  }
+  const adaylar = faturalar.filter(f => f.yon === 'giden' && tutuyor(f));
+  return adaylar.length === 1 ? adaylar[0] : null;
 }
 
 /**

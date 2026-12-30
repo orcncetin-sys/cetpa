@@ -8,7 +8,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import BankaTab from './BankaTab';
 import { ac } from '../../i18n/accounting';
 import { oc } from '../../i18n/ortak';
@@ -158,5 +158,99 @@ describe('BankaTab · «Şimdi Çek» devre dışı (SC1)', () => {
   it('«Son çekim» eki korunur', () => {
     ciz('tr', { TRY: 0, USD: 0, EUR: 0 }, 0, null, [], { mikroEnabled: true, mikroConnected: true, bankTxLastPull: '02.03.2026 10:00' });
     expect(screen.getByText(`· ${ac('tr').son_cekim}: 02.03.2026 10:00`, { normalizer: s => s.replace(/\s+/g, ' ').trim() })).toBeInTheDocument();
+  });
+});
+
+// Şartname «Muhasebe · Banka & Kasa bakiyesi ekstreden» BK2, BK4 (ayrıntı listesi), BK5: görünen bakiye ekstreden gelir.
+describe('BankaTab · bakiye ekstreden', () => {
+  const hesap = (id: string, balance: number | null, ek: Partial<BankAccount> = {}): BankAccount =>
+    ({ ...HESAP, id, bankName: `Örnek Banka ${id}`, balance, ...ek });
+  const satir = (id: string, accountId: string, bakiye: number, currency: BankTransaction['currency'] = 'TRY'): BankTransaction => ({
+    id, accountId, accountName: 'uydurma', date: '2026-03-02', description: id, amount: 100, type: 'credit', balance: bakiye, currency, source: 'import',
+  });
+  const HESAPLAR = [hesap('kayit', 111), hesap('ekstre', 222), hesap('belirsiz', 333), hesap('birim', 444)];
+  const HAREKETLER = [
+    satir('h1', 'ekstre', 5000),
+    satir('h2', 'belirsiz', 1100), satir('h3', 'belirsiz', 7000),
+    satir('h4', 'birim', 800, 'USD'),
+  ];
+  function cizEkstre(dil: 'tr' | 'en' = 'tr', duzenlenen: BankAccount | null = null, hesaplar = HESAPLAR, hareketler = HAREKETLER) {
+    const bos = vi.fn();
+    const setDrillDown = vi.fn();
+    const form = { bankName: '', branch: '', accountHolder: '', accountNumber: '', iban: '', currency: 'TRY' as const,
+      balance: duzenlenen?.balance ?? '' as const, accountType: 'Vadesiz' as const };
+    render(
+      <BankaTab
+        t={ac(dil)} currentLanguage={dil} bankAccounts={hesaplar}
+        tryBalance={0} usdBalance={0} eurBalance={0} bakiyeBilinmeyen={{ TRY: 0, USD: 0, EUR: 0 }}
+        setDrillDown={setDrillDown} handleBankFileImport={bos} openAddBank={bos}
+        bankSearch="" setBankSearch={bos} bankImportStatus={null} setBankImportStatus={bos}
+        bankSortKey="bankName" bankSortDir="asc" toggleBankSort={bos} displayedAccounts={hesaplar}
+        openEditBank={bos} deleteBank={bos} mikroEnabled={false} mikroConnected={false}
+        bankTxLastPull={null} pullBankTransactions={bos}
+        bankTxPulling={false} bankTxSearch="" setBankTxSearch={bos} bankTxFilter="all" setBankTxFilter={bos}
+        bankTransactions={hareketler} bankTxSort={{ key: 'date', dir: 'desc' }} setBankTxSort={bos}
+        showBankModal={duzenlenen !== null} setShowBankModal={bos} editingBank={duzenlenen}
+        bankForm={form} setBankForm={bos} saveBank={bos}
+      />,
+    );
+    return { setDrillDown };
+  }
+  const hucre = (id: string) => screen.getByText(`Örnek Banka ${id}`).closest('tr')?.querySelectorAll('td')[3]?.textContent;
+
+  it('tablo: dört durumda hücre ve alt satır; durum 3 ve 4\'te kayıttaki bakiye hiçbir yerde yok', () => {
+    cizEkstre();
+    expect(hucre('kayit')).toBe(paraYaz(111));
+    expect(hucre('ekstre')).toBe(`${paraYaz(5000)}ekstre bakiyesi · son hareket 02.03.2026`);
+    expect(hucre('belirsiz')).toBe('—ekstre bakiyesi belirlenemedi');
+    expect(hucre('birim')).toBe('—ekstrenin para birimi hesapla uyuşmuyor');
+    for (const eski of [222, 333, 444]) expect(document.body.textContent).not.toContain(paraYaz(eski));
+  });
+
+  it('tablo, en: alt satırlar İngilizce', () => {
+    cizEkstre('en');
+    expect(hucre('ekstre')).toBe(`${paraYaz(5000)}statement balance · last movement 02.03.2026`);
+    expect(hucre('belirsiz')).toBe('—statement balance could not be determined');
+    expect(hucre('birim')).toBe('—statement currency does not match the account');
+  });
+
+  it('dört kartın ayrıntı listesi görünen değeri taşır', () => {
+    const doviz = [
+      hesap('usd', 222, { currency: 'USD' }), hesap('eur', 333, { currency: 'EUR' }),
+    ];
+    const { setDrillDown } = cizEkstre('tr', null, [...HESAPLAR, ...doviz],
+      [...HAREKETLER, satir('h5', 'usd', 600, 'USD'), satir('h6', 'eur', 700, 'EUR')]);
+    const liste = (kart: string) => {
+      fireEvent.click(screen.getByText(kart).closest('button') as HTMLButtonElement);
+      return (setDrillDown.mock.lastCall?.[0] as { rows: { value: string }[] }).rows.map(r => r.value);
+    };
+    const tryDegerleri = [paraYaz(111), paraYaz(5000), '—', '—'];
+    expect(liste(ac('tr').tryBalance)).toEqual(tryDegerleri);
+    expect(liste(ac('tr').usdBalance)).toEqual([paraYaz(600, { birim: 'USD' })]);
+    expect(liste(ac('tr').eurBalance)).toEqual([paraYaz(700, { birim: 'EUR' })]);
+    expect(liste(ac('tr').accountCount)).toEqual([...tryDegerleri, paraYaz(600, { birim: 'USD' }), paraYaz(700, { birim: 'EUR' })]);
+  });
+
+  const NOT = 'Bu hesabın bakiyesi yüklenen ekstrelerden gelir; bu alandaki değer tabloda ve kartlarda kullanılmaz.';
+  it.each(['ekstre', 'belirsiz', 'birim'])('form (%s): kayıttaki bakiyeyle açılır, ekstre notu var', id => {
+    const h = HESAPLAR.find(x => x.id === id) as BankAccount;
+    cizEkstre('tr', h);
+    expect(screen.getByLabelText(oc('tr').bakiye)).toHaveValue(h.balance);
+    expect(screen.getByText(NOT)).toBeInTheDocument();
+  });
+  it('form: ekstresi olan Mikro hesabında Mikro notu yerine ekstre notu', () => {
+    cizEkstre('tr', { ...HESAPLAR[1], source: 'mikro' });
+    expect(screen.getByLabelText(oc('tr').bakiye)).toHaveValue(paraYaz(222));
+    expect(screen.getByText(NOT)).toBeInTheDocument();
+    expect(screen.queryByText(ac('tr').mikro_hesabi_bakiye_geceden)).toBeNull();
+  });
+  it('form: ekstresi olmayan Mikro hesabında bugünkü not, ekstre notu yok', () => {
+    cizEkstre('tr', { ...HESAPLAR[0], source: 'mikro' });
+    expect(screen.getByText(ac('tr').mikro_hesabi_bakiye_geceden)).toBeInTheDocument();
+    expect(screen.queryByText(NOT)).toBeNull();
+  });
+  it('form: ekstresi olmayan elle hesapta not yok', () => {
+    cizEkstre('tr', HESAPLAR[0]);
+    expect(screen.queryByText(NOT)).toBeNull();
   });
 });

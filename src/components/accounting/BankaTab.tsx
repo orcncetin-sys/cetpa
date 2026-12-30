@@ -3,7 +3,8 @@ import { Download, Search, Plus, Eye, Edit2, Trash2, X, Save, ArrowRightLeft, La
 import { type BankAccount, type BankTransaction } from '../../types';
 import { SortHeader, formatTRY, type AccountingT } from './shared';
 import { paraYaz } from '../../utils/currency';
-import { isaretliTutar } from '../../utils/muhasebe/ekstreHareket';
+import { gorunenBakiyeler, isaretliTutar } from '../../utils/muhasebe/ekstreHareket';
+import { tarihYaz } from '../../utils/zaman';
 import { bilinenSayi, sayiSirala } from '../../utils/para';
 import { mikroHesabiMi } from '../../utils/muhasebe/bankaHesap';
 import { oc } from '../../i18n/ortak';
@@ -71,6 +72,19 @@ export default function BankaTab({
   // Bakiyesi bilinmeyen hesap toplama girmedi (bankaHesap.dovizBakiyeleri) — kart altına açık not;
   // hiç bilinen yoksa değer zaten '—' basılır (ekranTutari → NaN → paraYaz). Mikro'dan açılan yeni hesap `balance: null` yazar
   // (bakiye Mikro'nun banka tanımında yok; şartname «Mikro bağlantı A» A5): «tutarsız» değil «bilinmiyor».
+  // Tablo, ayrıntı listeleri ve form notu görünen bakiyeyi okur (ekstresi olan hesapta ekstreden). `bankTransactions` TAM
+  // listedir; arama / süzgeç aşağıda, yalnız hareket tablosunda uygulanır. Kayıttaki `balance` değişmez.
+  const gorunen = gorunenBakiyeler(bankAccounts, bankTransactions);
+  const bakiyesi = (a: BankAccount) => gorunen.get(a.id)?.bakiye;
+  const bakiyeAltSatiri = (a: BankAccount) => {
+    const g = gorunen.get(a.id);
+    if (g?.kaynak === 'ekstre') return ac(currentLanguage).ekstre_bakiyesi_son_hareket(tarihYaz(g.tarih));
+    if (g?.kaynak === 'ekstre-belirsiz') return ac(currentLanguage).ekstre_bakiyesi_belirlenemedi;
+    if (g?.kaynak === 'birim-uyusmuyor') return ac(currentLanguage).ekstre_birimi_uyusmuyor;
+    return null;
+  };
+  const duzenlenenKaynak = editingBank ? gorunen.get(editingBank.id)?.kaynak : undefined;
+  const ekstreliDuzenleme = duzenlenenKaynak !== undefined && duzenlenenKaynak !== 'kayit';
   const bakiyeNotu = (n: number) => n > 0
     ? (currentLanguage === 'tr' ? `${n} hesabın bakiyesi bilinmiyor · toplama girmedi` : `${n} account(s) with unknown balance · excluded from total`)
     : null;
@@ -83,22 +97,22 @@ export default function BankaTab({
             {
               label: t.tryBalance, value: formatTRY(tryBalance), symbol: '₺', color: 'text-green-600',
               note: bakiyeNotu(bakiyeBilinmeyen.TRY),
-              onClick: () => setDrillDown({ title: '₺ TRY Hesaplar', rows: bankAccounts.filter(a => a.currency === 'TRY').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: formatTRY(a.balance) })), total: formatTRY(tryBalance) })
+              onClick: () => setDrillDown({ title: '₺ TRY Hesaplar', rows: bankAccounts.filter(a => a.currency === 'TRY').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: formatTRY(bakiyesi(a)) })), total: formatTRY(tryBalance) })
             },
             {
               label: t.usdBalance, value: paraYaz(usdBalance, { birim: 'USD' }), symbol: '$', color: 'text-blue-600',
               note: bakiyeNotu(bakiyeBilinmeyen.USD),
-              onClick: () => setDrillDown({ title: '$ USD Hesaplar', rows: bankAccounts.filter(a => a.currency === 'USD').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: paraYaz(a.balance, { birim: 'USD' }) })), total: paraYaz(usdBalance, { birim: 'USD' }) })
+              onClick: () => setDrillDown({ title: '$ USD Hesaplar', rows: bankAccounts.filter(a => a.currency === 'USD').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: paraYaz(bakiyesi(a), { birim: 'USD' }) })), total: paraYaz(usdBalance, { birim: 'USD' }) })
             },
             {
               label: t.eurBalance, value: paraYaz(eurBalance, { birim: 'EUR' }), symbol: '€', color: 'text-purple-600',
               note: bakiyeNotu(bakiyeBilinmeyen.EUR),
-              onClick: () => setDrillDown({ title: '€ EUR Hesaplar', rows: bankAccounts.filter(a => a.currency === 'EUR').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: paraYaz(a.balance, { birim: 'EUR' }) })), total: paraYaz(eurBalance, { birim: 'EUR' }) })
+              onClick: () => setDrillDown({ title: '€ EUR Hesaplar', rows: bankAccounts.filter(a => a.currency === 'EUR').map(a => ({ label: a.bankName, sub: `${a.accountType} — ${a.accountHolder}`, value: paraYaz(bakiyesi(a), { birim: 'EUR' }) })), total: paraYaz(eurBalance, { birim: 'EUR' }) })
             },
             {
               label: t.accountCount, value: String(bankAccounts.length), symbol: '#', color: 'text-[#ff4000]',
               note: null,
-              onClick: () => setDrillDown({ title: ac(currentLanguage).tum_hesaplar, rows: bankAccounts.map(a => ({ label: a.bankName, sub: `${a.accountHolder} — ${a.accountType}`, badge: a.currency, badgeColor: a.currency === 'TRY' ? 'bg-green-100 text-green-600' : a.currency === 'USD' ? 'bg-blue-100 text-blue-600' : 'bg-purple-100 text-purple-600', value: paraYaz(a.balance, { birim: a.currency }) })) })
+              onClick: () => setDrillDown({ title: ac(currentLanguage).tum_hesaplar, rows: bankAccounts.map(a => ({ label: a.bankName, sub: `${a.accountHolder} — ${a.accountType}`, badge: a.currency, badgeColor: a.currency === 'TRY' ? 'bg-green-100 text-green-600' : a.currency === 'USD' ? 'bg-blue-100 text-blue-600' : 'bg-purple-100 text-purple-600', value: paraYaz(bakiyesi(a), { birim: a.currency }) })) })
             },
           ].map((kpi, i) => (
             <button key={i} onClick={kpi.onClick} className="apple-card p-4 text-left cursor-pointer group">
@@ -197,7 +211,8 @@ export default function BankaTab({
                     <td className="py-2.5 px-3 text-gray-600">{acc.accountType}</td>
                     <td className="py-2.5 px-3 text-gray-500 font-mono text-xs hidden sm:table-cell">{acc.iban}</td>
                     <td className="py-2.5 px-3 text-right font-semibold text-gray-800">
-                      {paraYaz(acc.balance, { birim: acc.currency })}
+                      {paraYaz(bakiyesi(acc), { birim: acc.currency })}
+                      {bakiyeAltSatiri(acc) && <div className="text-[10px] font-normal text-gray-400">{bakiyeAltSatiri(acc)}</div>}
                     </td>
                     <td className="py-2.5 px-3 hidden sm:table-cell">
                       <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full text-xs font-semibold">{acc.currency}</span>
@@ -384,18 +399,20 @@ export default function BankaTab({
                   <div>
                     <label htmlFor="banka-formu-bakiye" className="block text-xs font-medium text-gray-600 mb-1">{oc(currentLanguage).bakiye}</label>
                     {/* Boş alan 0 DEĞİL bilinmiyordur: '' olarak tutulur, saveBank kaydetmez (eski: Number('') → ₺0).
-                        Mikro hesabında SALT OKUNUR (şartname «Mikro bağlantı B» § 3.6): bakiye gece Mikro'dan gelir, kayıt gövdesine
-                        girmez (bankaHesap.bankaKayitGovdesi). */}
+                        Mikro hesabında SALT OKUNUR (şartname «Mikro bağlantı B» § 3.6): kayıttaki bakiye gece Mikro'dan yazılır, kayıt
+                        gövdesine girmez (bankaHesap.bankaKayitGovdesi). Ekstresi olan hesapta aşağıdaki ekstre notu çıkar. */}
                     {mikroHesabiMi(editingBank) ? (
                       <>
                         <input id="banka-formu-bakiye" type="text" readOnly aria-readonly="true" data-mikro-bakiye-kilitli
                           value={bilinenSayi(bankForm.balance) ? paraYaz(Number(bankForm.balance), { birim: bankForm.currency }) : '—'}
                           className="w-full bg-gray-100 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-500 outline-none cursor-not-allowed" />
-                        <p className="mt-1 text-[11px] text-gray-500">{ac(currentLanguage).mikro_hesabi_bakiye_geceden}</p>
+                        {!ekstreliDuzenleme && <p className="mt-1 text-[11px] text-gray-500">{ac(currentLanguage).mikro_hesabi_bakiye_geceden}</p>}
                       </>
                     ) : (
                       <input id="banka-formu-bakiye" type="number" value={bankForm.balance} onChange={e => setBankForm(prev => ({ ...prev, balance: bilinenSayi(e.target.value) ? Number(e.target.value) : '' }))} placeholder={ac(currentLanguage).orn_125000} className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#ff4000]" />
                     )}
+                    {/* Alan kayıttaki `balance`'ı taşımayı sürdürür; ekstre bakiyesi forma ve belgeye YAZILMAZ (BK5). */}
+                    {ekstreliDuzenleme && <p className="mt-1 text-[11px] text-gray-500">{ac(currentLanguage).ekstre_hesabi_bakiye_notu}</p>}
                   </div>
                 </div>
                 <div>

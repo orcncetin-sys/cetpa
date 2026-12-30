@@ -13,7 +13,9 @@ import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari, cetpaSatisSatirlari, mikroSatisToplamlari,
   satisKayitlari, kdvOranAnahtari, satisKpi, kirilimSirala,
   type SatisSiparisi, type SatisFaturasi,
+  siparisFaturasi,
 } from './satislar';
+import { MF_KAYNAGI } from '../../lib/mfKaynagi';
 import { ekranTutari, tamTutar } from '../para';
 
 // ── Fikstür ──────────────────────────────────────────────────────────────────────────────────────
@@ -146,7 +148,7 @@ describe('satisKayitlari — orders + (dahilse) Mikro faturaları sipariş şekl
   it('mikroDahil=true → Mikro satırları FATURALI sayılır; oran null → undefined; karma taşınır; syncedAt yok (sayfa paritesi)', () => {
     const k = satisKayitlari(orders, satirlar, true);
     expect(k).toHaveLength(7);
-    expect(k[4]).toEqual({ customerName: 'Şirin İnşaat', totalPrice: 3000, faturali: true, kdvOran: 20, oranKarma: false, kdvTutari: 500, syncedAt: undefined });
+    expect(k[4]).toEqual({ customerName: 'Şirin İnşaat', totalPrice: 3000, faturali: true, kdvOran: 20, oranKarma: false, kdvTutari: 500, syncedAt: undefined, mikroFaturaKimligi: 'F1' });
     expect(k[5]).toMatchObject({ customerName: 'C999', kdvOran: undefined, faturali: true });
     expect(Number.isNaN(k[5].totalPrice)).toBe(true);
     expect(k[6]).toMatchObject({ customerName: '—', oranKarma: true, kdvTutari: 150 });
@@ -259,5 +261,75 @@ describe('kirilimSirala — drill-down satır sırası', () => {
   it('ekran tutarına göre azalan; yalnız bilinmeyenden oluşan kova SONDA', () => {
     const k = satisKpi(orders, mikroSatisSatirlari(faturalar, secenek), true).musteriKirilimi;
     expect(kirilimSirala(k).map(([ad]) => ad)).toEqual(['Şirin İnşaat', '—', 'Çelik Yapı', 'Yılmaz Nakliyat', 'Demir Ticaret', 'C999']);
+  });
+});
+
+// ── Kayıt → fatura bağı (ST5) ────────────────────────────────────────────────────────────────────
+describe('satisKayitlari — Mikro kaydı faturasının kimliğini taşır (ST5)', () => {
+  it('her Mikro kaydı KENDİ faturasının kimliğini taşır; kimliği boş faturada alan YAZILMAZ; sipariş kayıtları olduğu gibi', () => {
+    const satirlar = [{ ...f1, musteri: 'Örnek' }, { ...f2, id: '', musteri: 'Örnek' }, { ...f6, id: undefined, musteri: 'Örnek' }];
+    const k = satisKayitlari([sirin], satirlar, true);
+    expect(k[0]).toBe(sirin);
+    expect(k[1].mikroFaturaKimligi).toBe('F1');
+    expect('mikroFaturaKimligi' in k[2]).toBe(false);
+    expect('mikroFaturaKimligi' in k[3]).toBe(false);
+  });
+});
+
+// ── Sipariş → Mikro faturası (ST2) ───────────────────────────────────────────────────────────────
+describe('siparisFaturasi — siparişin Mikro faturası yalnız iki kesin anahtarla (ST2)', () => {
+  const GUID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const SIFIR = '00000000-0000-0000-0000-000000000000';
+  const fatura = (id: string, ek: Partial<SatisFaturasi> & { uuid?: string } = {}): SatisFaturasi & { uuid?: string } =>
+    ({ id, yon: 'giden', faturaNo: '123', tarih: '2026-04-02', cariKod: 'ORNEK-CARI-1', tutar: 10, ...ek });
+  const mf = (seri: string, sira: unknown, ek: Record<string, unknown> = {}) => ({ source: MF_KAYNAGI, mikroEvrak: { seri, sira }, ...ek });
+
+  it('MF anahtarı: seri + sıra; BOŞ seri eşleşmeyi engellemez; farklı seri eşleşmez', () => {
+    const bos = fatura('b');
+    expect(siparisFaturasi(mf('', '123'), [bos])).toBe(bos);
+    const q = fatura('q', { faturaNo: 'Q-123' });
+    expect(siparisFaturasi(mf('Q', 123), [bos, q])).toBe(q);
+    expect(siparisFaturasi(mf('A', '123'), [bos, q])).toBeNull();
+    expect(siparisFaturasi(mf('', ''), [fatura('e', { faturaNo: '' })])).toBeNull();
+  });
+  it('ETTN: harf büyüklüğü ve süslü parantez farkı eşleşir; tire normalleştirmesi YOK', () => {
+    const f = fatura('u', { uuid: `{${GUID.toUpperCase()}}` });
+    expect(siparisFaturasi({ ettn: GUID }, [f])).toBe(f);
+    expect(siparisFaturasi({ ettn: `{${GUID.toUpperCase()}}` }, [fatura('k', { uuid: GUID })])).not.toBeNull();
+    expect(siparisFaturasi({ ettn: GUID.replace(/-/g, '') }, [f])).toBeNull();
+    expect(siparisFaturasi({ ettn: GUID }, [fatura('t', { uuid: GUID.replace(/-/g, '') })])).toBeNull();
+  });
+  it('sıfır GUID, biçimsiz ETTN ve boş ETTN → null (karşı tarafta aynı değer olsa da)', () => {
+    expect(siparisFaturasi({ ettn: SIFIR }, [fatura('s', { uuid: SIFIR })])).toBeNull();
+    expect(siparisFaturasi({ ettn: 'ornek-ettn' }, [fatura('o', { uuid: 'ornek-ettn' })])).toBeNull();
+    expect(siparisFaturasi({}, [fatura('y')])).toBeNull();
+  });
+  it('aday yalnız GİDEN: aynı numaralı alış faturası aday olmaz ve gideni gölgelemez', () => {
+    const alis = fatura('al', { yon: 'gelen', uuid: GUID });
+    const satis = fatura('sa');
+    expect(siparisFaturasi(mf('', '123'), [alis])).toBeNull();
+    expect(siparisFaturasi({ ettn: GUID }, [alis])).toBeNull();
+    expect(siparisFaturasi(mf('', '123'), [alis, satis])).toBe(satis);
+  });
+  it('iki aday → null', () => {
+    expect(siparisFaturasi(mf('', '123'), [fatura('1'), fatura('2')])).toBeNull();
+    expect(siparisFaturasi({ ettn: GUID }, [fatura('1', { uuid: GUID }), fatura('2', { uuid: GUID })])).toBeNull();
+  });
+  it('mikroEvrakNo / mikroFaturaNo / ad / tutar / tarih eşlemede KULLANILMAZ', () => {
+    const o = mf('', '999', { mikroEvrakNo: '123', mikroFaturaNo: '123', customerName: 'Örnek', totalPrice: 10, syncedAt: '2026-04-02' });
+    expect(siparisFaturasi(o, [fatura('n')])).toBeNull();
+    expect(siparisFaturasi({ mikroEvrakNo: '123' } as { ettn?: unknown }, [fatura('n')])).toBeNull();
+    // Geçerli ETTN'si olan ama tutmayan siparişte de evrak numarasına DÜŞÜLMEZ.
+    expect(siparisFaturasi({ ettn: GUID, mikroEvrakNo: '123' } as { ettn?: unknown }, [fatura('n')])).toBeNull();
+    // MF kaynağı taşımayan siparişin `mikroEvrak`'ı anahtar değildir.
+    expect(siparisFaturasi({ mikroEvrak: { seri: '', sira: '123' } }, [fatura('n')])).toBeNull();
+  });
+  it('Mikro\'da faturası kalmamış MF siparişi (`mfKaynaksiz`) → null, listede aynı anahtarlı giden fatura VARKEN de', () => {
+    expect(siparisFaturasi(mf('', '123', { mfKaynaksiz: true }), [fatura('n')])).toBeNull();
+  });
+  it('girdi değişmez', () => {
+    const liste = Object.freeze([Object.freeze(fatura('n'))]);
+    const o = Object.freeze(mf('', '123'));
+    expect(siparisFaturasi(o, liste)).toBe(liste[0]);
   });
 });
