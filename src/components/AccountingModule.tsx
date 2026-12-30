@@ -14,6 +14,8 @@ import { mikroMizanSatirlari, mizanHesapla, fisDogrula } from '../utils/muhasebe
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
 import { kdvDonemi } from '../utils/muhasebe/kdvBeyan';
 import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
+import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
+import { authFetch } from '../services/authFetch';
 import { bankaKayitGovdesi, dovizBakiyeleri, hareketleriAyikla } from '../utils/muhasebe/bankaHesap';
 import { gorunenBakiyeler } from '../utils/muhasebe/ekstreHareket';
 import { mikroCarileriAyir, bakiyeliCariKodlari, cariKarsilastirici, cariEslesir, cariKodu, musteridenTedarikci } from '../utils/muhasebe/cariImport';
@@ -321,6 +323,31 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [gelirDateTo, setGelirDateTo] = useState('');
   const [gelirUseRange, setGelirUseRange] = useState(false);
   const [gelirCurrency, setGelirCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
+  // Maliyet ve Mikro gideri sunucudan (şartname kar-zarar v3.1 EK1). İsteğin anahtarı sorgu dizesidir; `null` = çağrılmaz.
+  // Tek tarih doluyken ay modu (gelir tarafıyla aynı).
+  const karAraligi = gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null;
+  const karSebebi: 'yetki' | 'yil' | 'aralik' | null =
+    !(isAuthenticated && isAllowed(bankaRolu, 'mikroFaturalar', 'read') && isAllowed(bankaRolu, 'mikroCariHareketler', 'read')) ? 'yetki'
+    : !(Number.isInteger(gelirYear) && gelirYear >= 2000 && gelirYear <= new Date().getFullYear()) ? 'yil'
+    : karAraligi && karAraligi.from > karAraligi.to ? 'aralik' : null;
+  const karSorgusu = accountingTab === 'gelir' && karSebebi === null
+    ? new URLSearchParams({ yil: String(gelirYear), ay: String(gelirMonth), ...karAraligi }).toString() : null;
+  const [karSonucu, setKarSonucu] = useState<{ sorgu: string; durum: SunucuDurumu } | null>(null);
+  useEffect(() => {
+    if (karSorgusu === null) return;
+    let aktif = true;
+    setKarSonucu(null);
+    void (async () => {
+      let durum: SunucuDurumu = { tur: 'hata' };
+      try {
+        const r = await authFetch(`/api/reports/donem-kar-zarar?${karSorgusu}`);
+        const g = await r.json();
+        if (r.ok && g?.success === true && g.maliyet && g.gider && g.ayna) durum = { tur: 'veri', yanit: g };
+      } catch { /* ağ / gövde hatası: durum 'hata' kalır, ekran «alınamadı» der */ }
+      if (aktif) setKarSonucu({ sorgu: karSorgusu, durum });
+    })();
+    return () => { aktif = false; };
+  }, [karSorgusu]);
   const [yevmiyeCurrency, setYevmiyeCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
 
   // DrillDown modal
@@ -1840,8 +1867,13 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const toplamGelir = ekranTutari(ggOzeti.gelir);   // kısmi toplam + sekmede "N kayıt tutarsız" notu; hiç bilinen yoksa NaN → '—'
   const toplamGider = ekranTutari(ggOzeti.gider);
   const netKar = ggOzeti.net;                        // tamTutar: bir kayıt bile bilinmiyorsa NaN → formatInCurrency '—'
-  const monthlyData = ggOzeti.aylik.map((a, i) => ({ month: MONTHS[i], gelir: ekranTutari(a.gelir), gider: ekranTutari(a.gider) }));
-  const maxChartVal = grafikTavani(ggOzeti.aylik);
+  // Başka dönemin yanıtı gösterilmez: saklanan sorgu o anki sorguyla eşit değilse 'yukleniyor'.
+  const karDurumu: SunucuDurumu = karSebebi ? { tur: 'yok', sebep: karSebebi }
+    : karSonucu && karSonucu.sorgu === karSorgusu ? karSonucu.durum : { tur: 'yukleniyor' };
+  const kar = donemKari(ggOzeti, karDurumu);
+  // Grafik BİRLEŞİK diziden: Mikro gideri bilinmeden fiş gideri tek başına çubuk olmaz (EK4).
+  const monthlyData = kar.aylik.map((a, i) => ({ month: MONTHS[i], gelir: ekranTutari(a.gelir), gider: ekranTutari(a.gider) }));
+  const maxChartVal = grafikTavani(kar.aylik);
   // `as const` tuple: Object.fromEntries'in tuple aşırı yüklemesini seçtirir — düz dizide dönüş `any` olurdu.
   const gelirBreakdown = Object.fromEntries(Object.entries(ggOzeti.gelirKirilimi).map(([h, t]) => [h, ekranTutari(t)] as const));
   const giderBreakdown = Object.fromEntries(Object.entries(ggOzeti.giderKirilimi).map(([h, t]) => [h, ekranTutari(t)] as const));
@@ -2010,6 +2042,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           monthlyData={monthlyData} maxChartVal={maxChartVal}
           gelirTutarsiz={ggOzeti.gelir.bilinmeyen} giderTutarsiz={ggOzeti.gider.bilinmeyen} tarihsiz={ggOzeti.tarihsiz}
           faturasizNotu={faturasizDisiNotu(ggOzeti.faturasizDisi, currentLanguage)}
+          kar={kar}
         />
       )}
 

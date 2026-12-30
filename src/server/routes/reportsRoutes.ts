@@ -19,6 +19,7 @@ import { siparisIptalMi } from '../../utils/siparis.js';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi.js';
 import { mfKaynaksizSay } from '../../utils/muhasebe/faturasizDisi.js';
 import { stokMaliyetDokumu } from '../rapor/stokMaliyetDokumu.js';
+import { donemMaliyeti, faturaGunleriHaritasi, mikroGideri } from '../rapor/donemKarZarar.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
 import { esikleriCoz, ESIK_AYAR_ANAHTARI } from '../../lib/muhasebeEsikleri.js';
 import { faturaOdemeAyrintisi, faturaOdemeDurumlari } from '../../utils/muhasebe/faturaOdemeDurumu.js';
@@ -71,6 +72,51 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[reports/stok-maliyet-dokumu]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Stok maliyet dökümü üretilemedi.' });
+    }
+  });
+
+  /**
+   * GET /api/reports/donem-kar-zarar?yil=&ay=[&from=&to=] — Muhasebe → Gelir/Gider'in satılan mal maliyeti (FIFO) ve Mikro gideri
+   * (şartname kar-zarar v3.1 UC1–UC3; 30.12.2026). `from` + `to` birlikte verilirse dönem o aralıktır; 12 aylık dizi seçili yılındır.
+   * KAPI: kimlik + `mikroFaturalar` ve `mikroCariHareketler` OKUMA (ikisi de gerekli: maliyet alış tutarlarını, gider cari hareketi taşır).
+   * SALT OKUMA: çağıranın kiracısının aynasından (inventoryMovements, mikroFaturalar, mikroCariHareketler); Mikro'ya istek ATILMAZ,
+   * hiçbir yere YAZILMAZ. Hesap saf çekirdekte: server/rapor/donemKarZarar.ts. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir.
+   * `ayna`: iki aynadaki Mikro satır sayısı — ekran boş aynayı 0 maliyet / 0 gider sanmasın.
+   */
+  app.get('/api/reports/donem-kar-zarar', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    const hata = (error: string) => res.status(400).json({ success: false, error });
+    const tamSayi = (v: unknown): number => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN);
+    /** `YYYY-AA-GG` ve takvimde var olan gün. */
+    const gunMu = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && gunAnahtari(v) === v;
+    const yil = tamSayi(req.query.yil), ay = tamSayi(req.query.ay);
+    const { from, to } = req.query;
+    if (!(yil >= 2000 && yil <= new Date().getFullYear()) || !(ay >= 1 && ay <= 12)) return hata('Geçersiz yıl ya da ay.');
+    let aralik: { from: string; to: string } | null = null;
+    if (from !== undefined || to !== undefined) {
+      if (!gunMu(from) || !gunMu(to) || from > to) return hata('Geçersiz tarih aralığı.');
+      aralik = { from, to };
+    }
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const [hareketler, basliklar, cariHareketler] = await Promise.all([
+        C.loadCompanyDocs('inventoryMovements', cid),
+        C.loadCompanyDocs('mikroFaturalar', cid),
+        C.loadCompanyDocs('mikroCariHareketler', cid),
+      ]);
+      const donem = { yil, ay, aralik };
+      res.json({
+        success: true,
+        maliyet: donemMaliyeti({ hareketler, faturaToplamlari: faturaToplamlari(basliklar), faturaGunleri: faturaGunleriHaritasi(cariHareketler), donem }),
+        gider: mikroGideri({ hareketler, cariHareketler, donem }),
+        ayna: {
+          stokHareketSayisi: hareketler.filter(h => String(h.sth_stok_kod ?? '').trim() !== '').length,
+          cariHareketSayisi: cariHareketler.filter(h => h.cha_evrak_tip !== undefined).length,
+        },
+      });
+    } catch (e) {
+      console.error('[reports/donem-kar-zarar]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Dönem kâr / zarar hesabı üretilemedi.' });
     }
   });
 

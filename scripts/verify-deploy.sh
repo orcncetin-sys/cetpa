@@ -458,6 +458,18 @@ else
     *)   fail "fatura ödeme ayrıntısı ucu sondası beklenmedik yanıt: $AYKOD (GET $AYRINTI_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4d-5b) DÖNEM KÂR / ZARAR UCU (GET /api/reports/donem-kar-zarar)
+  #
+  # 4d-4 ile aynı gerekçe: rota modülünde kayıtlı. Kimliksiz: 401 = kayıtlı ve kimlik kapısı arkasında · 404 = uç YOK.
+  KARZARAR_PROBE="/api/reports/donem-kar-zarar"
+  KZKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$KARZARAR_PROBE" 2>/dev/null || echo 000)
+  case "$KZKOD" in
+    401) pass "dönem kâr / zarar ucu kayıtlı ve kimlik kapısı arkasında: GET $KARZARAR_PROBE (kimliksiz -> 401)" ;;
+    404) fail "DÖNEM KÂR / ZARAR UCU KAYITLI DEĞİL: GET $KARZARAR_PROBE -> 404 (server.ts: reportsRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET $KARZARAR_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu — bekleyip yeniden çalıştırın)" ;;
+    *)   fail "dönem kâr / zarar ucu sondası beklenmedik yanıt: $KZKOD (GET $KARZARAR_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
   # 4d-6) ONAY TALEBİ UÇLARI KAYITLI MI? (listele, talep aç, karar ver)
   #
   # Üçü de rota MODÜLÜNDE kayıtlı (`onayRoutes(app, …)`), adım 3 onları göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik

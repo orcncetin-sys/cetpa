@@ -59,6 +59,8 @@ const EKSTRE_PARTI_UCU = '/api/banka/ekstre-partisi/00000000-0000-4000-8000-0000
 const ODEME_DURUMU_UCU = '/api/muhasebe/fatura-odeme-durumu';
 /** Fatura ödeme ayrıntısı ucu (GET; kimliksiz 401). */
 const ODEME_AYRINTI_UCU = '/api/muhasebe/fatura-odeme-ayrinti';
+/** Dönem kâr / zarar ucu (GET; kimliksiz 401). */
+const KAR_ZARAR_UCU = '/api/reports/donem-kar-zarar';
 /** Onay talebi uçları (kimliksiz 401): liste (GET), talep açma ve karar (POST). Karar kimliği sabit ve karşılıksızdır. */
 const ONAY_LISTE_UCU = '/api/onay/talepler';
 const ONAY_TALEP_UCU = '/api/onay/talep';
@@ -140,6 +142,7 @@ function saglikli(i: Istek): Yanit {
   if (i.yol === FIRMA_KIMLIGI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ODEME_DURUMU_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ODEME_AYRINTI_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (i.yol === KAR_ZARAR_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ONAY_LISTE_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
   if (i.yol.startsWith('/api/magaza/panel/')) {
@@ -273,6 +276,7 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — mağaza
     expect(iceren(k.pass, 'istemci derlemesi bayi ekranı onay sayfasının yolunu taşıyor', ANA_BETIK, '/magaza-bayi-baglan')).toHaveLength(1);   // H16
     expect(iceren(k.pass, 'fatura ödeme durumu ucu kayıtlı', `GET ${ODEME_DURUMU_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
     expect(iceren(k.pass, 'fatura ödeme ayrıntısı ucu kayıtlı', `GET ${ODEME_AYRINTI_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
+    expect(iceren(k.pass, 'dönem kâr / zarar ucu kayıtlı', `GET ${KAR_ZARAR_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
   });
 
   it('sondalar canlıya YAZMAZ: hiçbir mağaza / panel / ERP isteği kimlik, belirteç ya da çerez taşımaz; gövdeler sabittir; istek kümesi kapalıdır', async () => {

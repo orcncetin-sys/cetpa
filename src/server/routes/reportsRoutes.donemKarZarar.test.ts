@@ -1,0 +1,142 @@
+/**
+ * reportsRoutes.donemKarZarar.test.ts — `GET /api/reports/donem-kar-zarar` (30.12.2026; şartname kar-zarar v3.1 § 1.3 UC1–UC3):
+ * kapı zinciri, 503 / 400 kuralları, kiracı, üç koleksiyon ve yanıt sözleşmesi. Hesabın kendisi saf çekirdekte sınanır
+ * (server/rapor/donemKarZarar.test.ts). Kalıp: reportsRoutes.stokMaliyet.test.ts (sahte Express). Ağ / DB YOK; veri uydurmadır.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { reportsRoutes, type ReportsRouteCtx } from './reportsRoutes';
+
+type Katman = (req: unknown, res: unknown, next?: () => void) => Promise<void> | void;
+const YOL = '/api/reports/donem-kar-zarar';
+
+function sahteApp() {
+  const zincirler: Record<string, Katman[]> = {};
+  const kaydet = (yol: string, ...mw: Katman[]) => { zincirler[yol] = mw; };
+  return { zincirler, get: kaydet, post: kaydet, put: kaydet, patch: kaydet, delete: kaydet };
+}
+const requireAuth: Katman = (_q, _s, n) => n?.();
+const requireStaff: Katman = (_q, _s, n) => n?.();
+const kapi = vi.fn((coll: string, op: 'read') => Object.assign(((_q: unknown, _s: unknown, n?: () => void) => n?.()) as Katman, { kural: `${coll}:${op}` }));
+
+const HAREKETLER = [
+  { sth_Guid: 'g1', sth_stok_kod: 'ORN-STOK-1', sth_tarih: '2026-02-10T00:00:00', sth_tip: 0, sth_evraktip: 3, sth_normal_iade: 0,
+    sth_miktar: 10, sth_tutar: 1000, sth_vergi: 180, sth_evrakno_seri: 'A', sth_evrakno_sira: 7 },
+  { sth_Guid: 'g2', sth_stok_kod: 'ORN-STOK-1', sth_tarih: '2026-03-05T00:00:00', sth_tip: 1, sth_evraktip: 4, sth_normal_iade: 0, sth_miktar: 4, sth_tutar: 800 },
+  // Cetpa'nın kendi hareketi: `sth_*` taşımaz, sayılmaz.
+  { productName: 'Örnek Ürün', quantity: 1 },
+];
+const MASRAF = { cha_tarihi: '2026-03-12T00:00:00', cha_evrak_tip: 0, cha_cinsi: 8, cha_tip: 1, cha_cari_cins: 0, cha_kasa_hizmet: 5,
+  cha_kasa_hizkod: 'ORN-KOD-1', cha_aratoplam: 50, cha_ft_iskonto1: 0, cha_meblag: 60 };
+const VERI: Record<string, Array<Record<string, unknown>>> = {
+  inventoryMovements: HAREKETLER,
+  // Başlık (A-7, 1.180) alış satırını tutuyor → fatura altı iskonto YOK, birim maliyet 100 (başlıksız 90 olurdu).
+  mikroFaturalar: [{ cha_evrakno_seri: 'A', cha_evrakno_sira: 7, cha_tip: 1, cha_meblag: 1180 }],
+  mikroCariHareketler: [MASRAF, { ...MASRAF, cha_tarihi: '2026-04-02T00:00:00' }, { cariKod: 'alanı olmayan kayıt' }],
+};
+const loadCompanyDocs = vi.fn(async (coll: string, _cid: string) => VERI[coll] ?? []);
+let adminDb: unknown = {};
+const ctx = (): ReportsRouteCtx => ({
+  getAdminDb: () => adminDb as ReturnType<ReportsRouteCtx['getAdminDb']>,
+  requireAuth, requireStaff,
+  getUserCompanyId: async (uid: string) => `kiraci-${uid}`,
+  loadCompanyDocs,
+  requireCollectionAccess: kapi as unknown as ReportsRouteCtx['requireCollectionAccess'],
+});
+function kur() { const app = sahteApp(); reportsRoutes(app as unknown as Parameters<typeof reportsRoutes>[0], ctx()); return app; }
+async function cagir(query: Record<string, unknown> = { yil: '2026', ay: '3' }, uid = 'u1') {
+  const zincir = kur().zincirler[YOL];
+  let durum = 200; let govde: Record<string, unknown> = {};
+  const res = { status(s: number) { durum = s; return res; }, json(j: Record<string, unknown>) { govde = j; return res; } };
+  await zincir[zincir.length - 1]({ query, uid }, res);
+  return { durum, govde };
+}
+type Yanit = {
+  maliyet: { donem: Record<string, unknown>; aylik: unknown[]; sayaclar: Record<string, unknown> };
+  gider: { donem: { toplam: unknown; kirilim: unknown[] }; aylik: unknown[] };
+};
+
+beforeEach(() => { adminDb = {}; loadCompanyDocs.mockClear(); kapi.mockClear(); vi.useFakeTimers({ now: new Date('2026-12-30T09:00:00.000Z') }); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('GET /api/reports/donem-kar-zarar', () => {
+  it('kapı zinciri: requireAuth → `mikroFaturalar` OKUMA → `mikroCariHareketler` OKUMA → işleyici', () => {
+    const zincir = kur().zincirler[YOL];
+    expect(zincir).toHaveLength(4);
+    expect(zincir[0]).toBe(requireAuth);
+    expect(zincir.slice(1, 3).map(k => (k as Katman & { kural?: string }).kural)).toEqual(['mikroFaturalar:read', 'mikroCariHareketler:read']);
+  });
+
+  it('yalnız çağıranın kiracısını okur: üç koleksiyon, hepsi aynı kiracı kimliğiyle', async () => {
+    await cagir(undefined, 'ayse');
+    expect(loadCompanyDocs.mock.calls.map(c => c[0]).sort()).toEqual(['inventoryMovements', 'mikroCariHareketler', 'mikroFaturalar']);
+    expect(new Set(loadCompanyDocs.mock.calls.map(c => c[1]))).toEqual(new Set(['kiraci-ayse']));
+  });
+
+  it('yanıt sözleşmesi: success + maliyet + gider + ayna (sayılar yalnız Mikro satırları)', async () => {
+    const { durum, govde } = await cagir();
+    expect(durum).toBe(200);
+    expect(Object.keys(govde).sort()).toEqual(['ayna', 'gider', 'maliyet', 'success']);
+    expect(govde.success).toBe(true);
+    expect(govde.ayna).toEqual({ stokHareketSayisi: 2, cariHareketSayisi: 2 });
+    const { maliyet, gider } = govde as unknown as Yanit;
+    // Başlık hakemi çekirdeğe geçer: 4 × 100.
+    expect(maliyet.donem).toMatchObject({ smm: 400, maliyetliSatisNeti: 800, maliyetliSatir: 1 });
+    expect(maliyet.sayaclar).toMatchObject({ hareketSayisi: 2 });
+    expect(maliyet.aylik).toHaveLength(12);
+    expect(gider.donem.toplam).toEqual({ toplam: 50, bilinen: 1, bilinmeyen: 0 });
+    expect(gider.donem.kirilim).toEqual([{ tur: 5, kod: 'ORN-KOD-1', tutar: { toplam: 50, bilinen: 1, bilinmeyen: 0 } }]);
+    expect(gider.aylik).toHaveLength(12);
+  });
+
+  it('irsaliyenin uyarısı bağlı faturanın dönemine de yazılır (cari hareketteki fatura günü çekirdeğe geçer)', async () => {
+    const KIMLIK = 'A1B2C3D4-0000-4000-8000-00000000F001';
+    const ek: typeof VERI = {
+      inventoryMovements: [...HAREKETLER, { sth_Guid: 'g3', sth_stok_kod: 'ORN-STOK-2', sth_tarih: '2026-03-28T00:00:00', sth_tip: 1,
+        sth_evraktip: 1, sth_normal_iade: 0, sth_miktar: 1, sth_tutar: 5, sth_fat_uid: KIMLIK }],
+      mikroCariHareketler: [...VERI.mikroCariHareketler, { cha_Guid: KIMLIK, cha_tarihi: '2026-04-02T00:00:00', cha_evrak_tip: 63, cha_tip: 0 }],
+    };
+    loadCompanyDocs.mockImplementation(async (coll: string) => ek[coll] ?? VERI[coll] ?? []);
+    try {
+      const nisan = (await cagir({ yil: '2026', ay: '4' })).govde as unknown as Yanit;
+      expect(nisan.maliyet.donem).toMatchObject({ okunamayanSatir: 1 });
+    } finally {
+      loadCompanyDocs.mockImplementation(async (coll: string) => VERI[coll] ?? []);
+    }
+  });
+
+  it('`from` + `to` aralık modudur; 12 ay yine seçili yıla ait', async () => {
+    const g = (await cagir({ yil: '2026', ay: '3', from: '2026-04-01', to: '2026-04-30' })).govde as unknown as Yanit;
+    expect(g.gider.donem.toplam).toEqual({ toplam: 50, bilinen: 1, bilinmeyen: 0 });
+    expect(g.maliyet.donem).toMatchObject({ smm: 0, maliyetliSatir: 0 });
+    expect(g.maliyet.aylik[2]).toMatchObject({ ay: 3, smm: 400 });
+    // Tek günlük aralık geçerlidir (from = to).
+    expect((await cagir({ yil: '2026', ay: '1', from: '2026-03-05', to: '2026-03-05' })).durum).toBe(200);
+  });
+
+  it('parametre 400’leri: yıl, ay, tek uç, biçim, ters aralık; hiçbirinde veri okunmaz', async () => {
+    for (const q of [
+      {}, { ay: '3' }, { yil: '2026' }, { yil: '1999', ay: '3' }, { yil: '2027', ay: '3' }, { yil: 'abc', ay: '3' }, { yil: '2025.5', ay: '3' },
+      { yil: '2026', ay: '0' }, { yil: '2026', ay: '13' }, { yil: '2026', ay: '1.5' }, { yil: ['2026'], ay: '3' },
+      { yil: '2026', ay: '3', from: '2026-03-01' }, { yil: '2026', ay: '3', to: '2026-03-31' },
+      { yil: '2026', ay: '3', from: '01.03.2026', to: '2026-03-31' }, { yil: '2026', ay: '3', from: '', to: '' },
+      { yil: '2026', ay: '3', from: '2026-02-31', to: '2026-03-31' }, { yil: '2026', ay: '3', from: '2026-03-01', to: ['2026-03-31'] },
+      { yil: '2026', ay: '3', from: '2026-03-31', to: '2026-03-01' },
+    ]) {
+      const { durum, govde } = await cagir(q);
+      expect(durum, JSON.stringify(q)).toBe(400);
+      expect(govde.success).toBe(false);
+    }
+    expect(loadCompanyDocs).not.toHaveBeenCalled();
+    for (const q of [{ yil: '2000', ay: '1' }, { yil: '2026', ay: '12' }]) expect((await cagir(q)).durum, JSON.stringify(q)).toBe(200);
+  });
+
+  it('veritabanı yoksa 503, okuma düşerse 500; iç hata metni yanıta sızmaz', async () => {
+    adminDb = null;
+    expect(await cagir()).toEqual({ durum: 503, govde: { success: false, error: 'Veritabanı kullanılamıyor.' } });
+    adminDb = {};
+    const sus = vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadCompanyDocs.mockRejectedValueOnce(new Error('pg: bağlantı koptu 10.0.0.5'));
+    expect(await cagir()).toEqual({ durum: 500, govde: { success: false, error: 'Dönem kâr / zarar hesabı üretilemedi.' } });
+    sus.mockRestore();
+  });
+});

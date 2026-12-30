@@ -1,0 +1,188 @@
+/**
+ * AccountingModule.karZarar.test.tsx — GERÇEK `AccountingModule`: Gelir/Gider sekmesi kâr ucuna ne zaman, hangi dönemle gider ve
+ * yanıt kartlara / grafiğe nasıl ulaşır (şartname kar-zarar v3.1 EK1, EK4). Veri uydurmadır.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import AccountingModule from './AccountingModule';
+import { donemKari } from '../utils/muhasebe/donemKari';
+import { formatInCurrency } from '../utils/currency';
+import { koleksiyonAyarla, sifirla } from '../hooks/useArkaPlanIsi.testDuzenegi';
+
+const UC = '/api/reports/donem-kar-zarar';
+const istekler = vi.hoisted(() => [] as { yol: string; coz: (govde: unknown, durum?: number) => void; kopar: () => void }[]);
+vi.mock('../lib/dbClient', async () => {
+  const sahte = (await import('../hooks/useArkaPlanIsi.testDuzenegi')).dbClientSahtesi;
+  return { ...sahte, getDocs: vi.fn(() => Promise.resolve({ docs: [] })), serverTimestamp: vi.fn(() => 'şimdi') };
+});
+vi.mock('../services/authFetch', () => ({
+  authFetch: vi.fn((yol: string) => {
+    if (!String(yol).startsWith('/api/reports/donem-kar-zarar')) return Promise.resolve(new Response('{}', { status: 200 }));
+    return new Promise<Response>((tamam, red) => {
+      istekler.push({ yol: String(yol), coz: (govde, durum = 200) => tamam(new Response(JSON.stringify(govde), { status: durum })), kopar: () => red(new Error('ağ')) });
+    });
+  }),
+}));
+// Birleşim GERÇEK; yalnız aldığı sunucu durumu gözlenir.
+vi.mock('../utils/muhasebe/donemKari', async (asil) => {
+  const g = await asil<typeof import('../utils/muhasebe/donemKari')>();
+  return { ...g, donemKari: vi.fn(g.donemKari) };
+});
+
+const simdi = new Date();
+const YIL = simdi.getFullYear();
+const AY = simdi.getMonth() + 1;
+const AY2 = AY === 1 ? 2 : 1;
+const gun = `${YIL}-${String(AY).padStart(2, '0')}-01`;
+const tl = (n: number) => formatInCurrency(n, 'TRY', undefined);
+const otur = async () => { await act(async () => { for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0)); }); };
+const agac = (sekme = 'gelir', rol = 'Admin', oturum = true) =>
+  <AccountingModule orders={[]} currentLanguage="tr" isAuthenticated={oturum} userRole={rol} controlledTab={sekme} onControlledTabChange={() => {}} />;
+
+const sifir = { toplam: 0, bilinen: 0, bilinmeyen: 0 };
+const kalem = (smm: number) => ({
+  smm, maliyetliSatisNeti: 1000, maliyetsizSatisNeti: 0, maliyetliSatir: 1, maliyetsizSatir: 0, netiBilinmeyenSatir: 0,
+  maliyetsizSatisIadesi: 0, okunamayanSatir: 0, faturasiz: { maliyet: 0, satir: 0, maliyetsizSatir: 0 },
+});
+const yanit = (smm: number) => ({
+  success: true,
+  maliyet: { donem: kalem(smm), aylik: [], sayaclar: { gunuOkunamayan: 0 } },
+  gider: {
+    donem: { toplam: { toplam: 150, bilinen: 1, bilinmeyen: 0 }, kirilim: [], stokluMasraf: { adet: 0, tutar: sifir } },
+    aylik: Array.from({ length: 12 }, (_, i) => ({ ay: i + 1, toplam: i + 1 === AY ? { toplam: 150, bilinen: 1, bilinmeyen: 0 } : sifir })),
+    tarihsiz: 0, cariDisi: { adet: 0, tutar: sifir },
+  },
+  ayna: { stokHareketSayisi: 1, cariHareketSayisi: 1 },
+});
+
+const deger = (kart: string) => document.querySelector(`[data-kart="${kart}"] [data-deger]`)?.textContent;
+const sorgu = (i: number) => Object.fromEntries(new URLSearchParams(istekler[i].yol.split('?')[1]));
+const tarihler = () => [...document.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+const yaz = async (el: Element, value: string) => { fireEvent.change(el, { target: { value } }); await otur(); };
+const aySec = () => document.querySelector('select') as HTMLSelectElement;
+const yilKutusu = () => document.querySelector('input[type="number"]') as HTMLInputElement;
+const coz = async (i: number, govde: unknown, durum?: number) => { istekler[i].coz(govde, durum); await otur(); };
+
+beforeEach(() => {
+  sifirla(); istekler.length = 0; vi.mocked(donemKari).mockClear();
+  koleksiyonAyarla('mikroFaturalar', [{ id: 'ornek-1', veri: {
+    cha_tip: 0, cha_evrakno_seri: '', cha_evrakno_sira: 1, cha_tarihi: gun, cha_meblag: 1200, matrah: 1000, kdvTutari: 200, oranSayisi: 1,
+  } }]);
+});
+
+describe('AccountingModule · kâr ucu bağlanışı', () => {
+  it('Gelir/Gider\'de ay modu isteği; yanıt kartlara ve grafiğe ulaşır', async () => {
+    render(agac());
+    await otur();
+    expect(istekler).toHaveLength(1);
+    expect(istekler[0].yol.startsWith(`${UC}?`)).toBe(true);
+    expect(sorgu(0)).toEqual({ yil: String(YIL), ay: String(AY) });
+    expect([deger('gelir'), deger('maliyet'), deger('net')]).toEqual([tl(1000), '…', '…']);
+    await coz(0, yanit(600));
+    expect(['gelir', 'maliyet', 'brut', 'gider', 'net'].map(deger)).toEqual([tl(1000), tl(600), tl(400), tl(150), tl(250)]);
+    const basliklar = [...document.querySelectorAll('[title]')].map(e => e.getAttribute('title'));
+    expect(basliklar.filter(b => b === 'Gider: ₺150,00')).toHaveLength(1);
+  });
+  it('grafik tavanı BİRLEŞİK diziden: en büyük değer Mikro gideriyse çubuklar ona göre ölçeklenir', async () => {
+    render(agac());
+    await otur();
+    const y = yanit(600);
+    y.gider.aylik[AY - 1].toplam = { toplam: 4000, bilinen: 1, bilinmeyen: 0 };
+    await coz(0, y);
+    const yukseklik = (baslik: string) => document.querySelector<HTMLElement>(`[title="${baslik}"]`)?.style.height;
+    expect([yukseklik('Gider: ₺4.000,00'), yukseklik('Gelir: ₺1.000,00')]).toEqual(['100%', '25%']);
+  });
+  it('başka sekmede istek yok', async () => {
+    render(agac('yevmiye'));
+    await otur();
+    expect(istekler).toHaveLength(0);
+  });
+  it.each([['Manager', false], ['Sales', true], ['Admin', false]])('%s (oturum %s): uç ÇAĞRILMAZ, dört kart «—»', async (rol, oturum) => {
+    render(agac('gelir', rol, oturum));
+    await otur();
+    expect(istekler).toHaveLength(0);
+    expect(['maliyet', 'brut', 'gider', 'net'].map(deger)).toEqual(['—', '—', '—', '—']);
+  });
+  it('yıl aralık dışıysa istek yok', async () => {
+    render(agac());
+    await otur();
+    await yaz(yilKutusu(), '1999');
+    await yaz(yilKutusu(), String(YIL + 1));
+    expect(istekler).toHaveLength(1);
+    expect(deger('maliyet')).toBe('—');
+    await yaz(yilKutusu(), '2000');
+    expect(sorgu(1).yil).toBe('2000');
+  });
+  it('`yok` sebebinin önceliği: yetki, yıl, aralık (yalnız aralık sebebinin neden satırı vardır)', async () => {
+    const sebep = () => vi.mocked(donemKari).mock.calls[vi.mocked(donemKari).mock.calls.length - 1][1];
+    const { rerender } = render(agac());
+    await otur();
+    const tersAralik = async () => { await yaz(tarihler()[0], gun); await yaz(tarihler()[1], `${YIL - 1}-01-01`); };
+    await tersAralik();
+    expect(sebep()).toEqual({ tur: 'yok', sebep: 'aralik' });
+    await yaz(yilKutusu(), '1999');                                  // yıl değişimi aralık modunu kapatır; yeniden açılır
+    await yaz(tarihler()[1], `${YIL - 2}-01-01`);
+    expect(sebep()).toEqual({ tur: 'yok', sebep: 'yil' });
+    rerender(agac('gelir', 'Manager', false));            // Müdür'de sayfa oturumu yanlış geçirir
+    await otur();
+    expect(sebep()).toEqual({ tur: 'yok', sebep: 'yetki' });
+  });
+  it('tek uç doluyken ay modu; iki uç doluyken from / to; ters aralıkta istek yok', async () => {
+    render(agac());
+    await otur();
+    await yaz(tarihler()[0], gun);
+    expect(istekler).toHaveLength(1);
+    expect(deger('maliyet')).toBe('…');
+    expect(document.querySelector('[data-neden="gecersizAralik"]')).toBeNull();
+    await yaz(tarihler()[1], gun);
+    expect(sorgu(1)).toEqual({ yil: String(YIL), ay: String(AY), from: gun, to: gun });
+    await yaz(tarihler()[1], `${YIL - 1}-01-01`);
+    expect(istekler).toHaveLength(2);
+    expect(deger('maliyet')).toBe('—');
+    expect(document.querySelector('[data-neden="gecersizAralik"]')?.textContent).toBe('geçersiz tarih aralığı');
+    await yaz(aySec(), String(AY2));                                 // ay seçilince aralık modu kapanır, tarihler state'te kalır
+    await yaz(tarihler()[1], gun);
+    await yaz(aySec(), String(AY));
+    expect(sorgu(istekler.length - 1)).toEqual({ yil: String(YIL), ay: String(AY) });
+  });
+  it('dönem değişince eski veri gösterilmez (ilk çizimde bile); geç gelen eski yanıt yeni dönemi ezmez', async () => {
+    render(agac());
+    await otur();
+    await coz(0, yanit(600));
+    vi.mocked(donemKari).mockClear();
+    await yaz(aySec(), String(AY2));
+    expect(vi.mocked(donemKari).mock.calls.length).toBeGreaterThan(0);
+    expect(vi.mocked(donemKari).mock.calls.map(c => c[1].tur)).not.toContain('veri');
+    expect(deger('maliyet')).toBe('…');
+    await yaz(aySec(), String(AY));
+    expect(istekler).toHaveLength(3);
+    await yaz(aySec(), String(AY2));
+    await coz(3, yanit(222));
+    await coz(1, yanit(111));
+    await coz(2, yanit(333));
+    expect(deger('maliyet')).toBe(tl(222));
+  });
+  it('sekmeden çıkıp dönünce yeniden istenir', async () => {
+    const { rerender } = render(agac());
+    await otur();
+    await coz(0, yanit(600));
+    rerender(agac('yevmiye'));
+    await otur();
+    rerender(agac());
+    await otur();
+    expect(istekler).toHaveLength(2);
+    expect(deger('maliyet')).toBe('…');
+  });
+  it.each([
+    ['403', (i: number) => coz(i, { error: 'yasak' }, 403)],
+    ['başarısız gövde', (i: number) => coz(i, { success: false })],
+    ['eksik gövde', (i: number) => coz(i, { success: true })],
+    ['ağ hatası', async (i: number) => { istekler[i].kopar(); await otur(); }],
+  ])('%s → dört kart «—» ve «alınamadı»', async (_ad, bitir) => {
+    render(agac());
+    await otur();
+    await bitir(0);
+    expect(['maliyet', 'brut', 'gider', 'net'].map(deger)).toEqual(['—', '—', '—', '—']);
+    expect(document.querySelector('[data-neden="alinamadi"]')).not.toBeNull();
+  });
+});

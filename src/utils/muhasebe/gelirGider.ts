@@ -21,7 +21,7 @@
  * SAYFA PARİTESİ (tutarı bilinen girdide sayı aynı): gelir = alacak hesabı 6xx fişleri (`fisTutari`) +
  * Mikro GİDEN matrahı; gider = borç hesabı 6xx/7xx/8xx fişlerinin BORCU; tarihsiz fiş hiçbir döneme girmez
  * (KDV bloğundaki "aylık P&L ile tutarlı" notu); aylık grafik seçili YILIN 12 ayı, aralıktan bağımsız;
- * Mikro kırılım anahtarı yalnız toplam > 0 iken (ya da bilinmeyen varken — satır '—' basabilsin diye).
+ * Mikro kırılım anahtarı yalnız toplam ≠ 0 iken (ya da bilinmeyen varken — satır '—' basabilsin diye).
  *
  * BİLİNÇLİ FARKLAR: (1) tarih çözümü zaman.ts `gunAnahtari` (YEREL gün) — eski `new Date('YYYY-MM-DD')`
  * UTC'ye sabitleyip TR'de doğru, UTC batısında bir gün kayık çalışıyordu; aralık kıyası da gün anahtarı
@@ -29,10 +29,14 @@
  * (2) `fisTutari`: alacak bilinen 0 + borç bilinmiyor → NaN (eski `|| 0` bunu 0 sayıyordu; tutar borçta
  * olabilirdi). (3) `tarihsiz` sayacı yeni: yalnız gelir/gider fişleri + Mikro giden (ilgisiz hesap ve
  * Mikro alış sayılmaz).
+ *
+ * İADE (şartname kar-zarar v3.1 GL1, 30.12.2026): Mikro geliri = satışlar − satış iadeleri (gelen + `iade`). Alış iadesi (giden +
+ * `iade`) gelir ve faturasız küme DIŞINDA; seri Q satış iadesi düşülmez. Kural yalnız bu sekmenindir (mizan / KDV değişmedi).
  */
 import { bilinenSayi, toplaBilinen, tutarBirlestir, tamTutar, ekranTutari, type Tutar } from '../para';
 import { gunAnahtari } from '../zaman';
 import { faturasizDisiSay, faturasizMi, type FaturasizDisi } from './faturasizDisi';
+import { faturasizSeriMi } from '../../lib/faturasizSeri';
 
 // ── Girdi tipleri: MİNİMAL ve yapısal — kanonik JournalEntry / MikroFatura uyar, bağımlı değil ──
 export interface GgFis { date?: unknown; debitHesap?: string; alacakHesap?: string; borc?: unknown; alacak?: unknown }
@@ -42,6 +46,10 @@ export interface GgMikroFatura {
   tutar?: unknown; kdv?: unknown;
   /** Seri Q satış faturası — 600 (Mikro) gelirine GİRMEZ (K3: mizanla aynı hesap → resmî; a2-7). */
   faturasiz?: boolean;
+  /** İade belgesi; alanı olmayan kayıt iade DEĞİLDİR. */
+  iade?: boolean;
+  /** Evrak serisi — iadede faturasız (Q) denetimi (gelen faturada `faturasiz` hiç doğru olmaz). */
+  seri?: unknown;
 }
 /** Seçili dönem: ay/yıl; `aralik.from` ve `.to` İKİSİ de doluysa aralık modu (eski `gelirUseRange && from && to`). */
 export interface GgDonem { yil: number; ay: number; aralik?: { from?: string; to?: string } | null }
@@ -57,10 +65,16 @@ export interface GelirGiderOzeti {
   /** Ekleme sırası: Mikro anahtarı önce, sonra fiş hesapları (eski Object.entries sırası). */
   gelirKirilimi: Record<string, Tutar>;
   giderKirilimi: Record<string, Tutar>;
-  /** Tarihi çözülemeyen gelir/gider fişi + Mikro giden faturası — döneme GİRMEDİ, sayfa not düşer. */
+  /** Tarihi çözülemeyen gelir/gider fişi + Mikro satışı / satış iadesi — döneme GİRMEDİ, sayfa not düşer. */
   tarihsiz: number;
   /** Seçili dönemin DIŞLANAN faturasız (Q) Mikro satışları (K3) — 600 (Mikro) gelirine girmez. */
   faturasizDisi: FaturasizDisi;
+  /** Seçili dönemde gelire giren Mikro satış faturası (adet; iade ve faturasız değil). */
+  mikroSatisAdedi: number;
+  /** Seçili dönemde matrahı bilinen ve gelirden düşülen satış iadesi (adet; seri Q hariç). */
+  iadeDusulen: number;
+  /** Seçili dönemde gelir dışında bırakılan alış iadesi (adet; seri Q hariç). */
+  alisIadesiDisi: number;
 }
 
 /** Mikro satış faturalarının gelir kırılımındaki anahtarı (sayfadaki sabit metin). */
@@ -97,7 +111,7 @@ export function fisTutari(e: { alacak?: unknown; borc?: unknown }): number {
 const ayAnahtariMetni = (yil: number, ay: number): string => `${yil}-${String(ay).padStart(2, '0')}`;
 
 /** Gün anahtarı ('YYYY-MM-DD') için dönem süzgeci: aralık modu (iki sınır da dolu) ya da ay/yıl. */
-const donemSuzgeci = (d: GgDonem): ((gun: string) => boolean) => {
+export const donemSuzgeci = (d: GgDonem): ((gun: string) => boolean) => {
   const aralik = d.aralik;
   if (aralik && aralik.from && aralik.to) {
     const from = gunAnahtari(aralik.from), to = gunAnahtari(aralik.to);
@@ -126,10 +140,16 @@ const gunle = <T>(liste: readonly T[], tarih: (k: T) => unknown): Gunlu<T>[] => 
 const gunuOlan = <T>(liste: readonly Gunlu<T>[], sec: (gun: string) => boolean): T[] =>
   liste.filter((x): x is Gunlu<T> & { gun: string } => x.gun !== null && sec(x.gun)).map(x => x.kayit);
 
+/** Gelire EKSİ giren belge: gelen yönlü iade, seri Q değil. */
+const satisIadesiMi = (f: GgMikroFatura): boolean => f.yon === 'gelen' && f.iade === true && !faturasizSeriMi(f.seri);
+/** Mikro faturasının gelire katkısı; iade matrahı bilinmiyorsa NaN (`-null` 0 olmasın). */
+const gelirMatrahi = (f: GgMikroFatura): unknown =>
+  !satisIadesiMi(f) ? f.matrah : bilinenSayi(f.matrah) ? -Number(f.matrah) : NaN;
+
 /** Native fiş + Mikro giden → gelir; native borç → gider. Dönem ve ay için aynı toplama. */
-const topla = (fisler: readonly GgFis[], mikroGiden: readonly GgMikroFatura[]): { gelir: Tutar; gider: Tutar; nativeGelir: Tutar; mikroGelir: Tutar } => {
+const topla = (fisler: readonly GgFis[], mikroGelirBelgeleri: readonly GgMikroFatura[]): { gelir: Tutar; gider: Tutar; nativeGelir: Tutar; mikroGelir: Tutar } => {
   const nativeGelir = toplaBilinen(fisler.filter(gelirFisiMi), fisTutari);
-  const mikroGelir = toplaBilinen(mikroGiden, f => f.matrah);
+  const mikroGelir = toplaBilinen(mikroGelirBelgeleri, gelirMatrahi);
   return { gelir: tutarBirlestir(nativeGelir, mikroGelir), gider: toplaBilinen(fisler.filter(giderFisiMi), e => e.borc), nativeGelir, mikroGelir };
 };
 
@@ -137,7 +157,7 @@ const topla = (fisler: readonly GgFis[], mikroGiden: readonly GgMikroFatura[]): 
  * Gelir/Gider özeti — KPI (gelir/gider/net), seçili yılın aylık grafiği, hesap kırılımı.
  *
  * Mikro GİDEN (satış) faturaları GELİR tarafına eklenir (KDV/Satışlar'daki
- * additive desenin aynısı, 2026-08-13). Mikro GELEN (alış) faturaları
+ * additive desenin aynısı, 2026-08-13); satış iadeleri düşülür. Mikro GELEN (alış) faturaları
  * GİDER'e EKLENMEZ — alış tutarı stok (153-Ticari Mallar) hesabına düşer,
  * Gider'e ancak satış anında COGS (620) olarak yansır; Mikro fatura satırında
  * maliyet bilgisi olmadığından bu ayrım yapılamaz (Finansal Oranlar'daki
@@ -148,13 +168,15 @@ export function gelirGiderOzeti(journalEntries: readonly GgFis[], mikroFaturalar
   // Yalnız gelir ya da gider fişi olabilecek kayıtlar; tarihsizleri SAYMAK için gün anahtarı bir kez çözülür.
   const fisler = gunle(journalEntries.filter(e => gelirFisiMi(e) || giderFisiMi(e)), e => e.date);
   // Faturasız (seri Q) satış 600 (Mikro) gelirine girmez (K3; şartname q-serisi v3 Q9) — seçili dönemdekiler ayrıca sayılır.
-  const mikroGiden = gunle(mikroFaturalar.filter(f => f.yon === 'giden' && !faturasizMi(f)), f => f.tarih);
-  const mikroFaturasiz = gunle(mikroFaturalar.filter(f => f.yon === 'giden' && faturasizMi(f)), f => f.tarih);
-  const tarihsiz = fisler.filter(x => x.gun === null).length + mikroGiden.filter(x => x.gun === null).length;
+  const mikroSatis = mikroFaturalar.filter(f => f.yon === 'giden' && f.iade !== true && !faturasizMi(f));
+  const mikroGelirBelgeleri = gunle([...mikroSatis, ...mikroFaturalar.filter(satisIadesiMi)], f => f.tarih);
+  const mikroFaturasiz = gunle(mikroFaturalar.filter(f => f.yon === 'giden' && f.iade !== true && faturasizMi(f)), f => f.tarih);
+  const alisIadeleri = gunle(mikroFaturalar.filter(f => f.yon === 'giden' && f.iade === true && !faturasizSeriMi(f.seri)), f => f.tarih);
+  const tarihsiz = fisler.filter(x => x.gun === null).length + mikroGelirBelgeleri.filter(x => x.gun === null).length;
 
   const donemde = donemSuzgeci(donem);
   const donemFisleri = gunuOlan(fisler, donemde);
-  const donemMikro = gunuOlan(mikroGiden, donemde);
+  const donemMikro = gunuOlan(mikroGelirBelgeleri, donemde);
   const faturasizDisi = faturasizDisiSay(gunuOlan(mikroFaturasiz, donemde));
   const { gelir, gider, mikroGelir } = topla(donemFisleri, donemMikro);
   const net = tamTutar(gelir) - tamTutar(gider); // gelir = alacak (kredi) + Mikro; gider = borç (debit) — yalnız native, bkz. yukarıdaki not
@@ -162,16 +184,20 @@ export function gelirGiderOzeti(journalEntries: readonly GgFis[], mikroFaturalar
   const aylik: GelirGiderAyi[] = Array.from({ length: 12 }, (_, i) => {
     const ay = ayAnahtariMetni(donem.yil, i + 1);
     const ayda = (gun: string) => gun.slice(0, 7) === ay;
-    const t = topla(gunuOlan(fisler, ayda), gunuOlan(mikroGiden, ayda));
+    const t = topla(gunuOlan(fisler, ayda), gunuOlan(mikroGelirBelgeleri, ayda));
     return { ay: i + 1, gelir: t.gelir, gider: t.gider };
   });
 
   const gelirKirilimi: Record<string, Tutar> = {};
-  if (mikroGelir.toplam > 0 || mikroGelir.bilinmeyen > 0) gelirKirilimi[MIKRO_SATIS_HESABI] = mikroGelir;
+  if (mikroGelir.toplam !== 0 || mikroGelir.bilinmeyen > 0) gelirKirilimi[MIKRO_SATIS_HESABI] = mikroGelir;
   Object.assign(gelirKirilimi, kirilim(donemFisleri.filter(gelirFisiMi), e => hesapKodu(e.alacakHesap), fisTutari));
   const giderKirilimi = kirilim(donemFisleri.filter(giderFisiMi), e => hesapKodu(e.debitHesap), e => e.borc);
 
-  return { gelir, gider, net, aylik, gelirKirilimi, giderKirilimi, tarihsiz, faturasizDisi };
+  const mikroSatisAdedi = donemMikro.filter(f => !satisIadesiMi(f)).length;
+  const iadeDusulen = donemMikro.filter(f => satisIadesiMi(f) && bilinenSayi(f.matrah)).length;
+  const alisIadesiDisi = gunuOlan(alisIadeleri, donemde).length;
+
+  return { gelir, gider, net, aylik, gelirKirilimi, giderKirilimi, tarihsiz, faturasizDisi, mikroSatisAdedi, iadeDusulen, alisIadesiDisi };
 }
 
 /**

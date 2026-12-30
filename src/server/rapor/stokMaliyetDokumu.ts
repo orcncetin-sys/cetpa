@@ -51,7 +51,7 @@
  * SAYIM (SK14, SK15): negatif stoklu ve maliyeti dövizli kart `sayim` ile işaretlenir; dövizli değer kendi para biriminde kalır.
  */
 import { bilinenSayi } from '../../utils/para.js';
-import { netCozumleri, satirMasrafi } from '../../lib/stokFiyat.js';
+import { netCozumleri, satirMasrafi, type NetCozumleri } from '../../lib/stokFiyat.js';
 import { SINIFLAR, hareketSinifi } from '../../lib/stokHareketSinifi.js';
 
 // SK2 tablosu ortak modülde (`lib/stokHareketSinifi.ts`): Stok sayfası kartları da aynısını kullanır. Dışa aktarım adı korunur.
@@ -166,7 +166,7 @@ export interface StokDokumu { satirlar: StokDokumSatiri[]; depolar: Array<{ no: 
 
 const sayi = (x: unknown): number | null => (bilinenSayi(x) ? Number(x) : null);
 const metin = (x: unknown): string => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : '');
-const yuvarla = (n: number, hane: number): number => { const c = 10 ** hane; return Math.round(n * c) / c; };
+export const yuvarla = (n: number, hane: number): number => { const c = 10 ** hane; return Math.round(n * c) / c; };
 
 const ISKONTO = /^sth_iskonto\d+$/i;
 const MASRAF = /^sth_masraf\d+$/i;
@@ -185,13 +185,28 @@ export function satirNeti(h: Readonly<Record<string, unknown>>): number | null {
   return net;
 }
 
+/**
+ * Satır neti (SK1): Mikro'nun okuması `duz`; lib çözdüyse onun neti. Lib tutarı MUTLAK değerle çözer: eksi tutarlı satırda işaret tahmin
+ * edilmez, Mikro'nun okuması kalır. Masraf: lib neti masrafsızdır, eklenir; 'faturaAltiKdvden' neti KDV ÷ oran'dır ve KDV matrahı
+ * masrafı içerebilir, orada EKLENMEZ (çift sayılmaz). `c`, satırın `netCozumleri` sonucudur. Dönem maliyeti (`donemKarZarar.ts`) de bunu çağırır.
+ */
+export function cozulmusSatirNeti(h: Readonly<Record<string, unknown>>, c: ReturnType<NetCozumleri['get']>): { duz: number | null; net: number | null; kdvIleSaglandi: boolean } {
+  const duz = satirNeti(h);
+  let net = duz, kdvIleSaglandi = false;
+  if (duz !== null && c && c.ok && Number(h.sth_tutar) >= 0) {
+    net = c.net + (c.kaynak === 'faturaAltiKdvden' ? 0 : satirMasrafi(h));
+    kdvIleSaglandi = c.kaynak !== 'dogrulanamadi';
+  }
+  return { duz, net, kdvIleSaglandi };
+}
+
 /** Bir alış katmanı (SK11). `net` KDV hariç satır (ya da birleşik satırlar) toplamı; birim net = net ÷ miktar. */
-interface FifoKatmani { tarih: string; seri: string; sira: string; miktar: number; net: number; kdvDogrulanmadi: boolean }
+export interface FifoKatmani { tarih: string; seri: string; sira: string; miktar: number; net: number; kdvDogrulanmadi: boolean }
 
 /** Aynı (tarih, seri, sıra) satırları TEK katmandır; sıra numarası boş olan satır birleştirilmez. Girdi değiştirilmez. */
-function katmanlariBirlestir(ham: readonly FifoKatmani[]): FifoKatmani[] {
-  const sonuc: FifoKatmani[] = [];
-  const anahtarli = new Map<string, FifoKatmani>();
+export function katmanlariBirlestir<K extends FifoKatmani>(ham: readonly K[]): K[] {
+  const sonuc: K[] = [];
+  const anahtarli = new Map<string, K>();
   for (const k of ham) {
     const anahtar = k.sira ? JSON.stringify([k.tarih, k.seri, k.sira]) : null;
     const mevcut = anahtar === null ? undefined : anahtarli.get(anahtar);
@@ -207,7 +222,7 @@ function katmanlariBirlestir(ham: readonly FifoKatmani[]): FifoKatmani[] {
 const siraSayisi = (s: string): number | null => (s !== '' && Number.isFinite(Number(s)) ? Number(s) : null);
 
 /** En yeni önce (girdi sırası kullanılmaz): tarih, sıra numarası (sayı; sayı olmayan en sonda), seri, birim net, miktar — hepsi azalan. */
-function yeniOnce(a: FifoKatmani, b: FifoKatmani): number {
+export function yeniOnce(a: FifoKatmani, b: FifoKatmani): number {
   if (a.tarih !== b.tarih) return a.tarih < b.tarih ? 1 : -1;
   const x = siraSayisi(a.sira), y = siraSayisi(b.sira);
   if (x !== y) {
@@ -223,6 +238,22 @@ function yeniOnce(a: FifoKatmani, b: FifoKatmani): number {
 /** Geçerli alış iadesi (SK20): yalnız tarih ve miktar; iadenin tutarı / neti kullanılmaz. */
 interface AlisIadesi { tarih: string; miktar: number }
 
+/** TEK iadeyi `sira` sırasındaki katmanlardan (YERİNDE) düşer; karşılanmayan miktarı döner. İade tarihinden SONRAKİ katmana dokunmaz,
+ *  katmanın birim neti korunur. Dönem maliyeti (`donemKarZarar.ts`) de bunu çağırır. */
+export function iadeyiDus(sira: readonly FifoKatmani[], iade: Readonly<AlisIadesi>): number {
+  let kalan = iade.miktar;
+  for (const k of sira) {
+    if (kalan <= 0) break;
+    if (k.tarih > iade.tarih || k.miktar <= 0) continue;
+    const al = Math.min(kalan, k.miktar);
+    const yeni = yuvarla(k.miktar - al, 4);
+    k.net *= yeni / k.miktar;
+    k.miktar = yeni;
+    kalan = yuvarla(kalan - al, 4);
+  }
+  return kalan;
+}
+
 /**
  * İadeleri alış katmanlarından düşer (SK20): her iade, kendi tarihinden sonraki OLMAYAN katmanlardan en yeni önce; katmanın birim neti
  * korunur, miktarı 0'a inen katman listeden çıkar. İadelerden biri karşılanmıyorsa `null` (kalan devirden düşülmüş SAYILMAZ).
@@ -233,17 +264,7 @@ function iadeleriDus(katmanlar: FifoKatmani[], iadeler: readonly AlisIadesi[]): 
   const sira = [...katmanlar].sort(yeniOnce);
   let dusulen = 0;
   for (const iade of iadeler) {
-    let kalan = iade.miktar;
-    for (const k of sira) {
-      if (kalan <= 0) break;
-      if (k.tarih > iade.tarih || k.miktar <= 0) continue;
-      const al = Math.min(kalan, k.miktar);
-      const yeni = yuvarla(k.miktar - al, 4);
-      k.net *= yeni / k.miktar;
-      k.miktar = yeni;
-      kalan = yuvarla(kalan - al, 4);
-    }
-    if (kalan > 0) return null;
+    if (iadeyiDus(sira, iade) > 0) return null;
     dusulen += iade.miktar;
   }
   return { katmanlar: katmanlar.filter(k => k.miktar > 0), dusulen: yuvarla(dusulen, 4) };
@@ -319,16 +340,8 @@ export function stokMaliyetDokumu(g: StokDokumGirdisi): StokDokumu {
     const evrakTipi = sayi(h.sth_evraktip);
     const miktar = sayi(h.sth_miktar);
     const sinif = hareketSinifi(h);
-    // Net (SK1): Mikro'nun okuması `duz`; lib çözdüyse onun neti. Lib tutarı MUTLAK değerle çözer: eksi tutarlı satırda işaret tahmin
-    // edilmez, Mikro'nun okuması kalır. Masraf: lib neti masrafsızdır, eklenir; 'faturaAltiKdvden' neti KDV ÷ oran'dır ve KDV matrahı
-    // masrafı içerebilir, orada EKLENMEZ (çift sayılmaz).
-    const duz = satirNeti(h);
     const c = cozum.get(h);
-    let net = duz, kdvIleSaglandi = false;
-    if (duz !== null && c && c.ok && Number(h.sth_tutar) >= 0) {
-      net = c.net + (c.kaynak === 'faturaAltiKdvden' ? 0 : satirMasrafi(h));
-      kdvIleSaglandi = c.kaynak !== 'dogrulanamadi';
-    }
+    const { duz, net, kdvIleSaglandi } = cozulmusSatirNeti(h, c);
     // Son alış: bütün yıllar; YALNIZ «alış (+)» satırı (iade girmez), miktarı ve neti bilinen.
     if (sinif === 'alis' && miktar !== null && miktar > 0 && net !== null && tarih && (!t.sonAlis || tarih > t.sonAlis.tarih)) {
       t.sonAlis = { tarih, fiyat: yuvarla(net / miktar, 4) };

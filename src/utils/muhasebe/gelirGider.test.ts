@@ -318,3 +318,77 @@ describe('cubukYuzdesi — çubuk yüksekliği; tutarı BİLİNMEYEN ay harekets
     expect(cubukYuzdesi(100, NaN)).toBeNull();
   });
 });
+
+describe('GL1 — Mikro geliri = satışlar − satış iadeleri (şartname kar-zarar v3.1)', () => {
+  const satis: GgMikroFatura = { yon: 'giden', tarih: '2026-08-05', matrah: 1000 };
+  const satisIadesi: GgMikroFatura = { yon: 'gelen', iade: true, tarih: '2026-08-07', matrah: 300 };
+  const alisIadesi: GgMikroFatura = { yon: 'giden', iade: true, tarih: '2026-08-08', matrah: 500 };
+  const qIadesi: GgMikroFatura = { yon: 'gelen', iade: true, seri: ' q ', tarih: '2026-08-09', matrah: 70 };
+  const qAlisIadesi: GgMikroFatura = { yon: 'giden', iade: true, seri: 'Q', faturasiz: true, tarih: '2026-08-10', matrah: 40, tutar: 48, kdv: 8 };
+  const ozet = (...f: GgMikroFatura[]) => gelirGiderOzeti([], f, AGUSTOS);
+
+  it('satış iadesi gelirden düşer: toplam, sayaç, kırılım ve o ayın çubuğu', () => {
+    const o = ozet(satis, satisIadesi);
+    expect(o.gelir).toEqual({ toplam: 700, bilinen: 2, bilinmeyen: 0 });
+    expect(o.gelirKirilimi[MIKRO_SATIS_HESABI]).toEqual(o.gelir);
+    expect(o.aylik[7].gelir).toEqual(o.gelir);
+    expect(o.net).toBe(700);
+  });
+  it('alış iadesi (giden + iade) gelire GİRMEZ', () => {
+    expect(ozet(satis, alisIadesi).gelir).toEqual({ toplam: 1000, bilinen: 1, bilinmeyen: 0 });
+  });
+  it('seri Q satış iadesi gelirden DÜŞÜLMEZ (küçük harf ve boşlukla da)', () => {
+    expect(ozet(satis, qIadesi).gelir).toEqual({ toplam: 1000, bilinen: 1, bilinmeyen: 0 });
+  });
+  it('giden + seri Q + iade belgesi faturasız kümeye de girmez', () => {
+    const o = ozet(satis, qAlisIadesi);
+    expect(o.faturasizDisi.adet).toBe(0);
+    expect(o.gelir.toplam).toBe(1000);
+  });
+  it('matrahı bilinmeyen satış iadesi 0 sayılmaz: bilinmeyen sayılır, net NaN', () => {
+    for (const matrah of [null, undefined, '', 'x']) {
+      const o = ozet(satis, { ...satisIadesi, matrah });
+      expect(o.gelir).toEqual({ toplam: 1000, bilinen: 1, bilinmeyen: 1 });
+      expect(o.net).toBeNaN();
+    }
+  });
+  it("`iade` alanı olmayan gelen fatura iade değildir (bugünkü sonuç)", () => {
+    expect(ozet(satis, { yon: 'gelen', tarih: '2026-08-07', matrah: 300 }).gelir.toplam).toBe(1000);
+  });
+  it('yalnız iade olan dönemde kırılım satırı eksi tutarla yazılır', () => {
+    const o = ozet(satisIadesi);
+    expect(o.gelirKirilimi).toEqual({ [MIKRO_SATIS_HESABI]: { toplam: -300, bilinen: 1, bilinmeyen: 0 } });
+    expect(o.aylik[7].gelir.toplam).toBe(-300);
+  });
+  it('tarihsiz sayacı satışı da satış iadesini de sayar; alış iadesini saymaz', () => {
+    expect(ozet({ ...satis, tarih: '' }, { ...satisIadesi, tarih: null }, { ...alisIadesi, tarih: '' }).tarihsiz).toBe(2);
+  });
+  it('aralık modunda aynı kural', () => {
+    const o = gelirGiderOzeti([], [satis, satisIadesi, alisIadesi], { ...AGUSTOS, aralik: { from: '2026-08-07', to: '2026-08-08' } });
+    expect(o.gelir).toEqual({ toplam: -300, bilinen: 1, bilinmeyen: 0 });
+  });
+});
+
+describe('GL2 — seçili dönemin üç sayacı', () => {
+  const liste: GgMikroFatura[] = [
+    { yon: 'giden', tarih: '2026-08-05', matrah: 1000 },
+    { yon: 'giden', tarih: '2026-08-06', matrah: null },                          // satış: matrahı bilinmese de sayılır
+    { yon: 'giden', tarih: '2026-08-06', matrah: 5, seri: 'Q', faturasiz: true },   // faturasız: sayılmaz
+    { yon: 'giden', tarih: '2026-07-06', matrah: 9 },                             // dönem dışı
+    { yon: 'gelen', tarih: '2026-08-07', matrah: 100, iade: true },
+    { yon: 'gelen', tarih: '2026-08-07', matrah: null, iade: true },              // düşülemedi
+    { yon: 'gelen', tarih: '2026-08-07', matrah: 10, iade: true, seri: 'Q' },
+    { yon: 'gelen', tarih: '2026-07-07', matrah: 10, iade: true },
+    { yon: 'giden', tarih: '2026-08-08', matrah: 50, iade: true },
+    { yon: 'giden', tarih: '2026-08-08', matrah: 50, iade: true, seri: 'Q', faturasiz: true },
+    { yon: 'gelen', tarih: '2026-08-09', matrah: 7000 },                          // mal alışı
+  ];
+  it('mikroSatisAdedi, iadeDusulen, alisIadesiDisi', () => {
+    const o = gelirGiderOzeti([], liste, AGUSTOS);
+    expect([o.mikroSatisAdedi, o.iadeDusulen, o.alisIadesiDisi]).toEqual([2, 1, 1]);
+  });
+  it('boş dönemde üçü de 0', () => {
+    const o = gelirGiderOzeti([], liste, { yil: 2025, ay: 1 });
+    expect([o.mikroSatisAdedi, o.iadeDusulen, o.alisIadesiDisi]).toEqual([0, 0, 0]);
+  });
+});
