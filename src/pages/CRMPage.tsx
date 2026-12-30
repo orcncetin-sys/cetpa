@@ -27,7 +27,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import Papa from 'papaparse';
 import { logFirestoreError as handleFirestoreError, OperationType } from '../utils/firebase';
-import { odemeTakipli } from '../utils/siparis';
+import { odemeTakipli, siparisTarih, siparisTarihMs, gorunenSiparisNo, siparisTutari, siparisIptalMi, bilinmeyenTutarNotu } from '../utils/siparis';
 import { teslimatAdresiMetni } from '../utils/siparisler/teslimatAdresi';
 import { eslesir } from '../utils/arama';
 import { yerelDegistirilebilir, yerelDegistirilemezMetni, silmeYolu, mikroSilOnayMetni, mikroSilindiMetni, silmeEngelMetni, silmeHataMetni, siparisNotMetni } from '../utils/siparisler/siparisIslemleri';
@@ -302,6 +302,13 @@ export default function CRMPage({
       if (dir === 'asc') return av < bv ? -1 : av > bv ? 1 : 0;
       return av > bv ? -1 : av < bv ? 1 : 0;
     });
+
+  // «İlişkili Siparişler» kartı ve sipariş tablosu aynı tarih tanımını okur (`siparisTarih`): Mikro faturasından türeyen
+  // siparişte `syncedAt` yoktur, fatura günü `createdAt` / `orderDate` alanındadır.
+  const siparisGunu = (o: Order): string => {
+    const d = siparisTarih(o);
+    return d ? tarihYaz(d) : currentT.unknown_date;
+  };
 
   const toggleSort = (
     current: { key: string; dir: 'asc' | 'desc' },
@@ -702,16 +709,19 @@ export default function CRMPage({
                           {(() => {
                             const filtered = orders.filter(o =>
                               (o.customerName ?? '').toLowerCase().includes(orderSearch.toLowerCase()) ||
-                              o.shopifyOrderId?.toLowerCase().includes(orderSearch.toLowerCase()) ||
+                              gorunenSiparisNo(o).toLowerCase().includes(orderSearch.toLowerCase()) ||
                               // Adres terimi TAM adres metninde ve Türkçe-duyarlı aranır (il listeden büyük «İ» ile yazılır).
                               eslesir(orderSearch, teslimatAdresiMetni(o))
                             );
-                            const sorted = sortData(filtered, orderSort.key, orderSort.dir);
+                            // Tarih sütunu GÖSTERİLEN tarihle sıralanır (OrdersPage `siparisSirala` ile aynı tanım).
+                            const sorted = orderSort.key === 'syncedAt'
+                              ? [...filtered].sort((a, b) => orderSort.dir === 'asc' ? siparisTarihMs(a) - siparisTarihMs(b) : siparisTarihMs(b) - siparisTarihMs(a))
+                              : sortData(filtered, orderSort.key, orderSort.dir);
                             return sorted.length === 0 ? (
                               <tr><td colSpan={6} className="px-6 py-12 text-center text-gray-500">{currentT.no_orders_found}</td></tr>
                             ) : sorted.map(order => (
                               <tr key={order.id} className="hover:bg-gray-50 transition-colors cursor-pointer" onClick={() => setSelectedOrder(order)}>
-                                <td className="px-6 py-4 font-medium text-[#1D2226]">{order.shopifyOrderId}</td>
+                                <td className="px-6 py-4 font-medium text-[#1D2226]">{gorunenSiparisNo(order)}</td>
                                 <td className="px-6 py-4">
                                   <div className="flex items-center gap-2">
                                     <span className="text-gray-700 font-medium">{order.customerName}</span>
@@ -724,7 +734,7 @@ export default function CRMPage({
                                   </div>
                                 </td>
                                 <td className="px-6 py-4 text-gray-500">
-                                  {order.syncedAt ? tarihYaz(order.syncedAt) : 'Unknown Date'}
+                                  {siparisGunu(order)}
                                 </td>
                                 <td className="px-6 py-4" onClick={(e) => e.stopPropagation()}>
                                   {/* SALT-OKUNUR rozet (2026-09-19): buradaki <select> sayfa-yerel bir durum işleyicisine bağlıydı
@@ -3473,8 +3483,15 @@ export default function CRMPage({
                       // B2: işaretli kaynaksız MF ciro dışı — tutarlar kapılı listeden, adet / liste ham `custOrders`'tan.
                       const custCiro  = custOrders.filter(o => !mfKaynaksizMi(o));
                       const totalRev  = custCiro.reduce((s, o) => s + (o.totalPrice ?? 0), 0);
-                      const paidRev   = custCiro.filter(o => o.paid).reduce((s, o) => s + (o.totalPrice ?? 0), 0);
-                      const unpaidRev = totalRev - paidRev;
+                      // Ödenen / Bekleyen yalnız tahsilatı uygulamada izlenen siparişlerden (Mikro siparişinde `paid` yokluğu «bilinmiyor»dur).
+                      const izlenen   = custCiro.filter(odemeTakipli);
+                      const odenenT   = toplaBilinen(izlenen.filter(o => o.paid), siparisTutari);
+                      const bekleyenT = toplaBilinen(izlenen.filter(o => !o.paid && !siparisIptalMi(o)), siparisTutari);
+                      // İzlenen hiç yoksa boş kümenin 0'ı basılmaz: «—».
+                      const paidRev   = izlenen.length > 0 ? ekranTutari(odenenT) : NaN;
+                      const unpaidRev = izlenen.length > 0 ? ekranTutari(bekleyenT) : NaN;
+                      const tutarNotu = bilinmeyenTutarNotu(odenenT.bilinmeyen + bekleyenT.bilinmeyen, currentLanguage);
+                      const izlenmeyen = custCiro.length - izlenen.length;
                       // Phase 104: CLV calculations
                       // Tarihsiz sipariş eskiden de epoch 0 sayılıyordu (sıralamada öne düşer); o sıra korunur.
                       const odMs104 = (o: Order): number => zamanMs(o.createdAt ?? o.syncedAt) ?? 0;
@@ -3509,6 +3526,14 @@ export default function CRMPage({
                               </div>
                             ))}
                           </div>
+                          {tutarNotu && <p data-tahsilat-tutar-notu className="text-[10px] text-amber-700 mb-2">{tutarNotu}</p>}
+                          {izlenmeyen > 0 && (
+                            <p data-tahsilat-notu className="text-[10px] text-gray-500 mb-3">
+                              {currentLanguage === 'tr'
+                                ? `${izlenmeyen} sipariş Mikro faturasından: tahsilat durumu Cari Ekstre'de.`
+                                : `${izlenmeyen} order(s) from Mikro invoices: collection status is in the Account Statement.`}
+                            </p>
+                          )}
                           {/* Phase 104: CLV + Churn Risk strip */}
                           <div className="rounded-xl border border-gray-100 bg-gray-50/50 px-4 py-3 mb-4 space-y-2">
                             <div className="flex items-center justify-between">
@@ -3546,9 +3571,9 @@ export default function CRMPage({
                         orders.filter(o => o.leadId === selectedLead.id || o.customerName === selectedLead.name).map(order => (
                           <div key={order.id} className="flex items-center justify-between p-4 border border-gray-100 rounded-xl hover:bg-gray-50 transition-colors cursor-pointer" onClick={() => { setActiveTab('orders'); setSelectedOrder(order); }}>
                             <div>
-                              <p className="font-bold text-sm text-[#1D2226]">{order.shopifyOrderId}</p>
+                              <p className="font-bold text-sm text-[#1D2226]">{gorunenSiparisNo(order)}</p>
                               <p className="text-xs text-gray-500 mt-1">
-                                {order.syncedAt ? tarihYaz(order.syncedAt) : currentT.unknown_date}
+                                {siparisGunu(order)}
                               </p>
                               <p className="text-[10px] text-gray-400 mt-1 truncate max-w-[200px]">{teslimatAdresiMetni(order)}</p>
                             </div>
@@ -3573,13 +3598,15 @@ export default function CRMPage({
                                     {order.status === 'Pending' ? currentT.pending : order.status === 'Processing' ? currentT.processing
                                       : order.status === 'Shipped' ? currentT.shipped : order.status === 'Delivered' ? currentT.delivered : currentT.cancelled}
                                   </span>
-                                  {/* Phase 96: payment badge in lead's order list */}
-                                  <button
-                                    onClick={(e) => { e.stopPropagation(); handleToggleOrderPaid(order); }}
-                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full transition-colors ${order.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-50 text-amber-600'}`}
-                                  >
-                                    {order.paid ? '✓' : '⏳'}
-                                  </button>
+                                  {/* Phase 96: payment badge in lead's order list — tahsilatı izlenmeyen siparişte çizilmez (Siparişler sayfasıyla aynı kural) */}
+                                  {odemeTakipli(order) && (
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); handleToggleOrderPaid(order); }}
+                                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full transition-colors ${order.paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-50 text-amber-600'}`}
+                                    >
+                                      {order.paid ? '✓' : '⏳'}
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>
