@@ -8,7 +8,7 @@ import { TOP_LEVEL_TABS } from './topLevelTabs';
 import { MUHASEBE_MENU } from './muhasebeMenu';
 import { SATIN_ALMA_MENU } from './satinAlmaMenu';
 import {
-  ADMIN_SEKMELERI, ALT_SEKMELER, ALT_SEKMELI_USTLER, CRM_SEKMELERI, LOJISTIK_SEKMELERI, MUHASEBE_KIMLIKLERI, RAPOR_SEKMELERI,
+  ADMIN_SEKMELERI, ADRES_ADLARI, ALT_SEKMELER, ALT_SEKMELI_USTLER, CRM_SEKMELERI, ESKI_ADRESLER, LOJISTIK_SEKMELERI, MUHASEBE_KIMLIKLERI, RAPOR_SEKMELERI,
   adminSekmesiMi, altSekmeMi, altSekmeliUstMu, crmSekmesiMi, kanonikYol, lojistikSekmesiMi, muhasebeDurumunuKimliktenBul,
   muhasebeKimliginiDurumdanBul, raporSekmesiMi, satinAlmaSekmesiMi, sekmedenYol, yoldanSekme,
 } from './altSekmeler';
@@ -71,9 +71,9 @@ describe('harita: sekmedenYol → yoldanSekme gidiş-dönüş', () => {
     expect(sekmedenYol({ ust: 'crm', alt: 'musteriler' })).toBe('/crm/musteriler');
     expect(sekmedenYol({ ust: 'lojistik', alt: 'depo' })).toBe('/lojistik/depo');
     expect(sekmedenYol({ ust: 'muhasebe', alt: 'mizan' })).toBe('/muhasebe/mizan');
-    expect(sekmedenYol({ ust: 'satin-alma', alt: 'satin-butce' })).toBe('/satin-alma/satin-butce');
+    expect(sekmedenYol({ ust: 'satin-alma', alt: 'satin-butce' })).toBe('/satin-alma/butce');
     expect(sekmedenYol({ ust: 'reports', alt: 'analitik' })).toBe('/reports/analitik');
-    expect(sekmedenYol({ ust: 'admin', alt: 'tenants' })).toBe('/admin/tenants');
+    expect(sekmedenYol({ ust: 'admin', alt: 'tenants' })).toBe('/admin/musteri-yonetimi');
   });
 
   it('bilinmeyen / boş alt ve alt sekmesi olmayan üst sekme ek parça üretmez; pano `/`', () => {
@@ -143,6 +143,67 @@ describe('harita: yoldanSekme / kanonikYol — kurallı biçime indirgeme (K1)',
     for (const k of ['transfer', 'giden_irsaliye', 'gelen_irsaliye']) {
       expect(sekmedenYol({ ust: 'lojistik', alt: k })).not.toBe(sekmedenYol({ ust: 'muhasebe', alt: k }));
     }
+  });
+});
+
+describe('harita: Türkçe adres adları (TA1–TA4)', () => {
+  const ADLAR: Array<[string, string, string]> = [
+    ['satin-alma', 'suppliers', 'tedarikciler'], ['satin-alma', 'scorecard', 'tedarikci-performansi'], ['satin-alma', 'satin-butce', 'butce'],
+    ['crm', 'tickets', 'destek-talepleri'], ['crm', 'pipeline', 'firsatlar'],
+    ['muhasebe', 'warehouses', 'depo-tanimlari'], ['muhasebe', 'pnl', 'kar-zarar'], ['muhasebe', 'ar-aging', 'alacak-yaslandirma'],
+    ['muhasebe', 'ap', 'borc-yonetimi'],
+    ['admin', 'users', 'kullanicilar'], ['admin', 'access', 'erisim-yonetimi'], ['admin', 'auditlog', 'denetim-kaydi'],
+    ['admin', 'system', 'sistem'], ['admin', 'company', 'sirket'], ['admin', 'tenants', 'musteri-yonetimi'],
+  ];
+  const tablo = () => Object.entries(ADRES_ADLARI).flatMap(([ust, adlar]) => Object.entries(adlar ?? {}).map(([kimlik, ad]) => [ust, kimlik, ad]));
+
+  it('tablo şartnamedeki on beş satırdır', () => {
+    expect(tablo().sort()).toEqual([...ADLAR].sort());
+    expect(ESKI_ADRESLER).toEqual({});
+  });
+
+  it.each(ADLAR)('%s/%s → «%s»: yeni ad yazılır ve kimliğe çözülür; eski adres aynı sekmeyi açar, kurallı biçimi yenisidir', (ust, kimlik, ad) => {
+    expect(sekmedenYol({ ust, alt: kimlik })).toBe(`/${ust}/${ad}`);
+    expect(yoldanSekme(`/${ust}/${ad}`)).toEqual({ ust, alt: kimlik });
+    expect(yoldanSekme(`/${ust}/${kimlik}`)).toEqual({ ust, alt: kimlik });
+    expect(kanonikYol(`/${ust}/${kimlik}`)).toBe(`/${ust}/${ad}`);
+  });
+
+  it('yeni adlar ASCII küçük harf, rakam ve tire; aynı üst sekmede kimlik, başka ad ya da eski adres anahtarıyla çakışmaz', () => {
+    for (const [ust, kimlik, ad] of tablo()) {
+      const u = ust as keyof typeof ALT_SEKMELER;
+      expect(ad, ad).toMatch(/^[a-z][a-z0-9-]*$/);
+      expect(altSekmeMi(u, kimlik), `${ust}/${kimlik}`).toBe(true);
+      expect(altSekmeMi(u, ad), `${ust}/${ad}`).toBe(false);
+      expect(Object.keys(ESKI_ADRESLER[u] ?? {}), `${ust}/${ad}`).not.toContain(ad);
+      expect(Object.values(ADRES_ADLARI[u] ?? {}).filter(a => a === ad), `${ust}/${ad}`).toHaveLength(1);
+      expect(kimlik).not.toBe(ALT_SEKMELER[u].varsayilan);
+    }
+  });
+
+  it('çözümleme üst sekmeye göredir: genel ters tablo yok', () => {
+    expect(yoldanSekme('/crm/siparisler')).toEqual({ ust: 'crm', alt: 'siparisler' });
+    expect(yoldanSekme('/satin-alma/tedarikciler')).toEqual({ ust: 'satin-alma', alt: 'suppliers' });
+    expect(yoldanSekme('/reports/genel')).toEqual({ ust: 'reports', alt: 'genel' });
+    expect(yoldanSekme('/muhasebe/tedarikciler')).toEqual({ ust: 'muhasebe', alt: 'tedarikciler' });
+    expect(yoldanSekme('/crm/tedarikciler')).toEqual({ ust: 'crm', alt: 'leads' });
+    expect(yoldanSekme('/crm/butce')).toEqual({ ust: 'crm', alt: 'leads' });
+  });
+
+  it('`ESKI_ADRESLER`: artık yazılmayan adres parçası yaşayan kimliği açar; kurallı yol yeni addır', () => {
+    const tabloEski = ESKI_ADRESLER as Record<string, Record<string, string>>;
+    tabloEski['satin-alma'] = { 'eski-tedarikci': 'suppliers' };
+    try {
+      expect(yoldanSekme('/satin-alma/eski-tedarikci')).toEqual({ ust: 'satin-alma', alt: 'suppliers' });
+      expect(kanonikYol('/satin-alma/eski-tedarikci')).toBe('/satin-alma/tedarikciler');
+      expect(yoldanSekme('/crm/eski-tedarikci')).toEqual({ ust: 'crm', alt: 'leads' });
+    } finally {
+      delete tabloEski['satin-alma'];
+    }
+  });
+
+  it('nesne ilk örneğinin üyeleri adres sayılmaz', () => {
+    for (const p of ['constructor', 'toString', '__proto__']) expect(yoldanSekme(`/satin-alma/${p}`), p).toEqual({ ust: 'satin-alma', alt: 'pos' });
   });
 });
 

@@ -4,7 +4,9 @@
  * Adres biçimi: `/<üst>/<alt>`. Ek parça yalnız altı üst sekmede vardır (CRM, Lojistik, Muhasebe, Satın Alma, Raporlar, Admin).
  * Varsayılan alt sekmede ek parça YAZILMAZ (`/crm` = Müşteri Adayları, `/muhasebe` = Faturalar): bugünkü adresler aynen geçerlidir.
  *
- *  • Muhasebe'de ek parça MENÜ KİMLİĞİDİR (`MUHASEBE_MENU[].id`, tek katman): `banka` (ERP) ile `banka-mutabakat` (rapor) ayrışır.
+ *  • Ek parça sekmenin KİMLİĞİDİR; `ADRES_ADLARI`nda Türkçe adı olan kimlikte adrese o ad yazılır (TA1–TA4). Ad yalnız adres
+ *    çubuğundadır: kod, yetki ve saklanan tercihler kimlikle çalışır.
+ *  • Muhasebe'de kimlik MENÜ KİMLİĞİDİR (`MUHASEBE_MENU[].id`, tek katman): `banka` (ERP) ile `banka-mutabakat` (rapor) ayrışır.
  *    Ayrı üst sekme olan altı menü ögesi (`ebelge`, `vergi`, `finance`, `dunning`, `holding`, `gelirtanima`) alt sekme DEĞİLDİR.
  *  • Muhasebe ve Satın Alma listeleri mevcut menü kaynaklarından TÜRETİLİR; CRM, Lojistik, Raporlar, Admin listeleri burada bir kez
  *    yazılır (kenar menü ile mobil çubuktaki kimliklerin BİRLEŞİMİ; çit: `altSekmeler.test.ts`).
@@ -70,6 +72,32 @@ export function altSekmeMi(ust: string, alt: string): boolean {
   return altSekmeliUstMu(ust) && (ALT_SEKMELER[ust].kimlikler as readonly string[]).includes(alt);
 }
 
+// ── Adres adları (TA1, TA2) ─────────────────────────────────────────────────────────────────────
+type UstTablosu = Readonly<Partial<Record<AltSekmeliUst, Readonly<Record<string, string>>>>>;
+
+/** Yaşayan kimlik → adres adı. Tabloda olmayan kimliğin adresi kendisidir; varsayılan alt sekmenin adresine ek parça yazılmaz. */
+export const ADRES_ADLARI: UstTablosu = {
+  crm: { tickets: 'destek-talepleri', pipeline: 'firsatlar' },
+  muhasebe: { warehouses: 'depo-tanimlari', pnl: 'kar-zarar', 'ar-aging': 'alacak-yaslandirma', ap: 'borc-yonetimi' },
+  'satin-alma': { suppliers: 'tedarikciler', scorecard: 'tedarikci-performansi', 'satin-butce': 'butce' },
+  admin: {
+    users: 'kullanicilar', access: 'erisim-yonetimi', auditlog: 'denetim-kaydi', system: 'sistem', company: 'sirket',
+    tenants: 'musteri-yonetimi',
+  },
+};
+
+/** Artık yazılmayan adres parçası → yaşayan kimlik (kimliğin kendisi zaten tanınır; o burada YAZILMAZ). */
+export const ESKI_ADRESLER: UstTablosu = {};
+
+const kendi = (tablo: Readonly<Record<string, string>> | undefined, anahtar: string): string | undefined =>
+  tablo && Object.prototype.hasOwnProperty.call(tablo, anahtar) ? tablo[anahtar] : undefined;
+
+/** Adres parçası → kimlik adayı: yeni ad → eski adres → parçanın kendisi. Tablolar HER ZAMAN üst sekmeye göre okunur. */
+function adrestenKimlige(ust: AltSekmeliUst, parca: string): string {
+  const yeni = Object.entries(ADRES_ADLARI[ust] ?? {}).find(([, ad]) => ad === parca)?.[0];
+  return yeni ?? kendi(ESKI_ADRESLER[ust], parca) ?? parca;
+}
+
 // ── Adres ↔ sekme ───────────────────────────────────────────────────────────────────────────────
 export interface SekmeCifti {
   /** `/` → `dashboard`; `TOP_LEVEL_TABS` üyesi olmayan ilk parça → `null` (kanca bu adrese dokunmaz). */
@@ -85,14 +113,16 @@ export function yoldanSekme(yol: string): SekmeCifti {
   const ust = parcalar[0];
   if (!TOP_LEVEL_TABS.has(ust)) return { ust: null, alt: '' };
   if (!altSekmeliUstMu(ust)) return { ust, alt: '' };
-  const aday = parcalar[1] ?? '';
+  const aday = adrestenKimlige(ust, parcalar[1] ?? '');
   return { ust, alt: altSekmeMi(ust, aday) ? aday : ALT_SEKMELER[ust].varsayilan };
 }
 
 /** (üst, alt) → kurallı yol. Varsayılan ya da bilinmeyen / boş alt sekmede ek parça yazılmaz; `dashboard` = `/`. */
 export function sekmedenYol({ ust, alt }: { ust: string; alt: string }): string {
   if (ust === 'dashboard') return '/';
-  if (altSekmeliUstMu(ust) && alt !== ALT_SEKMELER[ust].varsayilan && altSekmeMi(ust, alt)) return `/${ust}/${alt}`;
+  if (altSekmeliUstMu(ust) && alt !== ALT_SEKMELER[ust].varsayilan && altSekmeMi(ust, alt)) {
+    return `/${ust}/${kendi(ADRES_ADLARI[ust], alt) ?? alt}`;
+  }
   return `/${ust}`;
 }
 

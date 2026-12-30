@@ -198,17 +198,39 @@ describe('Gerçek App: açılış adresten (alt sekme)', () => {
   it('Admin «Audit Log» alt sekmesi kenar menüde vurgulanır (`/admin/auditlog`)', async () => {
     const { container } = await ac('/admin/auditlog');
     expect(aktifAltOgeler(container)).toEqual(['Audit Log']);
-    expect(adres()).toBe('/admin/auditlog');
+    expect(adres()).toBe('/admin/denetim-kaydi');
+  });
+
+  it('yeni adres `/admin/denetim-kaydi` aynı alt sekmeyi açar', async () => {
+    const { container } = await ac('/admin/denetim-kaydi');
+    expect(aktifAltOgeler(container)).toEqual(['Audit Log']);
+    expect(adres()).toBe('/admin/denetim-kaydi');
+  });
+
+  it('kenar menüden Tedarikçiler → `/satin-alma/tedarikciler`', async () => {
+    const { container } = await ac('/satin-alma');
+    fireEvent.click(menuDugmesi(container, oc('tr').tedarikciler));
+    await ilerlet(100);
+    expect(adres()).toBe('/satin-alma/tedarikciler');
+    expect(aktifAltOgeler(container)).toEqual([oc('tr').tedarikciler]);
+  });
+
+  it.each(['/satin-alma/suppliers', '/satin-alma/tedarikciler'])('`%s` açılışı Tedarikçiler ekranıdır; adres yeni addadır', async (yol) => {
+    const { container } = await ac(yol);
+    expect(durum.altKimlikleri[0]).toBe('suppliers');
+    expect(aktifAltOgeler(container)).toEqual([oc('tr').tedarikciler]);
+    expect(adres()).toBe('/satin-alma/tedarikciler');
   });
 });
 
 describe('Gerçek App: alt sekme veri abonelikleri rol çözülünce başlar', () => {
-  const ornekler: Array<[string, string]> = [
+  const ornekler: Array<[string, string, string?]> = [
     ['/muhasebe/masraf', 'masraflar'],
     ['/lojistik/canli', 'vehiclePositions'],
-    ['/satin-alma/satin-butce', 'purchaseBudgets'],
+    ['/satin-alma/satin-butce', 'purchaseBudgets', '/satin-alma/butce'],   // eski adres: yenisine düzelir
+    ['/satin-alma/butce', 'purchaseBudgets'],
   ];
-  for (const [yol, koleksiyon] of ornekler) {
+  for (const [yol, koleksiyon, kurali = yol] of ornekler) {
     it(`${yol}: rol çözülmeden «${koleksiyon}» aboneliği yok; çözülünce var`, async () => {
       const anahtar = `GET ${kendiYolu()}`;
       durum.askiyaAl.add(anahtar);
@@ -217,7 +239,7 @@ describe('Gerçek App: alt sekme veri abonelikleri rol çözülünce başlar', (
       await birak(anahtar, 200, { data: { role: 'Admin', companyId: 'sirket-1', name: 'Alt Sekme' } });
       await ilerlet(2_000);
       expect(durum.dinleyiciler).toContain(koleksiyon);
-      expect(adres()).toBe(yol);
+      expect(adres()).toBe(kurali);
     });
   }
 });
@@ -231,6 +253,7 @@ describe('Gerçek App: tembel başlangıç — İLK çizimde alt sekme adresteki
     // Muhasebe İÇ sekmesi: `muhasebeAccountingTab`in tembel başlangıcı sabit `'faturalar'` yazılırsa kimlik `faturalar` çıkar (kırmızı).
     ['/muhasebe/mizan', 'mizan', { muhasebeTab: 'genel' }],
     ['/satin-alma/satin-butce', 'satin-butce', { purchasingSubTab: 'satin-butce' }],
+    ['/satin-alma/butce', 'satin-butce', { purchasingSubTab: 'satin-butce' }],
     ['/crm/musteriler', 'musteriler', null],
     ['/reports/analitik', 'analitik', null],
     ['/admin/users', 'users', null],
@@ -275,7 +298,7 @@ describe('Gerçek App: yetkisiz rol ve Admin → tenants', () => {
     durum.askiyaAl.add('GET /api/superadmin/me');
     const onceki = window.history.length;
     await ac('/admin/tenants');
-    expect(adres()).toBe('/admin/tenants');
+    expect(adres()).toBe('/admin/musteri-yonetimi');
     await birak('GET /api/superadmin/me', 200, { isSuperAdmin: false });
     await ilerlet(500);
     expect(adres()).toBe('/admin');
@@ -285,13 +308,19 @@ describe('Gerçek App: yetkisiz rol ve Admin → tenants', () => {
   it('süper yönetici ise `/admin/tenants` korunur', async () => {
     durum.kalici['GET /api/superadmin/me'] = [200, { isSuperAdmin: true }];
     await ac('/admin/tenants');
-    expect(adres()).toBe('/admin/tenants');
+    expect(adres()).toBe('/admin/musteri-yonetimi');
+  });
+
+  it('süper yönetici yeni adresle de açar', async () => {
+    durum.kalici['GET /api/superadmin/me'] = [200, { isSuperAdmin: true }];
+    await ac('/admin/musteri-yonetimi');
+    expect(adres()).toBe('/admin/musteri-yonetimi');
   });
 
   it('istek hata verirse düşürülmez (bilinmiyor ≠ değil)', async () => {
     durum.kalici['GET /api/superadmin/me'] = [500, { error: 'hata' }];
     await ac('/admin/tenants');
-    expect(adres()).toBe('/admin/tenants');
+    expect(adres()).toBe('/admin/musteri-yonetimi');
   });
 });
 
@@ -340,7 +369,7 @@ describe('Gerçek App: Geri ile yetkisiz adrese dönüş tuzağa düşürmez (D1
   it('yetkili adresten CRM\'e geçilir, sonra rol düşer: Geri yetkisiz adrese DÖNMEZ (kayıt panoyla değişir); bir daha Geri önceki sayfaya çıkar', async () => {
     window.history.pushState({}, '', '/orders');
     const { container } = await ac('/admin/users');
-    expect(adres()).toBe('/admin/users');
+    expect(adres()).toBe('/admin/kullanicilar');
     fireEvent.click(menuDugmesi(container, oc('tr').crm_satis));
     await ilerlet(100);
     expect(adres()).toBe('/crm');

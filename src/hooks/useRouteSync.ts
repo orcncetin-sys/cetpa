@@ -5,7 +5,7 @@
  * tarayıcının Geri / İleri düğmeleri). Adres biçimi (YY-1.3, K1; haritası `src/lib/altSekmeler.ts`):
  *
  *   /                     →  pano            /crm              →  CRM, Müşteri Adayları (varsayılan alt sekme: ek parça YOK)
- *   /crm/musteriler       →  CRM, Müşteriler /muhasebe/mizan   →  Muhasebe, Mizan (Muhasebe'de ek parça = menü kimliği)
+ *   /crm/musteriler       →  CRM, Müşteriler /muhasebe/mizan   →  Muhasebe, Mizan (ek parça = kimlik ya da Türkçe adres adı)
  *
  * Bağlayıcı kurallar (şartname K3):
  *  1. DURUM KAYNAKTIR: kenar menü / düğmelerin `setActiveTab` + alt sekme çağrıları değişmez.

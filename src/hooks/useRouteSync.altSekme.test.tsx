@@ -19,7 +19,7 @@ vi.mock('../lib/trafik', () => ({ sayfaGoruntulendi }));
 
 import { useRouteSync } from './useRouteSync';
 import {
-  ALT_SEKMELER, altSekmeliUstMu, muhasebeDurumunuKimliktenBul, muhasebeKimliginiDurumdanBul, yoldanSekme,
+  ALT_SEKMELER, altSekmeliUstMu, muhasebeDurumunuKimliktenBul, muhasebeKimliginiDurumdanBul, sekmedenYol, yoldanSekme,
 } from '../lib/altSekmeler';
 
 interface Kontrol {
@@ -162,7 +162,7 @@ describe('useRouteSync × alt sekme adresleri', () => {
   });
 
   it('`StrictMode` altında kurallı adres: hiç yazım yok; durum ilk adresten', () => {
-    ciz('/admin/auditlog', { strict: true });
+    ciz('/admin/denetim-kaydi', { strict: true });
     expect(durum()).toMatch(/^admin\|auditlog\|/);
     expect(yazim()).toEqual({ push: 0, replace: 0 });
   });
@@ -174,6 +174,10 @@ describe('useRouteSync × alt sekme adresleri', () => {
     ['/crm/musteriler/12', '/crm/musteriler', 'crm|musteriler'],
     ['/crm/', '/crm', 'crm|leads'],
     ['/muhasebe/ebelge', '/muhasebe', 'muhasebe|faturalar'],
+    // Eski (İngilizce) alt adresler: aynı sekme açılır, adres Türkçe ada düzelir.
+    ['/admin/auditlog', '/admin/denetim-kaydi', 'admin|auditlog'],
+    ['/satin-alma/suppliers', '/satin-alma/tedarikciler', 'satin-alma|suppliers'],
+    ['/crm/tickets', '/crm/destek-talepleri', 'crm|tickets'],
   ])('indirgeme: %s → %s (tek `replace`, tarihçe uzamaz)', (giris, beklenen, ozet) => {
     window.history.replaceState(null, '', giris);
     const once = sayac();
@@ -188,6 +192,15 @@ describe('useRouteSync × alt sekme adresleri', () => {
     ciz('/crm/yok?x=1#bolum');
     expect(adres()).toBe('/crm?x=1');
     expect(yazim()).toEqual({ push: 0, replace: 1 });
+  });
+
+  it('eski alt adresle açılış: adres yenisine `replace` olur, sorgu korunur, tarihçe uzamaz', () => {
+    window.history.replaceState(null, '', '/satin-alma/suppliers?x=1');
+    const once = sayac();
+    ciz('/satin-alma/suppliers?x=1');
+    expect(adres()).toBe('/satin-alma/tedarikciler?x=1');
+    expect(yazim()).toEqual({ push: 0, replace: 1 });
+    expect(sayac()).toBe(once);
   });
 
   it('`/orders?kaynak=magaza` açılışı sorguyu korur (yazım yok)', () => {
@@ -226,7 +239,7 @@ describe('useRouteSync × alt sekme adresleri', () => {
     ciz('/crm');
     window.history.replaceState(null, '', '/crm?y=2');   // router'ın `location.search` değeri hâlâ boş
     await git('crm', 'tickets');
-    expect(adres()).toBe('/crm/tickets?y=2');
+    expect(adres()).toBe('/crm/destek-talepleri?y=2');
   });
 
   it('router\'dan habersiz kurallı olmayan adreste (`replaceState`) sonraki geçiş indirgeme sayılır: `replace`, yeni kayıt yok', async () => {
@@ -303,7 +316,7 @@ describe('useRouteSync × alt sekme adresleri', () => {
   });
 
   it('yetkisiz adrese açılıp panoya düşme: alt parça da gider, `replace`; Geri tuzağı yok (tarihçe uzamadı)', async () => {
-    ciz('/admin/users');
+    ciz('/admin/kullanicilar');
     const once = sayac();
     await act(async () => { kontrol.dusur(); });
     expect(adres()).toBe('/');
@@ -358,8 +371,8 @@ describe('useRouteSync × alt sekme adresleri', () => {
     expect(yazim()).toEqual({ push: 1, replace: 0 });
   });
 
-  it('D1-a: Admin → `tenants` düşüşü hedefi alt sekmeyle verir: `/admin/tenants` → `/admin` `replace`, sonraki geçiş yeni kayıt', async () => {
-    ciz('/admin/tenants');
+  it('D1-a: Admin → `tenants` düşüşü hedefi alt sekmeyle verir: `/admin/musteri-yonetimi` → `/admin` `replace`, sonraki geçiş yeni kayıt', async () => {
+    ciz('/admin/musteri-yonetimi');
     const once = sayac();
     await act(async () => { kontrol.adminVarsayilana(); });
     expect(adres()).toBe('/admin');
@@ -521,7 +534,7 @@ describe('useRouteSync × alt sekme adresleri', () => {
   // ── Her alt kimlik gidiş-dönüş (tablo) ────────────────────────────────────────────────────────
   it.each(Object.entries(ALT_SEKMELER).flatMap(([ust, t]) => t.kimlikler.map(alt => [ust, alt] as const)))(
     'her çift: %s/%s açılışta korunur (yazım yok)', (ust, alt) => {
-      const yol = alt === (ALT_SEKMELER as Record<string, { varsayilan: string }>)[ust].varsayilan ? `/${ust}` : `/${ust}/${alt}`;
+      const yol = sekmedenYol({ ust, alt });
       ciz(yol);
       expect(adres()).toBe(yol);
       expect(yazim()).toEqual({ push: 0, replace: 0 });
