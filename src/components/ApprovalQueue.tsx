@@ -43,6 +43,10 @@ interface ApprovalQueueProps {
   userRole: string | null;
   userEmail?: string | null;
   userName?: string | null;
+  /** Dışarıdan (zil bildirimi) istenen talep: liste uçtan yeniden alınır, listedeyse penceresi açılır. */
+  acilacakTalepId?: string | null;
+  /** İstek işlendi (eşleşsin eşleşmesin, alım başarısız da olsa). */
+  onTalepAcildi?: () => void;
 }
 
 const TYPE_META: Record<OnayTuru, { icon: React.ElementType; color: string; bg: string; label: Record<'tr' | 'en', string> }> = {
@@ -72,7 +76,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 // ── Main Component ─────────────────────────────────────────────────────────────
 
 export default function ApprovalQueue({
-  currentLanguage, isAuthenticated, userRole
+  currentLanguage, isAuthenticated, userRole, acilacakTalepId, onTalepAcildi
 }: ApprovalQueueProps) {
   /** `null` = liste henüz hiç alınamadı (yükleniyor ya da hata): sayaç ve boş liste iletisi basılmaz. */
   const [requests, setRequests] = useState<OnayKaydi[] | null>(null);
@@ -95,12 +99,12 @@ export default function ApprovalQueue({
     setTimeout(() => setToastMsg(null), 3000);
   };
 
-  const yenile = useCallback(async () => {
-    const sonuc = await talepleriAl();
+  const listeyiIsle = useCallback((sonuc: Awaited<ReturnType<typeof talepleriAl>>) => {
     if (dinleyiciVerdi.current) return;
     if (sonuc.ok) setRequests(sonuc.talepler);
     setAlinamadi(!sonuc.ok);
   }, []);
+  const yenile = useCallback(async () => { listeyiIsle(await talepleriAl()); }, [listeyiIsle]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -114,6 +118,32 @@ export default function ApprovalQueue({
     }, err => console.error('approvalRequests:', err));
   }, [isAuthenticated, isMgr, yenile]);
 
+  const pencereyiAc = useCallback((req: OnayKaydi) => { setSelectedRequest(req); setManagerNote(''); }, []);
+
+  /** İşlenen istek: aynı kimlik sürdükçe pencere yeniden açılmaz, geri çağrı yinelenmez. */
+  const tuketilen = useRef<string | null>(null);
+  const geriCagri = useRef(onTalepAcildi);
+  useEffect(() => { geriCagri.current = onTalepAcildi; });
+  /** Açık pencere: geç gelen yanıt, kullanıcının o arada kendi açtığı pencereyi (ve yazdığı notu) değiştirmez. */
+  const acikTalep = useRef(selectedRequest);
+  useEffect(() => { acikTalep.current = selectedRequest; });
+  useEffect(() => {
+    if (!acilacakTalepId) { tuketilen.current = null; return; }
+    if (!isAuthenticated || tuketilen.current === acilacakTalepId) return;
+    tuketilen.current = null;
+    let guncel = true;
+    // Eşleştirme bu alımın döndürdüğü listeyle yapılır (durumdaki liste eski olabilir).
+    void talepleriAl().then(sonuc => {
+      if (!guncel) return;
+      listeyiIsle(sonuc);
+      tuketilen.current = acilacakTalepId;
+      geriCagri.current?.();
+      const talep = sonuc.ok ? sonuc.talepler.find(r => r.id === acilacakTalepId) : undefined;
+      if (talep && !acikTalep.current) pencereyiAc(talep);
+    });
+    return () => { guncel = false; };
+  }, [acilacakTalepId, isAuthenticated, listeyiIsle, pencereyiAc]);
+
   const liste = requests ?? [];
 
   // Filter
@@ -125,7 +155,6 @@ export default function ApprovalQueue({
   // Stats
   const say = (suzgec: OnayDurumu) => (requests ? requests.filter(r => suzgeceUyar(r.status, suzgec)).length : '—');
 
-  const pencereyiAc = (req: OnayKaydi) => { setSelectedRequest(req); setManagerNote(''); };
   const pencereyiKapat = () => { setSelectedRequest(null); setManagerNote(''); };
 
   const handleDecision = async (karar: OnayKarari) => {

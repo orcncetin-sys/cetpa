@@ -13,14 +13,17 @@
  *
  * Kural kararları `src/lib/onayKurali.ts` ve `src/lib/satinAlmaDurumu.ts`'tedir; burada kopyası yoktur. Yazım doğrudan SQL'dir (zaman alanları ISO dizesi).
  * Yayın ve denetim kaydı COMMIT'ten SONRA; denetim işlemin parçası değildir ve içerik (başlık, tutar, not) taşımaz.
+ * Zil bildirimi denetimden SONRA ve işlem dışında yazılır: yeni talep kiracının yetkililerine, karar ve sistem kapatması talebin
+ * sahibine. Bildirim hatası loglanır, uç yanıtını değiştirmez.
  * Rotalar `express.json` ve `apiLimiter`'dan SONRA kayıtlıdır (server.ts).
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Express, Request, RequestHandler, Response } from 'express';
-import { kendiTalebineKararVerebilir, onayGecisiGecerli, onayKararRoluMu, onayOnceligi } from '../../lib/onayKurali.js';
-import type { DbOp } from '../../lib/rbac.js';
+import { kendiTalebineKararVerebilir, ONAY_KARAR_ROLLERI, onayGecisiGecerli, onayKararRoluMu, onayOnceligi } from '../../lib/onayKurali.js';
+import { STAFF_ROLES, type DbOp } from '../../lib/rbac.js';
 import { duzenlenebilir, iptalEdilebilir, onayliMi, sonrakiDurum, SIPARIS_ACAN_ROLLER } from '../../lib/satinAlmaDurumu.js';
 import { satinAlmaTalebi, type TalepSiparisi } from '../../lib/satinAlmaTalebi.js';
+import { metniKes } from '../../utils/muhasebe/ekstreOku.js';
 import { kurusaYuvarla } from '../../utils/para.js';
 import { yaziciyiIstegeBagla } from '../bakimKilidi.js';
 import { bakimKilidiMesaji } from '../mikro/arkaPlanIsi.js';
@@ -67,6 +70,50 @@ type Veri = Record<string, unknown>;
 /** Yazılan bir belge: COMMIT'ten sonra yayınlanır. */
 interface Yazilan { coll: string; id: string; data: unknown }
 type SiparisIcerigi = ReturnType<typeof SatinAlmaGuncellemeGovdesi.parse>;
+
+/** Bir olayın zil bildirimi. `bekliyor` yetkililere, `karar` / `kapandi` talebin sahibine gider. */
+type Bildirim = { talepId: string; type: 'info' | 'success' | 'warning'; title: string; message: string } & (
+  | { olay: 'bekliyor'; katkiUidler: readonly unknown[] }
+  | { olay: 'karar'; sahipUid: unknown; sonuclandi: boolean }
+  | { olay: 'kapandi'; sahipUid: unknown }
+);
+/** Bir olayda en çok bu kadar alıcıya yazılır. */
+const ALICI_SINIRI = 50;
+const KARAR_BILDIRIMI = {
+  approved: { type: 'success', title: 'Talebiniz onaylandı' },
+  rejected: { type: 'warning', title: 'Talebiniz reddedildi' },
+  in_review: { type: 'info', title: 'Talebiniz incelemeye alındı' },
+} as const;
+const metin = (v: unknown): string => (typeof v === 'string' ? v : '');
+const bekleyenBildirimi = (talepId: string, talepEden: string, baslik: unknown, katkiUidler: readonly unknown[] = []): Bildirim =>
+  ({ olay: 'bekliyor', talepId, type: 'info', title: 'Onay bekleyen talep', message: `${talepEden}: ${metin(baslik)}`, katkiUidler });
+/** Sistem kapatması: `eski`, kapatılan talebin kilitli okumadaki hâlidir. */
+const kapandiBildirimi = (talepId: string, eski: Veri, neden: string): Bildirim =>
+  ({ olay: 'kapandi', talepId, type: 'info', title: 'Talebiniz kapandı', message: `${neden} · ${metin(eski.title)}`, sahipUid: eski.requestedByUid });
+
+/**
+ * Olayın alıcıları (kiracı süzgeçli). `bekliyor`: işlemi yapan ve talebe karar veremeyecek katkıcılar dışındaki yetkililer
+ * (yeni talebin sahibi işlemi yapandır). Öbür olaylar: kiracıda hâlâ iç rolde olan sahip; işlemi yapan sahipse kimse.
+ */
+async function bildirimAlicilari(havuz: Sorgu, cid: string, islemYapan: string, b: Bildirim): Promise<string[]> {
+  if (b.olay !== 'bekliyor') {
+    if (typeof b.sahipUid !== 'string' || b.sahipUid === '' || b.sahipUid === islemYapan) return [];
+    const r = await havuz.query(
+      "SELECT data->>'role' AS rol FROM docs WHERE coll = 'users' AND id = $1 AND COALESCE(NULLIF(data->>'companyId', ''), id) = $2",
+      [b.sahipUid, cid],
+    );
+    return STAFF_ROLES.some(rol => rol === r.rows[0]?.rol) ? [b.sahipUid] : [];
+  }
+  const r = await havuz.query(
+    "SELECT id, data->>'role' AS rol FROM docs WHERE coll = 'users' AND COALESCE(NULLIF(data->>'companyId', ''), id) = $1 AND data->>'role' = ANY($2) ORDER BY id",
+    [cid, ONAY_KARAR_ROLLERI],
+  );
+  const baskaYetkiliSayisi = r.rows.length - 1;
+  return r.rows
+    .filter(y => y.id !== islemYapan
+      && !(b.katkiUidler.includes(y.id) && !kendiTalebineKararVerebilir({ rol: y.rol, talepEdenMi: true, baskaYetkiliSayisi })))
+    .map(y => String(y.id));
+}
 
 /** İşlem içinde verilen ret: ROLLBACK edilir ve bu durum + sabit ileti yanıt olur. */
 class Ret extends Error {
@@ -195,6 +242,34 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
   const yayinla = (yazilanlar: Yazilan[]): void => {
     for (const y of yazilanlar) C.broadcastDocChange(y.coll, 'set', y.id, y.data);
   };
+  const uyar = (ne: string, e: unknown): void => console.warn(`[onay] ${ne}:`, e instanceof Error ? e.message : String(e));
+  /** Zil bildirimlerini yazar; sonuçlanan / kapanan talebin okunmamış `bekliyor` bildirimlerini okundu yapar. FIRLATMAZ. */
+  const bildir = async (havuz: OnayPgHavuzu, cid: string, islemYapan: string, b: Bildirim): Promise<void> => {
+    try {
+      const alicilar = await bildirimAlicilari(havuz, cid, islemYapan, b);
+      if (alicilar.length > ALICI_SINIRI) console.warn(`[onay] bildirim alıcıları ${ALICI_SINIRI} ile sınırlandı: ${b.talepId}`);
+      for (const userId of alicilar.slice(0, ALICI_SINIRI)) {
+        try {
+          const id = randomUUID();
+          const belge = {
+            userId, title: metniKes(b.title, 120), message: metniKes(b.message, 300), type: b.type, read: false,
+            createdAt: new Date().toISOString(), hedef: { tur: 'onay', talepId: b.talepId, olay: b.olay },
+          };
+          await havuz.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3)', ['notifications', id, JSON.stringify(belge)]);
+          C.broadcastDocChange('notifications', 'set', id, belge);
+        } catch (e) { uyar('bildirim yazılamadı', e); }
+      }
+    } catch (e) { uyar('bildirim alıcıları okunamadı', e); }
+    // Yeni talep ve incelemeye alma bekleyen bildirimi kapatmaz.
+    if (b.olay === 'bekliyor' || (b.olay === 'karar' && !b.sonuclandi)) return;
+    try {
+      const r = await havuz.query(
+        `UPDATE docs SET data = data || '{"read": true}'::jsonb, updated_at = now() WHERE coll = 'notifications' AND data->'hedef'->>'tur' = 'onay' AND data->'hedef'->>'talepId' = $1 AND data->'hedef'->>'olay' = 'bekliyor' AND data->>'read' IS DISTINCT FROM 'true' RETURNING id, data`,
+        [b.talepId],
+      );
+      for (const s of r.rows) C.broadcastDocChange('notifications', 'set', String(s.id), s.data);
+    } catch (e) { uyar('bekleyen bildirim kapatılamadı', e); }
+  };
   /** Kalem yazan uçlar bakım kilidine uyar: kilit varken 423 verilir ve `true` döner; yoksa uç yazıcı olarak kaydolur. */
   const bakimda = async (havuz: OnayPgHavuzu, res: Response): Promise<boolean> => {
     const kilit = await yaziciyiIstegeBagla(havuz, `satin-alma:${randomUUID()}`, res);
@@ -237,6 +312,7 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
       });
       C.broadcastDocChange(KOLEKSIYON, 'set', id, belge);
       await denetle(req, 'Onay talebi açıldı', `${id} (${g.type})`, cid);
+      await bildir(havuz, cid, aktor.uid, bekleyenBildirimi(id, belge.requestedBy, belge.title));
       res.json({ success: true, id });
     } catch (e) {
       hata(res, '[/api/onay/talep]', e, 'Onay talebi açılamadı.');
@@ -259,13 +335,13 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
       const cid = await C.reqCompanyId(req);
       // Rol işlemden ÖNCE okunur: satır kilidi tutulurken havuzdan ikinci bağlantı istenmez.
       const rol = await C.getUserRole(aktor.uid);
-      const { belge, siparisYazimi } = await islemde(havuz, async client => {
+      const { belge, siparisYazimi, talepBildirimi } = await islemde(havuz, async client => {
         const okunan = await client.query(
           "SELECT data FROM docs WHERE coll = 'approvalRequests' AND id = $1 AND data->>'companyId' = $2 FOR UPDATE",
           [id, cid],
         );
         if (!okunan.rows.length) throw bulunamadi();
-        const kayit = okunan.rows[0].data as { status?: unknown; requestedByUid?: unknown; type?: unknown; kaynak?: { tur?: unknown; kimlik?: unknown } };
+        const kayit = okunan.rows[0].data as { status?: unknown; requestedByUid?: unknown; title?: unknown; type?: unknown; kaynak?: { tur?: unknown; kimlik?: unknown } };
         if (!onayKararRoluMu(rol)) throw new Ret(403, 'Talebe yalnız Yönetici ya da Müdür karar verebilir.');
         if (!onayGecisiGecerli(kayit, karar)) throw new Ret(409, 'Talep bu duruma geçirilemez.');
         // Siparişe bağlı satın alma talebi: karar AYNI işlemde siparişe işlenir.
@@ -277,8 +353,8 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
         if (kayit.requestedByUid === aktor.uid || (Array.isArray(katki) && katki.includes(aktor.uid))) {
           // Kiracı = `companyId`, yoksa belge kimliği. Durum ve son giriş BAKILMAZ (davet edilmiş hesap da sayılır).
           const sayim = await client.query(
-            "SELECT count(*)::int AS n FROM docs WHERE coll = 'users' AND COALESCE(NULLIF(data->>'companyId', ''), id) = $1 AND data->>'role' IN ('Admin', 'Manager') AND id <> $2",
-            [cid, aktor.uid],
+            "SELECT count(*)::int AS n FROM docs WHERE coll = 'users' AND COALESCE(NULLIF(data->>'companyId', ''), id) = $1 AND data->>'role' = ANY($3) AND id <> $2",
+            [cid, aktor.uid, ONAY_KARAR_ROLLERI],
           );
           if (!kendiTalebineKararVerebilir({ rol, talepEdenMi: true, baskaYetkiliSayisi: Number(sayim.rows[0].n) })) {
             throw new Ret(403, 'Kendi talebinizi onaylayamazsınız.');
@@ -308,11 +384,15 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
             updatedAt: new Date().toISOString(),
           })
           : null;
-        return { belge: yazilan.rows[0].data, siparisYazimi };
+        const talepBildirimi: Bildirim = {
+          olay: 'karar', talepId: id, ...KARAR_BILDIRIMI[karar], message: metin(kayit.title), sahipUid: kayit.requestedByUid, sonuclandi,
+        };
+        return { belge: yazilan.rows[0].data, siparisYazimi, talepBildirimi };
       });
       C.broadcastDocChange(KOLEKSIYON, 'set', id, belge);
       if (siparisYazimi) yayinla([siparisYazimi]);
       await denetle(req, 'Onay talebi karar verildi', `${id}: ${karar}, karar veren ${aktor.email || aktor.uid}`, cid);
+      await bildir(havuz, cid, aktor.uid, talepBildirimi);
       res.json({ success: true, status: karar });
     } catch (e) {
       hata(res, '[/api/onay/karar]', e, 'Karar kaydedilemedi.');
@@ -347,7 +427,7 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           if (eski.istekOzeti !== istekOzeti) {
             throw new Ret(409, 'Bu sipariş önceki denemede kaydedildi. Listeyi yenileyip siparişi düzenleyin.');
           }
-          return { id: String(tekrar.rows[0].id), talepId: bagliTalepId(eski), orderNumber: eski.orderNumber, yazilanlar: [] as Yazilan[] };
+          return { id: String(tekrar.rows[0].id), talepId: bagliTalepId(eski), orderNumber: eski.orderNumber, yazilanlar: [] as Yazilan[], talepBildirimi: null };
         }
         const id = randomUUID();
         const talepId = randomUUID();
@@ -361,10 +441,12 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           katkiUidler: [aktor.uid], createdByUid: aktor.uid, createdBy: ad, companyId: cid, createdAt,
         };
         await client.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3)', [SIPARIS, id, JSON.stringify(belge)]);
-        return { id, talepId, orderNumber, yazilanlar: [talep, { coll: SIPARIS, id, data: belge }] };
+        const talepBildirimi = bekleyenBildirimi(talepId, ad, (talep.data as Veri).title, belge.katkiUidler);
+        return { id, talepId, orderNumber, yazilanlar: [talep, { coll: SIPARIS, id, data: belge }], talepBildirimi };
       });
       yayinla(sonuc.yazilanlar);
       if (sonuc.yazilanlar.length) await denetle(req, 'Satın alma siparişi açıldı', `${sonuc.id}, talep ${sonuc.talepId}`, cid);
+      if (sonuc.talepBildirimi) await bildir(havuz, cid, aktor.uid, sonuc.talepBildirimi);
       res.json({ success: true, id: sonuc.id, talepId: sonuc.talepId, orderNumber: sonuc.orderNumber });
     } catch (e) {
       hata(res, '[/api/satin-alma/siparis]', e, 'Sipariş açılamadı.');
@@ -396,14 +478,17 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
         const ad = await gorunenAd(client, aktor);
         const simdi = new Date().toISOString();
         const yazilanlar: Yazilan[] = [];
+        const bildirimler: Bildirim[] = [];
         // Bekleyen eski talep kapanır (onaylayan açık penceresindeki ESKİ içeriğe karar veremez); sonuçlanmışa dokunulmaz.
         if (eskiId !== null && eski && acikMi(eski)) {
           yazilanlar.push(await sistemKapatmasi(client, eskiId, cid, eski.status, `Sipariş düzenlendi; yeni talep açıldı. (${ad})`));
+          bildirimler.push(kapandiBildirimi(eskiId, eski, 'Sipariş düzenlendi, yeni talep açıldı'));
         }
         const talepId = randomUUID();
         const orderNumber = typeof siparis.orderNumber === 'string' ? siparis.orderNumber : '';
-        yazilanlar.push(await talepYaz(client, talepId, id, { ...icerik, orderNumber },
-          { requestedByUid: aktor.uid, requestedBy: ad, requestedByRole: rol, companyId: cid, createdAt: simdi }));
+        const yeniTalep = await talepYaz(client, talepId, id, { ...icerik, orderNumber },
+          { requestedByUid: aktor.uid, requestedBy: ad, requestedByRole: rol, companyId: cid, createdAt: simdi });
+        yazilanlar.push(yeniTalep);
 
         const silinen: string[] = [];
         if (icerik.expectedDate === undefined) silinen.push('expectedDate');
@@ -416,14 +501,16 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           silinen.push('supplierId', 'mikroCariKod');
         }
         const katki: unknown[] = Array.isArray(siparis.katkiUidler) ? siparis.katkiUidler : [];
+        const katkiUidler = katki.includes(aktor.uid) ? katki : [...katki, aktor.uid];
         yazilanlar.push(await siparisYaz(client, id, cid, siparis.status, {
-          ...icerik, status: 'Taslak', onay: { talepId, durum: 'pending' },
-          katkiUidler: katki.includes(aktor.uid) ? katki : [...katki, aktor.uid], updatedAt: simdi,
+          ...icerik, status: 'Taslak', onay: { talepId, durum: 'pending' }, katkiUidler, updatedAt: simdi,
         }, silinen));
-        return { talepId, yazilanlar };
+        bildirimler.push(bekleyenBildirimi(talepId, ad, (yeniTalep.data as Veri).title, katkiUidler));
+        return { talepId, yazilanlar, bildirimler };
       });
       yayinla(sonuc.yazilanlar);
       await denetle(req, 'Satın alma siparişi güncellendi', `${id}, talep ${sonuc.talepId}`, cid);
+      for (const b of sonuc.bildirimler) await bildir(havuz, cid, aktor.uid, b);
       res.json({ success: true, talepId: sonuc.talepId });
     } catch (e) {
       hata(res, '[/api/satin-alma/siparis/:id]', e, 'Sipariş güncellenemedi.');
@@ -442,7 +529,7 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
     try {
       const aktor = C.reqActor(req);
       const cid = await C.reqCompanyId(req);
-      const yazilanlar = await islemde(havuz, async client => {
+      const { yazilanlar, kapanan } = await islemde(havuz, async client => {
         const simdi = new Date().toISOString();
         if (durum !== 'İptal Edildi') {
           const siparis = await siparisOku(client, id, cid, true);
@@ -450,14 +537,16 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           if (sonrakiDurum(siparis) !== durum) {
             throw new Ret(409, onayliMi(siparis) ? 'Sipariş bu duruma geçirilemez.' : 'Onaylanmamış sipariş ilerletilemez.');
           }
-          return [await siparisYaz(client, id, cid, siparis.status, { status: durum, updatedAt: simdi })];
+          return { yazilanlar: [await siparisYaz(client, id, cid, siparis.status, { status: durum, updatedAt: simdi })], kapanan: null };
         }
         const { siparis, talepId, talep } = await siparisVeTalebiKilitle(client, id, cid);
         if (!iptalEdilebilir(siparis)) throw new Ret(409, 'Bu sipariş artık iptal edilemez.');
         const yazilan: Yazilan[] = [];
+        let kapanan: Bildirim | null = null;
         const acik = talep !== null && acikMi(talep);
         if (talepId !== null && talep && acik) {
           yazilan.push(await sistemKapatmasi(client, talepId, cid, talep.status, `Sipariş iptal edildi. (${await gorunenAd(client, aktor)})`));
+          kapanan = kapandiBildirimi(talepId, talep, 'Sipariş iptal edildi');
         }
         // Onaylı (ya da sonuçlanmış) talebin bağı olduğu gibi kalır; açık ya da bulunamayan talepte bağ «cancelled» olur.
         const bagKapanir = acik || (talep === null && siparis.onay !== undefined && siparis.onay !== null);
@@ -465,10 +554,11 @@ export function onayRoutes(app: Express, C: OnayRouteCtx): void {
           status: durum, updatedAt: simdi,
           ...(bagKapanir ? { onay: { ...onayBagi(siparis), durum: 'cancelled' } } : {}),
         }));
-        return yazilan;
+        return { yazilanlar: yazilan, kapanan };
       });
       yayinla(yazilanlar);
       await denetle(req, 'Satın alma siparişi durumu değişti', `${id}: ${durum}`, cid);
+      if (kapanan) await bildir(havuz, cid, aktor.uid, kapanan);
       res.json({ success: true, status: durum });
     } catch (e) {
       hata(res, '[/api/satin-alma/durum]', e, 'Sipariş durumu değiştirilemedi.');

@@ -348,6 +348,13 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 // ... (rest of imports)
 
+/** Zil belgesinin `hedef` alanı onay bildirimiyse talep kimliği, değilse `null`. */
+function onayBildirimiTalebi(hedef: unknown): string | null {
+  if (typeof hedef !== 'object' || hedef === null) return null;
+  const { tur, talepId } = hedef as { tur?: unknown; talepId?: unknown };
+  return tur === 'onay' && typeof talepId === 'string' && talepId !== '' ? talepId : null;
+}
+
 // Non-throwing version — use inside onSnapshot error callbacks to avoid unhandled rejections
 // (The logFirestoreError function is now imported from ./utils/firebase)
 
@@ -1353,15 +1360,16 @@ function AppContent() {
     return canAccessModule(userSubscription, tabId);
   };
 
-  // Handle tab clicks with subscription gating
-  const handleTabClick = (tabId: string) => {
+  // Handle tab clicks with subscription gating. Geçiş yapıldıysa `true`, fiyat sayfasına dönüldüyse `false`.
+  const handleTabClick = (tabId: string): boolean => {
     if (!canAccessBySubscription(tabId) && userSubscription) {
       // Go directly to pricing page when a locked (PRO) module is clicked
       setShowPricingPage(true);
-      return;
+      return false;
     }
     setActiveTab(tabId);
     setIsMobileMenuOpen(false);
+    return true;
   };
 
   // Subscription handlers
@@ -2442,6 +2450,11 @@ function AppContent() {
   // Panodaki durum etiketinden gelen istek: Siparişler o durum süzülü açılır. Sipariş sekmesinden çıkınca silinir.
   const [siparisDurumIstegi, setSiparisDurumIstegi] = useState<string | null>(null);
   useEffect(() => { if (activeTab !== 'orders') setSiparisDurumIstegi(null); }, [activeTab]);
+  // Zildeki onay bildiriminden gelen istek: Onay Yönetimi o talebin penceresini açar. Sekmeden çıkınca ve oturumdaki
+  // kullanıcı değişince silinir.
+  const [acilacakTalepId, setAcilacakTalepId] = useState<string | null>(null);
+  useEffect(() => { if (activeTab !== 'onaylar') setAcilacakTalepId(null); }, [activeTab]);
+  useEffect(() => { setAcilacakTalepId(null); }, [user?.uid]);
   // 08.12.2026: Stok sayfasının hareket kartı aldığı listenin TAMAMINI basar; kart `InventoryView` içinde kesilene kadar
   // sayfaya en yeni dilim gider (eskiden sorgudaki sırasız 200). Raporlar ve Yönetim `inventoryMovements`ın tamamını alır.
   const stokSayfasiHareketleri = React.useMemo(() => inventoryMovements.slice(0, STOK_SAYFASI_HAREKET_SAYISI), [inventoryMovements]);
@@ -4880,7 +4893,15 @@ function AppContent() {
                           return (
                             <div
                               key={n.id as string}
-                              onClick={() => markNotificationRead(n.id as string)}
+                              onClick={() => {
+                                // Gezinme okundu yazımını beklemez; hata `handleFirestoreError`da loglanır.
+                                markNotificationRead(n.id as string).catch(() => {});
+                                const talepId = onayBildirimiTalebi(n.hedef);
+                                if (!talepId) return;
+                                setIsNotificationsOpen(false);
+                                setSelectedLead(null); setSelectedOrder(null);
+                                if (handleTabClick('onaylar')) setAcilacakTalepId(talepId);
+                              }}
                               className={cn(
                                 "flex gap-3 px-4 py-3 cursor-pointer transition-colors hover:bg-gray-50",
                                 !n.read && typeConfig.bg
@@ -6173,6 +6194,8 @@ function AppContent() {
                 userRole={userRole}
                 userEmail={user?.email}
                 userName={user?.displayName}
+                acilacakTalepId={acilacakTalepId}
+                onTalepAcildi={() => setAcilacakTalepId(null)}
               />
             </motion.div>
           )}

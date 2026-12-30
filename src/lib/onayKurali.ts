@@ -41,8 +41,10 @@ export function onayGecisiGecerli(kayit: { status?: unknown; requestedByUid?: un
 }
 
 /** Talebe karar verebilen roller: yalnız Yönetici ve Müdür. */
+export const ONAY_KARAR_ROLLERI: readonly string[] = ['Admin', 'Manager'];
+
 export function onayKararRoluMu(rol: unknown): boolean {
-  return rol === 'Admin' || rol === 'Manager';
+  return ONAY_KARAR_ROLLERI.some(r => r === rol);
 }
 
 /**

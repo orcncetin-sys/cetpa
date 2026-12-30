@@ -4,7 +4,7 @@
  * İstemci (`services/onayIstemcisi`) GERÇEKTİR: sahte olan yalnız `authFetch` ve canlı dinleyici (`onSnapshot`); sorgu
  * koşulları gerçek `applyConstraints` ile uygulanır. Veriler uydurmadır.
  */
-import { createElement, type MouseEventHandler, type ReactNode } from 'react';
+import { createElement, StrictMode, type MouseEventHandler, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { Query, QuerySnapshot } from '../lib/dbClient';
@@ -420,4 +420,153 @@ describe('uçuştaki karar ve temizlik', () => {
 
 it('EK7: istemciden doğrudan talep yazan yardımcı kalmadı', () => {
   expect(Object.keys(ekran).sort()).toEqual(['default', 'usePendingApprovalCount']);
+});
+
+describe('dışarıdan istenen talep (`acilacakTalepId`)', () => {
+  const geri = vi.fn();
+  beforeEach(() => { geri.mockReset(); listeYaniti = () => liste(kayit('t1'), kayit('t9')); });
+
+  const oge = (id: string | null | undefined, rol = 'Sales', oturum = true) =>
+    <ApprovalQueue currentLanguage="tr" isAuthenticated={oturum} userRole={rol} acilacakTalepId={id} onTalepAcildi={() => geri()} />;
+  const ekranda = async (id: string | null | undefined, rol = 'Sales') => {
+    const r = render(oge(id, rol));
+    await act(async () => {});
+    return r;
+  };
+  const yeniden = async (r: ReturnType<typeof render>, ...a: Parameters<typeof oge>) => {
+    r.rerender(oge(...a));
+    await act(async () => {});
+  };
+  /** Açık pencerenin başlığı; pencere yoksa `null`. */
+  const pencere = () => dugme('Kapat')?.closest('.max-w-lg')?.querySelector('p')?.textContent ?? null;
+  /** Her uç çağrısı elle yanıtlanır. */
+  const bekletilen = () => {
+    const cozuculer: ((v: unknown) => void)[] = [];
+    listeYaniti = () => new Promise(r => { cozuculer.push(r); });
+    return cozuculer;
+  };
+
+  it.each(['Sales', 'Admin'])('%s: kimlik listedeyse pencere açılır, geri çağrı bir kez', async rol => {
+    await ekranda('t9', rol);
+    expect(pencere()).toBe('Talep t9');
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('listede yoksa pencere ve hata yok, geri çağrı bir kez', async () => {
+    await ekranda('yok');
+    expect(pencere()).toBeNull();
+    expect(screen.queryByText('Talepler alınamadı.')).not.toBeInTheDocument();
+    expect(screen.getByText('Talep t1')).toBeInTheDocument();
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('yanıt beklenirken ne pencere ne geri çağrı var', async () => {
+    const coz = bekletilen();
+    await ekranda('t1');
+    expect(pencere()).toBeNull();
+    expect(geri).not.toHaveBeenCalled();
+    await act(async () => { for (const c of coz) c(liste(kayit('t1'))); });
+    expect(pencere()).toBe('Talep t1');
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('yanıt geç gelirse kullanıcının o arada açtığı pencere ve yazdığı not korunur; geri çağrı bir kez', async () => {
+    const coz = bekletilen();
+    await ekranda('t9', 'Manager');
+    yayinla(kayit('t1'), kayit('t9'));
+    ac('Talep t1');
+    fireEvent.change(screen.getByPlaceholderText('Onay veya ret gerekçesi…'), { target: { value: 'yarım not' } });
+    await act(async () => { for (const c of coz) c(liste(kayit('t1'), kayit('t9'))); });
+    expect(pencere()).toBe('Talep t1');
+    expect(screen.getByPlaceholderText('Onay veya ret gerekçesi…')).toHaveValue('yarım not');
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('süzgeç dışındaki talep de açılır', async () => {
+    listeYaniti = () => liste(kayit('onayli', { status: 'approved' }));
+    await ekranda('onayli');
+    expect(pencere()).toBe('Talep onayli');
+  });
+
+  it('prop sabitken dinleyici yayınları pencereyi yeniden açmaz, geri çağrı bir kez', async () => {
+    await ekranda('t1', 'Manager');
+    await tikla('Kapat');
+    yayinla(kayit('t1'), kayit('t9'));
+    yayinla(kayit('t1'));
+    expect(pencere()).toBeNull();
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('tüketilen kimlik, oturum bayrağı gidip gelse de yeniden işlenmez', async () => {
+    const r = await ekranda('t1');
+    await tikla('Kapat');
+    await yeniden(r, 't1', 'Sales', false);
+    await yeniden(r, 't1');
+    expect(pencere()).toBeNull();
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('prop `null` olup aynı kimlik yeniden gelince pencere yeniden açılır', async () => {
+    const r = await ekranda('t1');
+    await tikla('Kapat');
+    await yeniden(r, null);
+    await yeniden(r, 't1');
+    expect(pencere()).toBe('Talep t1');
+    expect(geri).toHaveBeenCalledTimes(2);
+  });
+
+  it('canlı dinleyicisi olmayan rolde açık ekrana prop gelince uç yeniden çağrılır, pencere ve liste GÜNCEL durumla', async () => {
+    const r = await ekranda(null);
+    expect(listeCagrisi()).toBe(1);
+    listeYaniti = () => liste(kayit('t1', { status: 'approved', title: 'Güncel başlık' }));
+    await yeniden(r, 't1');
+    expect(listeCagrisi()).toBe(2);
+    expect(pencere()).toBe('Güncel başlık');
+    expect(screen.queryByText('Talep t9')).not.toBeInTheDocument();
+  });
+
+  it('liste alınamazsa geri çağrı bir kez; eldeki eski listeden pencere açılmaz', async () => {
+    const r = await ekranda(null);
+    listeYaniti = () => yanit(500, {});
+    await yeniden(r, 't1');
+    expect(pencere()).toBeNull();
+    expect(geri).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Talepler alınamadı.')).toBeInTheDocument();
+  });
+
+  it('eski kimliğin geç yanıtı yok sayılır: yeni istek tüketilmez', async () => {
+    const r = await ekranda(null);
+    const coz = bekletilen();
+    await yeniden(r, 't1');
+    await yeniden(r, 't9');
+    expect(coz).toHaveLength(2);
+    await act(async () => { coz[0](liste(kayit('t1'), kayit('t9'))); });
+    expect(geri).not.toHaveBeenCalled();
+    expect(pencere()).toBeNull();
+    await act(async () => { coz[1](liste(kayit('t1'), kayit('t9'))); });
+    expect(geri).toHaveBeenCalledTimes(1);
+    expect(pencere()).toBe('Talep t9');
+  });
+
+  it('ekran sökülünce gelen yanıt geri çağrı yapmaz', async () => {
+    const coz = bekletilen();
+    const r = await ekranda('t1');
+    r.unmount();
+    await act(async () => { for (const c of coz) c(liste(kayit('t1'))); });
+    expect(geri).not.toHaveBeenCalled();
+  });
+
+  it('StrictMode altında pencere açılır, geri çağrı bir kez', async () => {
+    render(<StrictMode>{oge('t1')}</StrictMode>);
+    await act(async () => {});
+    expect(pencere()).toBe('Talep t1');
+    expect(geri).toHaveBeenCalledTimes(1);
+  });
+
+  it('prop yokken uç bir kez çağrılır, pencere açılmaz', async () => {
+    await ekranda(undefined);
+    expect(listeCagrisi()).toBe(1);
+    expect(pencere()).toBeNull();
+    expect(geri).not.toHaveBeenCalled();
+  });
 });
