@@ -1,7 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { zamanMs, zamanDate, ayAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { paraYaz, kisaTutar } from '../utils/currency';
-import { pdfBaslik, pdfTabloStili } from '../utils/pdfTheme';
+import { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi } from '../utils/pdfTheme';
+import { raporBelgesiMetni } from '../i18n/raporBelgesi';
+import { siparisDurumEtiketi } from '../utils/durumEtiketi';
 import { registerTurkishFont } from '../utils/pdfFont';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
 import { Download, FileText } from 'lucide-react';
@@ -19,7 +21,7 @@ import {
 } from '../utils/export';
 import type { Order, Lead, InventoryItem, Employee, Quotation, InventoryMovement, Shipment } from '../types';
 import { oc } from '../i18n/ortak';
-import { ekranTutari, tamTutar, sayiSirala } from '../utils/para';
+import { ekranTutari, tamTutar, sayiSirala, tutarYaz } from '../utils/para';
 import { siparisTutari } from '../utils/siparis';
 import { MF_KAYNAGI, mikroFaturaAnahtari, mfKaynaksizMi } from '../lib/mfKaynagi';
 import { mfIkiziListede } from '../utils/pano/mikroBirlesim';
@@ -252,17 +254,13 @@ export default function RaporlarPage({
                 const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
                 await registerTurkishFont(pdf);
                 const tr63 = currentLanguage === 'tr';
-                const today63 = tarihYaz(new Date(), undefined, tr63 ? 'tr' : 'en');
-                // Kapak — ORTAK tema (src/utils/pdfTheme.ts). 2026-08-21'e kadar
-                // LACİVERT (#1a3a5c) idi; teklif/sipariş marka kırmızısıydı.
-                pdfBaslik(pdf, {
-                  belgeAdi: tr63 ? 'YÖNETİM RAPORU' : 'MANAGEMENT REPORT',
-                  meta: today63,
-                });
-                pdf.setTextColor(0, 0, 0);
+                // CETPA rapor kabuğu (src/utils/pdfTheme.ts). Dikey konum `y` yalnız yardımcıların döndürdüğü değerle
+                // (tablodan sonra `finalY` ile) ilerler.
+                const rm63 = raporBelgesiMetni(currentLanguage);
+                const tabloSonu = () => (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+                let y = raporBasligi(pdf, { belgeAdi: rm63.yonetim_belge_adi, baslik: rm63.yonetim_baslik, giris: rm63.yonetim_giris, dil: currentLanguage });
                 // Section 1: Orders
-                pdf.setFontSize(12); pdf.setFont('Roboto', 'bold');
-                pdf.text(tr63 ? 'Sipariş Özeti' : 'Order Summary', 14, 52);
+                y = raporBolumu(pdf, y, 1, rm63.yonetim_siparis_ozeti);
                 // Tutarı okunamayan sipariş/fatura 0 SAYILMAZ, SAYILIR — yönetim raporunda
                 // sahte ₺0 hem ciroyu hem müşteri paylarını sessizce kaydırıyordu.
                 // K2 → "hayır": iptaller ciroya GİRMEZ — tek kural `raporVeriKatmani.raporCirosu`.
@@ -272,20 +270,17 @@ export default function RaporlarPage({
                 // Durum tablosu ADET dağılımıdır, ciro DEĞİL → `Cancelled` satırı ve `orders.length`
                 // paydası KALIR (K2 kapsamı dışı). Liste `stokSevkiyat.PANO_DURUMLARI` — kopya sabit yok.
                 autoTable(pdf, {
-                  ...pdfTabloStili(),
-                  startY: 56,
+                  ...raporTabloStili([1, 2]),
+                  startY: y,
                   head: [[oc(tr63).durum, tr63 ? 'Adet' : 'Count', tr63 ? 'Oran' : 'Share']],
                   body: PANO_DURUMLARI.map(s => [
-                    s, orders.filter(o => o.status === s).length,
+                    siparisDurumEtiketi(s, currentLanguage) || '—', orders.filter(o => o.status === s).length,
                     // Sipariş yokken '0%' sahte kesinliktir → '—' (yuzdeOrani payda 0'da null döner).
                     yuzdeYaz(yuzdeOrani(orders.filter(o => o.status === s).length, orders.length), 0, tr63 ? 'tr' : 'en'),
                   ]),
-                  styles: { font: 'Roboto', fontSize: 9 },
                 });
                 // Section 2: Top Customers
-                const finalY = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
-                pdf.setFontSize(12); pdf.setFont('Roboto', 'bold');
-                pdf.text(oc(tr63).en_yuksek_cirolu_musteriler, 14, finalY);
+                y = raporBolumu(pdf, tabloSonu() + 8, 2, rm63.yonetim_musteriler);
                 // K4 → "kimlikle": kimlik = müşteri kaydı (leadId, + `leadCariKodu` bağı) ya da Mikro
                 // cari kodu; AD yalnız kimliği olmayan siparişte yedek; ikisi de yoksa "kimliksiz N
                 // sipariş" NOTU (satır değil). K2 → "hayır": girdi iptal OLMAYAN siparişler — pay ile
@@ -297,8 +292,8 @@ export default function RaporlarPage({
                 // diziyordu. Kural `rapor/musteri.ciroSirali`'de TEK yerde (kopya sıralama yazılmaz).
                 const top5 = ciroSirali(ozet63.musteriler).slice(0, 5);
                 autoTable(pdf, {
-                  ...pdfTabloStili(),
-                  startY: finalY + 4,
+                  ...raporTabloStili([1, 2]),
+                  startY: y,
                   head: [[oc(tr63).musteri, oc(tr63).ciro, oc(tr63).pay]],
                   body: top5.map(m => {
                     const t = m.ciro;
@@ -307,70 +302,50 @@ export default function RaporlarPage({
                     const ad = m.ad ?? (m.tur === 'cari' ? m.kimlik : '—');
                     return [
                       ad + (t.bilinmeyen > 0 ? (tr63 ? ` (${t.bilinmeyen} tutarsız)` : ` (${t.bilinmeyen} unpriced)`) : ''),
-                      paraYaz(ekranTutari(t), { ondalik: 0 }),
+                      tutarYaz(ekranTutari(t), 'TL'),
                       // Pay: payda ya da payın kendisi bilinmiyorsa '—' — "%0 pay" basılmaz.
                       Number.isFinite(payPaydasi) && payPaydasi > 0 && t.bilinmeyen === 0
                         ? `${Math.round((t.toplam / payPaydasi) * 100)}%`
                         : '—',
                     ];
                   }),
-                  styles: { font: 'Roboto', fontSize: 9 },
                 });
-                // İKİ NOT AYNI SATIRA BASILIYORDU (2026-09-20 hakem turu): `pdf.text` autoTable'ın
-                // `lastAutoTable`ını İLERLETMEZ, yani her iki not da aynı tablonun `finalY + 4`'ünü
-                // okuyordu — kimliksiz sipariş VE tutarı okunamayan kayıt birlikte varken iki satır
-                // üst üste binip İKİSİ DE okunmaz oluyordu. Oysa bu notlar dürüstlük sözleşmesinin
-                // ta kendisi ("N kayıt tutarsız / N sipariş kimliksiz"). Artık Y koşuyor; bölüm
-                // başlığı da notların ALTINDAN başlar (`Math.max`), yoksa ikinci not başlığa girerdi.
-                const notSatirAraligi = 4;
-                let notY = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + notSatirAraligi;
-                const notYaz = (metin: string) => {
-                  pdf.setFontSize(8); pdf.setFont('Roboto', 'normal');
-                  pdf.text(metin, 14, notY);
-                  notY += notSatirAraligi;
-                };
+                // Notlar ve 3. bölüm sırayla AŞAĞI akar: konum yalnız `raporNotu`nun döndürdüğü `y`dir. İki not aynı `finalY`den
+                // basılırsa üst üste biner (2026-09-20 hakem turu); not yeni sayfaya geçmişse önceki tablonun `finalY`si geçersizdir.
+                y = tabloSonu() + 3;
                 if (kimliksiz63 > 0) {
-                  notYaz(
+                  y = raporNotu(pdf, y,
                     tr63 ? `Not: ${kimliksiz63} siparişin müşteri kimliği yok — müşteri tablosuna girmedi (toplam ciroya dahil).`
                          : `Note: ${kimliksiz63} order(s) have no customer identity — left out of the customer table (included in total revenue).`,
                   );
                 }
                 if (ciro63.bilinmeyen > 0) {
-                  notYaz(
+                  y = raporNotu(pdf, y,
                     tr63 ? `Not: ${ciro63.bilinmeyen} kaydın tutarı okunamadı — ciro kısmi, paylar hesaplanamadı.`
                          : `Note: ${ciro63.bilinmeyen} record(s) have an unreadable amount — revenue is partial and shares could not be computed.`,
                   );
                 }
                 // Section 3: Inventory highlights
-                const finalY2 = Math.max(
-                  (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
-                  notY + notSatirAraligi,
-                );
-                pdf.setFontSize(12); pdf.setFont('Roboto', 'bold');
-                pdf.text(tr63 ? 'Kritik Stok Uyarıları' : 'Critical Stock Alerts', 14, finalY2);
+                y = raporBolumu(pdf, y + 5, 3, rm63.yonetim_kritik_stok);
                 // KPI kartıyla AYNI tanım (`finansKpi.stokDurumu`): stoğu ya da eşiği BİLİNMEYEN
                 // ürün listeye girmez — '0 / 5' uydurması ("stok yok, eşik 5") biterdi. Sayısı
                 // tablonun altına not olarak yazılır, sessizce düşmez.
                 const sd63 = stokDurumu(inventory);
                 const lowStock = sd63.esikAltinda.slice(0, PDF_KRITIK_STOK_SATIR);
                 autoTable(pdf, {
-                  ...pdfTabloStili(),
-                  startY: finalY2 + 4,
+                  ...raporTabloStili([2, 3]),
+                  startY: y,
                   head: [['SKU', oc(tr63).urun, oc(tr63).stok, tr63 ? 'Min' : 'Min']],
                   // `adetYaz`ın yereli DİLDEN gelir (delta 2026-09-22): EN PDF'inde '1.500' nokta
                   // ondalık ayracı olarak okunur, yani stok bin kat küçük görünürdü.
                   body: lowStock.map(i => [i.sku, i.name, adetYaz(stokSeviyesi(i), tr63 ? 'tr' : 'en'), adetYaz(stokEsigi(i), tr63 ? 'tr' : 'en')]),
-                  styles: { font: 'Roboto', fontSize: 9 },
                 });
                 const stokNotu63 = kapsamNotu(
                   { miktarsiz: sd63.seviyesiBilinmeyen, esiksiz: sd63.esigiBilinmeyen },
                   { dil: tr63 ? 'tr' : 'en', sonuc: tr63 ? 'listeye alınmadı' : 'left out of the list' },
                 );
-                if (stokNotu63 !== null) {
-                  const stokY = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
-                  pdf.setFontSize(8); pdf.setFont('Roboto', 'normal');
-                  pdf.text(stokNotu63, 14, stokY);
-                }
+                if (stokNotu63 !== null) raporNotu(pdf, tabloSonu() + 3, stokNotu63);
+                raporAltBilgisi(pdf, { belgeAdi: rm63.yonetim_belge_adi, dil: currentLanguage });
                 pdf.save(`cetpa-rapor-${bugunAnahtari()}.pdf`);
               });
             });

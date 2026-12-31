@@ -31,7 +31,8 @@ import type { VehiclePosition } from '../types';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { sevkiyatiSuruyor } from '../utils/logistics';
 import { sevkiyatKovalari, slaOzeti, sevkiyatKovaEtiketi, SLA_GUN, type SevkiyatKovasi } from '../utils/siparisler/sevkiyatKartlari';
-import { pdfBaslik, pdfAltBilgi, pdfTabloStili, PDF_RENK, PDF_ALT_BANT_YUKSEKLIK } from '../utils/pdfTheme';
+import { pdfBaslik, pdfAltBilgi, pdfTabloStili, PDF_RENK, PDF_ALT_BANT_YUKSEKLIK, raporBasligi, raporTabloStili, raporAltBilgisi } from '../utils/pdfTheme';
+import { raporBelgesiMetni } from '../i18n/raporBelgesi';
 import { confirmDelete } from '../lib/confirm';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -75,7 +76,7 @@ import MfKaynakRozeti from '../components/orders/MfKaynakRozeti';
 import { mfKaynaksizMi } from '../lib/mfKaynagi';
 import { sablonGetir, sablonRengi, bankaBilgisiBasilir, belgeAltBilgisiCiz } from '../utils/belgeSablonu';
 import { siparisStokPlani, stokGecisi, ATLANMA_SEBEBI } from '../utils/siparisStok';
-import { satirTutari, ekranTutari, sayiSirala, toplaBilinen } from '../utils/para';
+import { satirTutari, ekranTutari, sayiSirala, toplaBilinen, tutarYaz } from '../utils/para';
 import { teslimPerformansi, oranYuzde, ihracatToplami, ihracatToplamiYaz, memnuniyetOrtalamasi } from '../utils/siparisler/lojistikKpi';
 import { siparisKarliligi, mesajTutari, kalemlerTutari, stokKartiBul, BILINMIYOR } from '../utils/siparisler/siparisKarlilik';
 import { odenmemisOzeti, kovaTutari } from '../utils/siparisler/tahsilatVade';
@@ -1155,23 +1156,24 @@ export default function OrdersPage({
                         import('jspdf-autotable').then(async ({ default: autoTable }) => {
                           const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
                           await registerTurkishFont(pdf);
-                          // Marka basligi + ortak tablo stili (src/utils/pdfTheme.ts).
-                          // Bu belge duz metin baslik ve autoTable'in VARSAYILAN
-                          // MAVI tablosuyla cikiyordu.
-                          const govdeY = pdfBaslik(pdf, {
-                            belgeAdi: op(currentLanguage).siparis_listesi,
-                            meta: tarihYaz(new Date()),
+                          // CETPA rapor kabuğu (src/utils/pdfTheme.ts).
+                          const rm = raporBelgesiMetni(currentLanguage);
+                          const govdeY = raporBasligi(pdf, {
+                            belgeAdi: rm.siparis_belge_adi,
+                            baslik: rm.siparis_baslik,
+                            giris: orderSourceTab === 'mikro' ? rm.siparis_giris_mikro(sel.length) : rm.siparis_giris_cetpa(sel.length),
+                            dil: currentLanguage,
                           });
                           autoTable(pdf, {
-                            ...pdfTabloStili(),
+                            ...raporTabloStili([3], [2]),
                             startY: govdeY,
                             head: [['#', oc(currentLanguage).musteri, oc(currentLanguage).durum, oc(currentLanguage).tutar]],
-                            // Para 2 ondalik: locale verilse de ondalik verilmezse
-                            // tarayici 3 haneye kadar basabiliyor.
-                            body: sel.map(o => [gorunenSiparisNo(o), o.customerName, o.status,
-                              paraYaz(o.totalPrice)]),
+                            body: sel.map(o => [gorunenSiparisNo(o), o.customerName,
+                              // Mikro sipariş fişinin durumu BİLİNMİYOR (eşlemedeki 'Pending' yer tutucudur).
+                              (o.source === 'mikro-siparis' ? '' : siparisDurumEtiketi(o.status, currentLanguage)) || '—',
+                              tutarYaz(o.totalPrice, 'TL')]),
                           });
-                          pdfAltBilgi(pdf);
+                          raporAltBilgisi(pdf, { belgeAdi: rm.siparis_belge_adi, dil: currentLanguage });
                           pdf.save(`siparisler_${bugunAnahtari()}.pdf`);
                         });
                       });

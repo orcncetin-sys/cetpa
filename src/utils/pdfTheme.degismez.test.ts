@@ -32,4 +32,13 @@ describe('DEĞİŞMEZ: PDF bandı ve paleti yalnız utils/pdfTheme üzerinden', 
   it("'CETPA  •  cetpa.com.tr' alt bilgi metni ve `Sayfa ${…} / ${…}` döngüsü yalnız pdfTheme'de", () => {
     expect(tarayici(/cetpa\.com\.tr\s+•|Sayfa \$\{\w+\} \/ \$\{/)).toEqual([]);
   }, 60_000);
+  it('CETPA rapor paleti (`CETPA_RENK` üçlüleri) tema dışında kopyalanmadı', () => {
+    const RENK = '(27,\\s*27,\\s*26|82,\\s*81,\\s*78|138,\\s*137,\\s*132|246,\\s*245,\\s*242|207,\\s*206,\\s*201|233,\\s*232,\\s*228|236,\\s*27,\\s*36)';
+    expect(tarayici(new RegExp(`(?<!rgba)\\(\\s*${RENK}\\s*\\)|\\[\\s*${RENK}\\s*\\]`))).toEqual([]);
+  }, 60_000);
+  it('rapor biçimine geçen üreticilerde eski bant yardımcıları (`pdfBaslik`, `pdfTabloStili`, `pdfAltBilgi`) kalmadı', () => {
+    const RAPORLAR = ['pages/RaporlarPage.tsx', 'components/reports/useReportsData.ts', 'components/AccountingModule.tsx'];
+    expect(dosyalar.map(yol).filter(d => RAPORLAR.includes(d))).toHaveLength(RAPORLAR.length);
+    expect(tarayici(/\b(pdfBaslik|pdfTabloStili|pdfAltBilgi)\b/).filter(s => RAPORLAR.includes(s.split(':')[0]))).toEqual([]);
+  }, 60_000);
 });

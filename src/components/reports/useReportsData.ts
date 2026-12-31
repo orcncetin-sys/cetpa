@@ -19,7 +19,9 @@ import { brutMarjHesabi, stokMaliyetCozucu, type BrutMarjSonucu } from '../../ut
 import { siparisTarih } from '../../utils/siparis';
 import { useState, useEffect, useMemo } from 'react';
 import { zamanMs } from '../../utils/zaman';
-import { pdfBaslik, pdfAltBilgi, pdfTabloStili } from '../../utils/pdfTheme';
+import { raporBasligi, raporTabloStili, raporAltBilgisi } from '../../utils/pdfTheme';
+import { raporBelgesiMetni } from '../../i18n/raporBelgesi';
+import { siparisDurumEtiketi } from '../../utils/durumEtiketi';
 import { format } from 'date-fns';
 import { tr, enUS } from 'date-fns/locale';
 // jspdf + Türkçe font TIKLAMA ANINDA dinamik yüklenir (2026-08-31 performans):
@@ -392,28 +394,24 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
     ]);
     const doc = new jsPDF();
     await registerTurkishFont(doc);
-    // Marka basligi + tablo stili ORTAK temadan (src/utils/pdfTheme.ts).
-    // Bu belge 2026-08-22'ye kadar duz metin baslik ve autoTable'in VARSAYILAN
-    // MAVI tablo basligiyla cikiyordu — teklif/siparis kirmizi kurumsal
-    // kimlikteyken bu rapor bambaska gorunuyordu.
-    const govdeY = pdfBaslik(doc, {
-      belgeAdi: currentT.report_title || 'SATIŞ RAPORU',
-      meta: format(new Date(), 'dd.MM.yyyy'),
-    });
+    // CETPA rapor kabuğu (src/utils/pdfTheme.ts).
+    const dil = currentLanguage === 'tr' ? 'tr' : 'en';
+    const rm = raporBelgesiMetni(dil);
+    const govdeY = raporBasligi(doc, { belgeAdi: rm.satis_belge_adi, baslik: rm.satis_baslik, giris: rm.satis_giris(orders.length), dil });
     autoTable(doc, {
-      ...pdfTabloStili(),
+      ...raporTabloStili([1], [2]),
       head: [[currentT.customer, currentT.amount, currentT.status, currentT.date]],
       body: orders.map(o => [
         o.customerName,
         // PDF 'TL' soneki TEK KAYNAK: utils/para.tutarYaz (pdf.ts ile ayni). Bicim
         // degismedi ('80.000,02 TL'); bilinmeyen tutar '—' (eskiden `|| 0` → '0,00 TL').
         tutarYaz(o.totalPrice, 'TL'),
-        currentT[o.status.toLowerCase()] || o.status,
+        siparisDurumEtiketi(o.status, dil) || '—',
         (() => { const d = siparisTarih(o); return d ? format(d, 'dd.MM.yyyy') : '—'; })(),   // syncedAt yoksa createdAt/orderDate (2026-09-04)
       ]),
       startY: govdeY,
     });
-    pdfAltBilgi(doc);
+    raporAltBilgisi(doc, { belgeAdi: rm.satis_belge_adi, dil });
     doc.save(`cetpa-rapor-${format(new Date(), 'dd-MM-yyyy')}.pdf`);
   };
 

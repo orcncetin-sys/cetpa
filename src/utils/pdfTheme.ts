@@ -23,6 +23,8 @@
  * buradan türer. Sözleşme: pdfTheme.test.ts; kaynak-tarayan değişmez: pdfTheme.degismez.test.ts.
  */
 import type { jsPDF } from 'jspdf';
+import type { CellHookData, UserOptions } from 'jspdf-autotable';
+import { tarihYaz, type ArayuzDili } from './zaman';
 
 export type RGB = [number, number, number];
 
@@ -227,4 +229,163 @@ export function pdfTabloStili(vurgu: RGB = PDF_RENK.brand) {
     headStyles: { fillColor: vurgu, textColor: PDF_RENK.white, fontStyle: 'bold' as const, fontSize: 8, cellPadding: 3 },
     alternateRowStyles: { fillColor: PDF_RENK.light },
   };
+}
+
+// ── CETPA rapor kabuğu (RK1–RK6, 2026-12-30) ─────────────────────────────────────────────────────────
+// Muhasebe raporlarının ortak biçimi: A4 dikey, bant yok. Yukarıdaki `pdfBaslik` ailesi form çıktıları için aynen durur.
+
+export const CETPA_RENK = {
+  metin: [27, 27, 26] as RGB,
+  ikincil: [82, 81, 78] as RGB,
+  soluk: [138, 137, 132] as RGB,
+  dolgu: [246, 245, 242] as RGB,
+  baslikCizgisi: [207, 206, 201] as RGB,
+  satirCizgisi: [233, 232, 228] as RGB,
+  marka: [236, 27, 36] as RGB,
+} as const;
+
+/** Sayfa kenarları (mm). */
+const KENAR = { ust: 11, yan: 11, alt: 14 } as const;
+const PT_MM = 25.4 / 72;
+const SATIR_ARALIGI = 1.32;
+/** `pt` boyutlu metnin satır yüksekliği (mm). */
+const satirYuksekligi = (pt: number): number => pt * PT_MM * SATIR_ARALIGI;
+/** Sarılmış metin: `ust` ilk satırın üst kenarıdır, satır aralığı boşluğu metnin altına ve üstüne bölünür. */
+function sarilmisYaz(doc: jsPDF, satirlar: string[], x: number, ust: number, pt: number): void {
+  doc.text(satirlar, x, ust + (satirYuksekligi(pt) - pt * PT_MM) / 2, { baseline: 'top', lineHeightFactor: SATIR_ARALIGI });
+}
+
+const GIZLILIK: Record<ArayuzDili, string> = { tr: 'Şirket içi, gizli', en: 'Internal, confidential' };
+const SAYFA: Record<ArayuzDili, string> = { tr: 'Sayfa', en: 'Page' };
+const RAPOR_LOGO_YUKSEKLIK = 11;
+
+export interface RaporBasligiOpts {
+  belgeAdi: string;
+  baslik: string;
+  giris: string;
+  dil: ArayuzDili;
+  /** `pdfBaslik` ile aynı anlam: verilmezse önbellek, `null` = bilerek yazı. */
+  logo?: PdfLogo | null;
+}
+
+/** Rapor üst bilgisi: solda logo, sağda belge adı / tarih / gizlilik, altında başlık ve giriş. Gövdenin Y'sini döndürür. */
+export function raporBasligi(doc: jsPDF, o: RaporBasligiOpts): number {
+  const W = doc.internal.pageSize.getWidth();
+  const sag = W - KENAR.yan;
+  const logo = o.logo === undefined ? logoOnbellek?.logo ?? null : o.logo;
+  if (logo) {
+    doc.addImage(logo.dataUrl, 'PNG', KENAR.yan, KENAR.ust, RAPOR_LOGO_YUKSEKLIK * logo.oran, RAPOR_LOGO_YUKSEKLIK);
+  } else {
+    doc.setFont('Roboto', 'bold');
+    doc.setFontSize(22);
+    doc.setTextColor(...CETPA_RENK.marka);
+    doc.text('CETPA', KENAR.yan, KENAR.ust, { baseline: 'top' });
+  }
+
+  let y: number = KENAR.ust;
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...CETPA_RENK.metin);
+  doc.text(o.belgeAdi, sag, y, { align: 'right', baseline: 'top' });
+  y += satirYuksekligi(10);
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...CETPA_RENK.ikincil);
+  for (const satir of [tarihYaz(new Date()), GIZLILIK[o.dil]]) {
+    doc.text(satir, sag, y, { align: 'right', baseline: 'top' });
+    y += satirYuksekligi(8);
+  }
+
+  y += 4;
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(17);
+  doc.setTextColor(...CETPA_RENK.metin);
+  doc.text(o.baslik, KENAR.yan, y, { baseline: 'top' });
+  y += satirYuksekligi(17) + 1.5;
+
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...CETPA_RENK.ikincil);
+  const giris = doc.splitTextToSize(o.giris, W - 2 * KENAR.yan) as string[];
+  sarilmisYaz(doc, giris, KENAR.yan, y, 8.5);
+  return y + giris.length * satirYuksekligi(8.5) + 3.5;
+}
+
+/** Numaralı bölüm başlığı. `y` bloğun üst kenarı; dönen değer bloğun altı + boşluk. Sayfada yer yoksa yeni sayfaya geçer. */
+export function raporBolumu(doc: jsPDF, y: number, no: number, baslik: string): number {
+  let ust = y;
+  if (ust + 30 > doc.internal.pageSize.getHeight() - KENAR.alt) {
+    doc.addPage();
+    ust = KENAR.ust;
+  }
+  doc.setFont('Roboto', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...CETPA_RENK.marka);
+  const numara = String(no);
+  doc.text(numara, KENAR.yan, ust, { baseline: 'top' });
+  const x = KENAR.yan + doc.getTextWidth(numara) + 2;
+  doc.setTextColor(...CETPA_RENK.metin);
+  doc.text(baslik, x, ust, { baseline: 'top' });
+  return ust + satirYuksekligi(11) + 1.2;
+}
+
+/**
+ * autoTable görünümünün TAMAMI: çağıran `styles` / `headStyles` / `bodyStyles` / `columnStyles` / `didParseCell` yazmaz.
+ * `sagSutunlar` başlık ve gövdede sağa yaslanır (`columnStyles` başlığa uygulanmaz).
+ * Uzun ad bütün sütunları daraltmasın: `sagSutunlar` (tutar) ile `tekSatirSutunlar` (durum gibi boşluklu kısa metin)
+ * içeriği kadar yer alır, sarılan öbür sütunlardır.
+ */
+export function raporTabloStili(sagSutunlar: number[] = [], tekSatirSutunlar: number[] = []) {
+  return {
+    theme: 'plain' as const,
+    margin: { top: KENAR.ust, right: KENAR.yan, bottom: KENAR.alt, left: KENAR.yan },
+    styles: { font: 'Roboto', fontSize: 8.2, textColor: CETPA_RENK.metin, cellPadding: { top: 1.05, bottom: 1.05, left: 1.4, right: 1.4 } },
+    headStyles: { fontStyle: 'bold' as const, fontSize: 7.2, textColor: CETPA_RENK.ikincil, fillColor: false as const, lineWidth: { bottom: 0.26 }, lineColor: CETPA_RENK.baslikCizgisi },
+    bodyStyles: { lineWidth: { bottom: 0.26 }, lineColor: CETPA_RENK.satirCizgisi },
+    showHead: 'everyPage' as const,
+    rowPageBreak: 'avoid' as const,
+    didParseCell: (d: CellHookData) => {
+      const sag = sagSutunlar.includes(d.column.index);
+      if (sag) d.cell.styles.halign = 'right';
+      if (sag || tekSatirSutunlar.includes(d.column.index)) d.cell.styles.cellWidth = 'wrap';
+    },
+  } satisfies UserOptions;
+}
+
+/**
+ * Açıklama notu: dolgulu yuvarlak kutu. `y` kutunun üst kenarı; sığmazsa yeni sayfaya geçer.
+ * Sonraki içeriğin Y'si YALNIZ dönen değerdir (not sayfa değiştirmiş olabilir; önceki tablonun `finalY`'si geçersizdir).
+ */
+export function raporNotu(doc: jsPDF, y: number, metin: string): number {
+  const W = doc.internal.pageSize.getWidth();
+  const ic = { x: 3.4, y: 2.6 };
+  doc.setFont('Roboto', 'normal');
+  doc.setFontSize(7.9);   // sarma bu boyuta göre ölçülür
+  const satirlar = doc.splitTextToSize(metin, W - 2 * (KENAR.yan + ic.x)) as string[];
+  const h = satirlar.length * satirYuksekligi(7.9) + 2 * ic.y;
+  let ust = y;
+  if (ust + h > doc.internal.pageSize.getHeight() - KENAR.alt) {
+    doc.addPage();
+    ust = KENAR.ust;
+  }
+  doc.setFillColor(...CETPA_RENK.dolgu);
+  doc.roundedRect(KENAR.yan, ust, W - 2 * KENAR.yan, h, 2, 2, 'F');
+  doc.setTextColor(...CETPA_RENK.ikincil);
+  sarilmisYaz(doc, satirlar, KENAR.yan + ic.x, ust + ic.y, 7.9);
+  return ust + h + 2;
+}
+
+/** Rapor alt bilgisi — her sayfaya; bant yok. */
+export function raporAltBilgisi(doc: jsPDF, o: { belgeAdi: string; dil: ArayuzDili }): void {
+  const W = doc.internal.pageSize.getWidth();
+  const y = doc.internal.pageSize.getHeight() - 7;
+  const toplam = doc.getNumberOfPages();
+  for (let i = 1; i <= toplam; i++) {
+    doc.setPage(i);
+    doc.setFont('Roboto', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...CETPA_RENK.soluk);
+    doc.text(`ÇETPA · ${o.belgeAdi} · ${GIZLILIK[o.dil]}`, KENAR.yan, y);
+    doc.text(`${SAYFA[o.dil]} ${i} / ${toplam}`, W - KENAR.yan, y, { align: 'right' });
+  }
 }

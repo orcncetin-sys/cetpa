@@ -3,7 +3,8 @@ import Papa from 'papaparse';
 import { eslesir } from '../utils/arama';
 import { parseTRNumber, parseTRDate } from '../utils/trParse';
 import { paraYaz, tlYaz } from '../utils/currency';
-import { bilinenSayi, ekranTutari, sayiSirala, tamTutar } from '../utils/para';
+import { bilinenSayi, ekranTutari, sayiSirala, tamTutar, tutarYaz } from '../utils/para';
+import { raporBelgesiMetni } from '../i18n/raporBelgesi';
 import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari as mikroSatisSatirlariHesapla,
   cetpaSatisSatirlari, satisKayitlari as satisKayitlariHesapla, satisKpi,
@@ -30,7 +31,7 @@ import DekontModal from './DekontModal';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
 import { evrakFaturasi } from '../utils/faturaEsle';
 // SortHeader / formatTRY / exportCSV / HESAP_PLANI tek evi: ./accounting/shared (döngü kırıldı, 2026-09-18)
-import { formatTRY, HESAP_PLANI } from './accounting/shared';
+import { HESAP_PLANI } from './accounting/shared';
 import CeklerTab from './accounting/CeklerTab';
 import { bosCekFormu, cekKayitGovdesi, type CekFormu } from '../utils/muhasebe/cekler';
 import CalisanlarTab from './accounting/CalisanlarTab';
@@ -557,42 +558,43 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     setTimeout(() => setToast(null), 3000);
   };
 
-  // registerTurkishFont (Roboto) Türkçe glifleri kapsıyor — sadeleştirmeye
-  // gerek yok, passthrough (2026-08-17, bkz. pdfFont.ts).
-  const normTR = (s: string) => s;
-
   // GERÇEK PDF (buton "Beyanname PDF" diyor ama eskiden .txt indiriyordu).
   const downloadVatDeclaration = async () => {
-    const [{ jsPDF }, { default: autoTable }, { registerTurkishFont }, { pdfBaslik, pdfAltBilgi, pdfTabloStili, PDF_RENK }] = await Promise.all([
+    const [{ jsPDF }, { default: autoTable }, { registerTurkishFont }, { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi }] = await Promise.all([
       import('jspdf'), import('jspdf-autotable'), import('../utils/pdfFont'), import('../utils/pdfTheme'),
     ]);
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     await registerTurkishFont(doc);
-    // Bant tek kaynak (pdfTheme): eski 26 mm elle bant → 32 mm standart; gövde dönen Y'den başlar (Faz 2 3/n).
-    const govdeY = pdfBaslik(doc, { belgeAdi: 'KDV BEYANNAMESİ ÖZETİ', meta: normTR(`Dönem: ${kdvMonth}/${kdvYear}`) });
+    // CETPA rapor kabuğu (pdfTheme). Belge dili SABİT Türkçe: arayüz İngilizce olsa da dönem belgesi Türkçedir.
+    const rm = raporBelgesiMetni('tr');
+    const tabloSonu = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+    let y = raporBasligi(doc, { belgeAdi: rm.kdv_belge_adi, baslik: rm.kdv_baslik, giris: rm.kdv_giris(kdvMonth, kdvYear), dil: 'tr' });
+    y = raporBolumu(doc, y, 1, rm.kdv_ozet);
     autoTable(doc, {
-      ...pdfTabloStili(PDF_RENK.dark),
-      startY: govdeY,
+      ...raporTabloStili([1]),
+      startY: y,
       head: [['Kalem', 'Tutar']],
       body: [
-        ['Hesaplanan KDV', normTR(formatTRY(hesaplananKDV))],
-        ['İndirilecek KDV', normTR(formatTRY(indirilecekKDV))],
-        ['Ödenecek/İade KDV', normTR(formatTRY(odenecekKDV))],
-        // Tutarı bilinmeyen kayıt varsa net TÜRETİLMEZ ('—'); beyannamede sessiz kalmaz, sayısı yazılır.
-        ...(kdvTutarsiz > 0 ? [['Not', normTR(`${kdvTutarsiz} kayıt tutarsız — net hesaplanamadı`)]] : []),
+        ['Hesaplanan KDV', tutarYaz(hesaplananKDV, 'TL')],
+        ['İndirilecek KDV', tutarYaz(indirilecekKDV, 'TL')],
+        ['Ödenecek/İade KDV', tutarYaz(odenecekKDV, 'TL')],
       ],
     });
+    y = tabloSonu() + 3;
+    // Tutarı bilinmeyen kayıt varsa net TÜRETİLMEZ ('—'); beyannamede sessiz kalmaz, sayısı yazılır.
+    if (kdvTutarsiz > 0) y = raporNotu(doc, y, rm.kdv_tutarsiz_notu(kdvTutarsiz));
     const oranBody = Object.entries(kdvOranBreakdown).map(([oran, data]) => [
-      oran === 'karma' ? (oc(currentLanguage).karma) : oran === 'bilinmiyor' ? (oc(currentLanguage).bilinmiyor) : `%${oran}`,
-      normTR(formatTRY(ekranTutari(data.matrah))), normTR(formatTRY(ekranTutari(data.kdv))),
+      oran === 'karma' ? (oc('tr').karma) : oran === 'bilinmiyor' ? (oc('tr').bilinmiyor) : `%${oran}`,
+      tutarYaz(ekranTutari(data.matrah), 'TL'), tutarYaz(ekranTutari(data.kdv), 'TL'),
     ]);
+    y = raporBolumu(doc, y + 5, 2, rm.kdv_oranlara_gore);
     autoTable(doc, {
-      ...pdfTabloStili(),
-      startY: ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 60) + 6,
+      ...raporTabloStili([1, 2]),
+      startY: y,
       head: [['Oran', 'Matrah', 'KDV']],
       body: oranBody.length ? oranBody : [['—', '—', '—']],
     });
-    pdfAltBilgi(doc);
+    raporAltBilgisi(doc, { belgeAdi: rm.kdv_belge_adi, dil: 'tr' });
     doc.save(`KDV_Beyanname_${kdvMonth}_${kdvYear}.pdf`);
     showToast(t.declarationPreparing);
   };
