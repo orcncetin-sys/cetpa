@@ -16,6 +16,7 @@
   "GET /api/reports/donem-kar-zarar :: mikroFaturalar:read",
   "GET /api/reports/mikro-cari-alacak :: cariBalances:read",
   "GET /api/reports/satin-alma-harcamasi :: purchaseBudgets:read",
+  "GET /api/reports/siparis-karlari :: mikroFaturalar:read",
   "GET /api/reports/stok-maliyet-dokumu :: mikroFaturalar:read",
   "GET /api/shopify/baglanti :: orders:read",
   "POST /api/ai/satinalma-ajani :: purchaseOrders:read",

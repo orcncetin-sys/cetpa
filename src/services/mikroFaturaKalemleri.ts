@@ -92,6 +92,8 @@ export interface MikroKalemSatiri {
   sku: string | null;
   /** "100 ADET" / "100" / "—". */
   miktarMetni: string;
+  /** Miktarın sayısı (mutlak değer); okunamıyorsa null. Kâr eşleştirmesi bunu okur (`siparisFifoKari`). */
+  miktar: number | null;
   /** Liste birim fiyatı: brüt ÷ miktar (KDV hariç, iskonto ÖNCESİ). Miktar 0/bilinmiyor → null ('—'). */
   birimFiyat: number | null;
   /** Satır iskontosu + satıra dağıtılmış fatura altı iskonto (brüt − net). Bilinmiyorsa null. */
@@ -137,6 +139,7 @@ export function mikroKalemTablosu(kalemler: readonly Record<string, unknown>[], 
       ad: String(k.urunAdi ?? '').trim() || sku || '—',
       sku,
       miktarMetni: miktar === null ? '—' : `${miktar}${birim}`,
+      miktar,
       birimFiyat: c && c.brut !== null && miktar !== null && miktar > 0 ? c.brut / miktar : null,
       iskonto: c?.iskonto ?? null,
       faturaAltiKaynagi: faturaAltiKaynagi(c?.kaynak),
@@ -210,6 +213,7 @@ export function kayitliKalemTablosu(kalemler: readonly KayitliMikroKalem[], gene
       ad: String(k.name ?? '').trim() || sku || '—',
       sku,
       miktarMetni: miktar === null ? '—' : `${miktar}${birim}`,
+      miktar: miktar === null ? null : Math.abs(miktar),
       birimFiyat: brutT !== null && miktar !== null && miktar > 0 ? brutT / miktar : null,
       iskonto: sayiYaDaNull(k.iskonto),
       faturaAltiKaynagi: faturaAltiKaynagi(k.netKaynagi as NetKaynagi | null),

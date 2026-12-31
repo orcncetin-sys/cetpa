@@ -25,7 +25,7 @@
 import { bilinenSayi, toplaBilinen, type Tutar } from '../../utils/para.js';
 import { gunAnahtari } from '../../utils/zaman.js';
 import { donemSuzgeci, type GgDonem } from '../../utils/muhasebe/gelirGider.js';
-import { faturaAnahtari, netCozumleri, type NetCozumleri } from '../../lib/stokFiyat.js';
+import { faturaAnahtari, netCozumleri, satirMasrafi, type NetCozumleri } from '../../lib/stokFiyat.js';
 import { hareketSinifi, type HareketSinifi } from '../../lib/stokHareketSinifi.js';
 import { faturasizSeriMi } from '../../lib/faturasizSeri.js';
 import { alisEvraki, evrakKodu } from '../../lib/faturaEvrakKosulu.js';
@@ -130,6 +130,10 @@ interface Olay {
   guid: string;
   /** `sth_fat_uid` anahtarı; bağ yoksa boş. */
   fatUid: string;
+  /** Ham ayna satırı (`satisSatirMaliyetleri` sonucu satıra bağlar). */
+  satir: Record<string, unknown>;
+  /** `net`'e eklenmiş masraf; eklenmediyse (ya da net bilinmiyorsa) 0. */
+  masraf: number;
 }
 /** `net` NaN = maliyeti bilinmeyen katman (miktarı stokta sayılır; 0 maliyet SAYILMAZ). */
 type Katman = FifoKatmani & { guid: string; tur: TuketilenKatman['tur']; fatUid?: string };
@@ -230,6 +234,8 @@ function kartlaraAyir(
     kart.olaylar.push({
       sinif, gun, miktar, net: netBilinir ? net : null, seri, sira: metin(h.sth_evrakno_sira), guid: metin(h.sth_Guid),
       fatUid: kimlikAnahtari(h.sth_fat_uid),
+      // `cozulmusSatirNeti` masrafı yalnız bu koşulda ekler: netin KDV'den türediği satırda eklemez.
+      satir: h, masraf: netBilinir && c.ok && c.kaynak !== 'faturaAltiKdvden' ? satirMasrafi(h) : 0,
     });
   }
   return kartlar;
@@ -447,6 +453,42 @@ export function donemMaliyeti(g: DonemMaliyetiGirdisi): DonemMaliyeti {
       ? { kartlar: dokum.sort(kartSirasi).slice(0, KART_SINIRI), kartSayisi: dokum.length, kartlarKesildi: dokum.length > KART_SINIRI }
       : {}),
   };
+}
+
+// ── Satış satırı maliyeti (siparişte kâr; şartname «siparis-kar» SK1) ──
+
+export interface SatisSatirMaliyeti {
+  /** FIFO'nun kullandığı net (masraf dâhil); `null` = bilinmiyor. */
+  net: number | null;
+  /** O nete eklenmiş masraf; eklenmediyse 0. */
+  masraf: number;
+  /** `null` = bilinmiyor (kapalı kart ya da alışlar yetmiyor). */
+  maliyet: number | null;
+}
+export interface SatisSatirMaliyetleri {
+  /** Anahtar ham ayna satırı; yalnız `satis` sınıfı olaylar. */
+  satirlar: Map<Record<string, unknown>, SatisSatirMaliyeti>;
+  /** Kapalı kartların stok kodları. */
+  kapaliKodlar: Set<string>;
+}
+
+/** Bütün satış satırlarının FIFO maliyeti; dönem yoktur. Hesap `donemMaliyeti` ile AYNI (`kartlaraAyir`, `kartiIsle`). */
+export function satisSatirMaliyetleri(g: Pick<DonemMaliyetiGirdisi, 'hareketler' | 'faturaToplamlari'>): SatisSatirMaliyetleri {
+  // Sayaçlar ve dönem kovaları burada OKUNMAZ.
+  const sayaclar: DonemSayaclari = {
+    siniflanmayan: 0, kapaliKart: 0, karsilanmayanAlisIadesi: 0, bilinmeyenKatman: 0, gunuOkunamayan: 0, hareketSayisi: 0,
+    ilkGun: null, sonGun: null,
+  };
+  const cozum = netCozumleri(g.hareketler, g.faturaToplamlari ? { faturaToplamlari: g.faturaToplamlari } : undefined);
+  const satirlar = new Map<Record<string, unknown>, SatisSatirMaliyeti>();
+  const kapaliKodlar = new Set<string>();
+  for (const [kod, kart] of kartlaraAyir(g.hareketler, cozum, sayaclar, () => [], undefined)) {
+    if (kart.kapali) kapaliKodlar.add(kod);
+    kartiIsle(kart, sayaclar, (o, maliyet) => {
+      if (o.sinif === 'satis') satirlar.set(o.satir, { net: o.net, masraf: o.masraf, maliyet });
+    });
+  }
+  return { satirlar, kapaliKodlar };
 }
 
 // ── Mikro gideri (GD1–GD5) ──

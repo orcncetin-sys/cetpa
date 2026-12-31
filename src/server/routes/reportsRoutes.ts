@@ -24,6 +24,7 @@ import {
   type KartKalemi, type KartSatiri,
 } from '../rapor/donemKarZarar.js';
 import { satinAlmaHarcamasi } from '../rapor/satinAlmaHarcamasi.js';
+import { siparisKarlari } from '../rapor/siparisKarlari.js';
 import { kodaGoreStokKartlari } from '../rapor/stokKartEslemesi.js';
 import { alisEvraki } from '../../lib/faturaEvrakKosulu.js';
 import { AYAR_AYRACI } from '../../lib/tenantErisim.js';
@@ -199,6 +200,28 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[reports/satin-alma-harcamasi]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Satın alma harcaması hesaplanamadı.' });
+    }
+  });
+
+  /**
+   * GET /api/reports/siparis-karlari: Siparişler'de Mikro faturalı siparişin maliyete göre kâr / zararı (şartname «siparis-kar» SK3,
+   * 30.12.2026). Parametre yok; çağıranın kiracısının bütün çıkış faturaları döner (satır neti, masraf, FIFO maliyeti, neden).
+   * KAPI: kimlik + `mikroFaturalar` OKUMA (Yönetici, Müdür, Muhasebe): yanıt maliyet taşır.
+   * SALT OKUMA: çağıranın kiracısının aynasından (inventoryMovements, mikroFaturalar); Mikro'ya istek ATILMAZ; maliyet hiçbir yere
+   * KAYDEDİLMEZ. Hesap saf çekirdekte: server/rapor/siparisKarlari.ts. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir.
+   */
+  app.get('/api/reports/siparis-karlari', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const [hareketler, basliklar] = await Promise.all([
+        C.loadCompanyDocs('inventoryMovements', cid),
+        C.loadCompanyDocs('mikroFaturalar', cid),
+      ]);
+      res.json({ success: true, faturalar: siparisKarlari({ hareketler, faturaToplamlari: faturaToplamlari(basliklar) }) });
+    } catch (e) {
+      console.error('[reports/siparis-karlari]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Sipariş kârları hesaplanamadı.' });
     }
   });
 

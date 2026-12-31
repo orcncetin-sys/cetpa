@@ -10,6 +10,8 @@ import { cetpaEttnAnahtari } from '../lib/ettn';
 import { yerelDegistirilebilir, sevkiyatEngeli, sevkiyatEngeliMetni, yerelDegistirilemezMetni, silmeYolu, mikroSilOnayMetni, mikroSilindiMetni, silmeEngelMetni, silmeHataMetni, siparisNotMetni } from '../utils/siparisler/siparisIslemleri';
 import { mikroSiparisiSil } from '../services/mikroSiparisSil';
 import { useMikroSiparisKalemleri } from '../hooks/useMikroSiparisKalemleri';
+import { useSiparisKarlari } from '../hooks/useSiparisKarlari';
+import { isaretRengi } from '../utils/isaretRengi';
 import MikroSiparisKalemleri from '../components/siparis/MikroSiparisKalemleri';
 import OnlineSiparisBilgisi, { OnlineRozeti } from '../components/siparis/OnlineSiparisBilgisi';
 import FaturaSonucuSecenekleri, { type FaturaSonucEki } from '../components/siparis/FaturaSonucuSecenekleri';
@@ -26,7 +28,7 @@ import { siparisBelgeTipi, type BelgeTipi } from '../utils/siparisler/belgeTipi'
 import { zamanMs, zamanDate, gunBasi, gunAnahtari, ayAnahtari, tarihYaz, tarihSaatYaz, bugunAnahtari } from '../utils/zaman';
 import type { BinSatiri } from '../hooks/useSekmeVerileri';
 import type { VehiclePosition } from '../types';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { sevkiyatiSuruyor } from '../utils/logistics';
 import { sevkiyatKovalari, slaOzeti, sevkiyatKovaEtiketi, SLA_GUN, type SevkiyatKovasi } from '../utils/siparisler/sevkiyatKartlari';
 import { pdfBaslik, pdfAltBilgi, pdfTabloStili, PDF_RENK, PDF_ALT_BANT_YUKSEKLIK } from '../utils/pdfTheme';
@@ -344,6 +346,15 @@ export default function OrdersPage({
   const guncelSiparis = (o: Order): Order => orders.find(x => x.id === o.id) ?? o;
   /** Mikro faturasından türeyip kalemleri Cetpa'ya aktarılmamış siparişin kalemleri — Mikro'dan canlı (MF-383, 2026-09-25). */
   const mikroKalemler = useMikroSiparisKalemleri(selectedOrder, currentLanguage === 'tr');
+  /** Mikro faturasından gelen siparişte maliyete göre kâr (şartname «siparis-kar»): açılan = ayrıntıdaki, yoksa listede açılan sipariş. */
+  const siparisKarlari = useSiparisKarlari(userRole, selectedOrder ? guncelSiparis(selectedOrder) : orders.find(x => x.id === expandedOrderId) ?? null);
+  /** İptal edilen ya da Mikro'da faturası olmayan siparişin kârı yoktur (SK9). */
+  const karsizSiparisMi = (o: Order): boolean => o.status === 'Cancelled' || mfKaynaksizMi(o);
+  const fifoKar = (o: Order) => { const c = guncelSiparis(o); return karsizSiparisMi(c) ? undefined : siparisKarlari.kar(c); };
+  /** Yetkili rolde MF siparişinde stok kartı maliyetiyle hesaplanan eski iki kâr alanı gizlenir (SK7 / SK9): aynı siparişte iki farklı kâr görünmez.
+   *  Sürüm 2 olmayan kalemli MF (eski tablo) bugünkü hâlinde kalır. */
+  const eskiKarGizli = !!selectedOrder && siparisKarlari.yetkili && selectedOrder.source === 'mikro-fatura'
+    && (karsizSiparisMi(guncelSiparis(selectedOrder)) || kayitliMikroKalemleri(selectedOrder) !== null);
   /** "Alacak Toplam" kartı: ödeme takibi Cetpa'da OLMAYAN (Mikro kaynaklı) siparişlerde alacağın gerçeği Mikro cari
    *  bakiyesindedir — /api/reports/mikro-cari-alacak (2026-09-25: tüm siparişler Mikro kaynaklıyken kart '—' idi). */
   const [mikroAlacak, setMikroAlacak] = useState<{ alacak: number | null; cariSayisi: number; bilinmeyenCari: number; guncellemeMs: number | null } | 'yok' | null>(null);
@@ -491,13 +502,14 @@ export default function OrdersPage({
   // Kart eşleşmesi `stokKartiBul` ile: ham `i.sku === li.sku` kuralı BOŞ SKU'da ('' === '')
   // serbest satırı (nakliye bedeli, kanal siparişi kalemi) katalogdaki SKU'suz İLK karta
   // bağlıyor ve o ilgisiz kartın maliyetini "bilinen maliyet" sayıyordu (2026-09-19 delta).
+  // Çözücü TEK: ayrıntıdaki iki kâr alanı ve listede açılan küçük tablo (SK8) aynısını çağırır.
+  const kalemMaliyeti = useCallback((li: OrderLineItem): number | null => {
+    const inv = stokKartiBul(inventory, li);
+    return inv ? kartMaliyetiTL(inv, exchangeRates) : null;
+  }, [inventory, exchangeRates]);
   const siparisKar = useMemo(
-    () => selectedOrder ? siparisKarliligi(selectedOrder, li => {
-      const inv = stokKartiBul(inventory, li);
-      if (!inv) return null;
-      return kartMaliyetiTL(inv, exchangeRates);
-    }) : null,
-    [selectedOrder, inventory, exchangeRates],
+    () => selectedOrder ? siparisKarliligi(selectedOrder, kalemMaliyeti) : null,
+    [selectedOrder, kalemMaliyeti],
   );
 
   const [p513Selected, setP513Selected] = useState<string|null>(null);
@@ -1822,6 +1834,7 @@ export default function OrdersPage({
                                     durum="hazir"
                                     kalemler={[]}
                                     kayitli={kayitliMikroKalemleri(order) ?? undefined}
+                                    kar={fifoKar(order)}
                                     hata={null}
                                     genelToplam={order.totalPrice}
                                     evrakNo={[order.mikroEvrak?.seri, order.mikroEvrak?.sira].filter(Boolean).join('') || gorunenSiparisNo(order)}
@@ -1856,6 +1869,30 @@ export default function OrdersPage({
                                         <td colSpan={4} className="px-4 py-2 text-right text-[10px] font-bold text-gray-500 uppercase tracking-wider">{oc(currentLanguage).genel_toplam_2}</td>
                                         <td className="px-4 py-2 text-right font-black text-brand">{paraYaz(order.totalPrice)}</td>
                                       </tr>
+                                      {/* SK8: elle açılan siparişte stok kartı maliyetiyle TAHMİNİ kâr; hiç maliyet bilinmiyorsa çizilmez. */}
+                                      {order.source !== 'mikro-fatura' && guncelSiparis(order).status !== 'Cancelled' && (() => {
+                                        const k = siparisKarliligi(order, kalemMaliyeti);
+                                        if (k.maliyetsizKalem === k.satirlar.length) return null;
+                                        const m = op(currentLanguage);
+                                        const tahmin = (ad: string, etiket: string, deger: number, renk: string) => (
+                                          <tr className="bg-gray-50">
+                                            <td colSpan={4} className="px-4 py-1 text-right text-[10px] font-bold text-gray-500">{etiket}</td>
+                                            <td data-tahmin={ad} className={`px-4 py-1 text-right font-bold tabular-nums ${renk}`}>{paraYaz(deger)}</td>
+                                          </tr>
+                                        );
+                                        return (<>
+                                          {tahmin('ciro', m.sk_kalem_cirosu, k.ciro, 'text-gray-700')}
+                                          {tahmin('maliyet', m.sk_tahmini_maliyet, k.maliyet, 'text-gray-700')}
+                                          {tahmin('kar', m.sk_tahmini_brut_kar, k.kar, isaretRengi(k.kar))}
+                                          {k.maliyetsizKalem > 0 && (
+                                            <tr className="bg-gray-50">
+                                              <td colSpan={5} className="px-4 py-1 text-right text-[10px] text-amber-600">
+                                                {m.sk_maliyetsiz_kalem.replace('{n}', String(k.maliyetsizKalem))}
+                                              </td>
+                                            </tr>
+                                          )}
+                                        </>);
+                                      })()}
                                     </tfoot>
                                   </table>
                                 </div>
@@ -2666,7 +2703,7 @@ export default function OrdersPage({
                         </button>
                       )}
                       {/* Phase 513: Order Profitability popup */}
-                      {selectedOrder.lineItems && selectedOrder.lineItems.length > 0 && siparisKar && (() => {
+                      {!eskiKarGizli && selectedOrder.lineItems && selectedOrder.lineItems.length > 0 && siparisKar && (() => {
                         const { ciro: revenue, maliyet: cogs, kar: gp, marjYuzde, maliyetsizKalem } = siparisKar;
                         const marjSinif = marjYuzde === null ? 'bg-gray-50 hover:bg-gray-100 text-gray-600 border-gray-200'
                           : marjYuzde >= 30 ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
@@ -2995,6 +3032,7 @@ export default function OrdersPage({
                         durum="hazir"
                         kalemler={[]}
                         kayitli={kayitliMikroKalemleri(selectedOrder) ?? undefined}
+                        kar={fifoKar(selectedOrder)}
                         hata={null}
                         genelToplam={selectedOrder.totalPrice}
                         evrakNo={[selectedOrder.mikroEvrak?.seri, selectedOrder.mikroEvrak?.sira].filter(Boolean).join('') || gorunenSiparisNo(selectedOrder)}
@@ -3065,6 +3103,7 @@ export default function OrdersPage({
                         durum={mikroKalemler.durum}
                         kalemler={mikroKalemler.kalemler}
                         hata={mikroKalemler.hata}
+                        kar={fifoKar(selectedOrder)}
                         genelToplam={selectedOrder.totalPrice}
                         evrakNo={[selectedOrder.mikroEvrak?.seri, selectedOrder.mikroEvrak?.sira].filter(Boolean).join('') || gorunenSiparisNo(selectedOrder)}
                         dil={currentLanguage}
@@ -3078,7 +3117,7 @@ export default function OrdersPage({
                     )}
 
                     {/* ── Phase 74: Gross Profit Summary ── */}
-                    {selectedOrder.lineItems && selectedOrder.lineItems.length > 0 && siparisKar && (() => {
+                    {!eskiKarGizli && selectedOrder.lineItems && selectedOrder.lineItems.length > 0 && siparisKar && (() => {
                       const { maliyet: cost, kar: gp, marjYuzde, maliyetsizKalem, satirlar } = siparisKar;
                       // HİÇBİR kalemin maliyeti bilinmiyorsa kutu hiç çizilmez (eski `hasCost` davranışı korunur).
                       // Eski kapı yalnız "HİÇ maliyet yok" hâlini eliyordu: KARIŞIK siparişte (biri biliniyor,

@@ -11,9 +11,7 @@ import { exportCSV, type AccountingT } from './shared';
 import { ac } from '../../i18n/accounting';
 import type { EvrakAc, EvrakEki } from '../../utils/faturaEsle';
 import type { FaturaAnahtari } from '../../lib/stokFiyat';
-
-/** Kârın işaret rengi; bilinmeyen nötr. */
-export const isaretRengi = (n: number): string => (!Number.isFinite(n) ? 'text-gray-400' : n >= 0 ? 'text-green-600' : 'text-red-600');
+import { isaretRengi } from '../../utils/isaretRengi';
 
 const SAYFA = 50;
 const BASLIK_SINIFI = 'px-2 py-2 text-[10px] font-bold text-gray-500';
