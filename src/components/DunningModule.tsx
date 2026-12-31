@@ -81,7 +81,8 @@ interface Props {
     hasInvoice?: boolean;
     invoiceDate?: string;
     dueDate?: string;
-    paymentStatus?: string;
+    /** Ödemesi alınmış sipariş (Siparişler ekranı ve Shopify yazar; utils/siparisler/odemeYontemi). */
+    paid?: boolean;
     status?: unknown;
     /** 'mikro-fatura' = Mikro satış faturasından türetildi; `paid` alanı YOKTUR,
      *  tahsilat Mikro cari hesapta izlenir — gecikmiş alacak sayılamaz. */
@@ -215,7 +216,7 @@ export default function DunningModule({ currentLanguage, isAuthenticated, orders
   };
   const iceAktarilabilir = orders.filter(o => {
     if (!odemeTakipli(o) || siparisIptalMi(o)) return false;
-    if (o.paymentStatus === 'Ödendi' || o.paymentStatus === 'Paid') return false;
+    if (o.paid === true) return false;
     if (mevcutFaturaNolari.has(gorunenSiparisNo(o))) return false;
     const vade = vadeTarihi(o);
     return !!vade && vade.getTime() < bugunMs538 && (o.totalPrice ?? 0) > 0;

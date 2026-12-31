@@ -1,6 +1,6 @@
 /**
  * DunningModule.iptal.test.tsx — iptal sipariş gecikmiş alacak DEĞİLDİR: «Siparişlerden Aktar» onu saymaz ve kaydetmez
- * (şartname «iptal sipariş» IC2.9). Modül GERÇEKTEN çizilir. Veri uydurmadır.
+ * (şartname «iptal sipariş» IC2.9). Ödenmiş sipariş de (`paid`) girmez. Modül GERÇEKTEN çizilir. Veri uydurmadır.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -36,6 +36,20 @@ describe('DunningModule — iptal sipariş', () => {
   });
   it('yalnız iptal sipariş varsa aktarma düğmesi çıkmaz', () => {
     ciz([siparis('2', { status: 'Cancelled' })]);
+    expect(dugme()).toBeNull();
+  });
+});
+
+describe('DunningModule — ödenmiş sipariş', () => {
+  it('ödemesi alınmış sipariş aktarılmaz; ödenmemiş ve ödeme bilgisi olmayan aktarılır', async () => {
+    ciz([siparis('1', { paid: true }), siparis('2', { paid: false }), siparis('3')]);
+    const d = dugme();
+    expect(d?.textContent).toContain('(2)');
+    await act(async () => { if (d) fireEvent.click(d); });
+    expect(addDoc.mock.calls.map(c => c[1].siparisId)).toEqual(['2', '3']);
+  });
+  it('hepsi ödenmişse aktarma düğmesi çıkmaz', () => {
+    ciz([siparis('1', { paid: true })]);
     expect(dugme()).toBeNull();
   });
 });
