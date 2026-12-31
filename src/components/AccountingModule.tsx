@@ -9,7 +9,9 @@ import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari as mikroSatisSatirlariHesapla,
   cetpaSatisSatirlari, satisKayitlari as satisKayitlariHesapla, satisKpi,
   satisIkizAnahtarlari, satisYerelListesi, satisCiftSayimOzeti, satisKaynaksizDisi, siparisFaturasi,
+  satisAlisIadesiFaturalari, satisAlisIadesiSiparisleri,
 } from '../utils/muhasebe/satislar';
+import { alisIadesiMi } from '../lib/alisIadesi';
 import { faturaTutarlari, mikroFaturaSatirlari as mikroFaturaSatirlariHesapla } from '../utils/muhasebe/faturalar';
 import { mikroMizanSatirlari, mizanHesapla, fisDogrula } from '../utils/muhasebe/mizan';
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
@@ -1707,13 +1709,17 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // Hesap tek kaynakta (utils/muhasebe/satislar.mikroSatisSatirlari) — yön/yıl/evrak
   // dışlamaları, arama ve sıralama (bilinmeyen tutar/KDV sona) orada; BAĞIMSIZ ZİNCİR
   // (2026-08-11) ve "KDV% kolonu tutara göre sıralanır" (2026-08-17) notları da modülde.
-  const mikroSatisSatirlari = mikroSatisSatirlariHesapla(mikroFaturalar, {
+  const satisMikroSecenek = {
     yil: satisYil,
     cetpaEvrakNolari: cetpayaAitEvrakNo,
     cariAdMap,
     arama: satisSearch,
     siralama: { anahtar: satisSortKey, azalan: satisSortDir === 'desc' },
-  });
+  };
+  const mikroSatisSatirlari = mikroSatisSatirlariHesapla(mikroFaturalar, satisMikroSecenek);
+  // Listeye girmeyen alış iadeleri (31.12.2026): faturalar listeyle AYNI yıl / arama süzgecinden; siparişler «Cetpa» notu için.
+  const satisAlisIadesiFatura = satisAlisIadesiFaturalari(mikroFaturalar, satisMikroSecenek);
+  const satisAlisIadesiSiparis = satisAlisIadesiSiparisleri(orders);
   // Mikro satış faturaları FATURALI, seri Q satırı FATURASIZ (K4). Satışlar KPI'larına additive
   // katılır (satisKaynak Mikro'yu içeriyorsa). Mikro dahilken İKİZİ Mikro'da olan MF siparişi yerel
   // listeden düşer (ikiz kümesi yıl / arama süzgecinden ÖNCE — satislar.satisIkizAnahtarlari notu);
@@ -1770,9 +1776,9 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const alisCariKodSet = new Set(
     mikroFaturalar.filter(f => f.yon === 'gelen').map(f => f.cariKod).filter(Boolean),
   );
-  // Satış faturası olan cariler = müşteri. Rol, cari'nin faturasından türer.
+  // Satış faturası olan cariler = müşteri. Rol, cari'nin faturasından türer. Tedarikçiye kesilen iade faturası satış değildir.
   const satisCariKodSet = new Set(
-    mikroFaturalar.filter(f => f.yon === 'giden').map(f => f.cariKod).filter(Boolean),
+    mikroFaturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f)).map(f => f.cariKod).filter(Boolean),
   );
   /** Bir cari'nin rolü: satış faturası varsa müşteri, alış varsa tedarikçi. */
   const cariRol = (c: Customer): { label: string; cls: string } | null => {
@@ -2192,6 +2198,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           setDrillDown={setDrillDown} formatConv={formatConv} kpiCurrency={kpiCurrency} setKpiCurrency={setKpiCurrency}
           satisKaynak={satisKaynak} setSatisKaynak={setSatisKaynak}
           satisOzet={satisOzet} mikroDahil={mikroDahil} mikroSatisSatirlari={mikroSatisSatirlari} satisCiftSayim={satisCiftSayim} satisKaynaksizNotu={satisKaynaksizNotu}
+          alisIadesiFaturalari={satisAlisIadesiFatura} alisIadesiSiparisleri={satisAlisIadesiSiparis}
           satisSearch={satisSearch} setSatisSearch={setSatisSearch} satisYil={satisYil} setSatisYil={setSatisYil}
           satisSortKey={satisSortKey} satisSortDir={satisSortDir} toggleSatisSort={toggleSatisSort}
           displayedSatis={displayedSatis}

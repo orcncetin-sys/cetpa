@@ -21,6 +21,7 @@ import { odemeTakipli } from '../siparis';
 import { mfIkiziListede, mfYerelDisi, type MfIkizAlanlari } from '../pano/mikroBirlesim';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from './faturasizDisi';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 /** Mikro faturasının bu modülün okuduğu alanları (useMikroFaturalar `MikroFatura` yapısal olarak uyar). */
 export interface MikroCiroFaturasi {
@@ -32,6 +33,8 @@ export interface MikroCiroFaturasi {
   tarih?: unknown;
   /** cha_subeno. */
   subeNo?: unknown;
+  /** Giden iade = alış iadesi: toplama girmez (lib/alisIadesi). */
+  iade?: unknown;
 }
 
 export interface MikroSuzgec {
@@ -62,9 +65,10 @@ export function mikroFaturaSuz<T extends MikroCiroFaturasi>(
   });
 }
 
-/** Süzülen faturaların tutar toplamı. Bilinmeyen tutar toplama girmez, SAYILIR. Boş küme gerçek 0. */
+/** Süzülen faturaların tutar toplamı. Bilinmeyen tutar toplama girmez, SAYILIR. Boş küme gerçek 0. Alış iadesi ciro DEĞİLDİR
+ *  (kullanıcı kararı 31.12.2026); süzgeç toplamanın içinde — `mikroFaturaSuz` değişmez (ikiz kümesi onu okur). */
 export function mikroToplam(faturalar: readonly MikroCiroFaturasi[], s: MikroSuzgec): Tutar {
-  return toplaBilinen(mikroFaturaSuz(faturalar, s), f => f.tutar);
+  return toplaBilinen(mikroFaturaSuz(faturalar, s).filter(f => !alisIadesiMi(f)), f => f.tutar);
 }
 
 /**
@@ -133,7 +137,7 @@ export function birlesikKar(gelir: Tutar, gider: Tutar): number {
 /** Sayaçların okuduğu sipariş alanları (Order yapısal olarak uyar). */
 export interface FinansSayacSiparisi extends MfIkizAlanlari { hasInvoice?: boolean; totalPrice?: unknown }
 /** Sayaçların okuduğu Mikro giden faturası alanları (`MikroFatura` uyar). */
-export interface FinansSayacFaturasi { faturaNo?: string; faturasiz?: boolean }
+export interface FinansSayacFaturasi { faturaNo?: string; faturasiz?: boolean; yon?: string; iade?: unknown }
 export interface FinansSiparisSayaclari {
   faturali: number; faturasiz: number; toplam: number;
   /** Sayaçlara girmeyen kaynaksız MF (ikizi olmayan, işaretli; şartname «Mikro bağlantı B» B2 #2) — ekran `mfKaynaksizNotu`. */
@@ -147,6 +151,7 @@ export interface FinansSiparisSayaclari {
  *   • Faturalı  = yerel `hasInvoice` + faturasız OLMAYAN Mikro giden;
  *   • Faturasız = yerel `!hasInvoice` + faturasız (seri Q) Mikro giden (k11);
  *   • Toplam    = yerel + Mikro giden.
+ * Alış iadesi faturası (31.12.2026) üç sayaca da girmez; ikiz kümesinde KALIR (iptal MF'si yerel listeden düşsün).
  * v3'ün `odemeTakipli` formülü KULLANILMAZ (QH3-3). Finans CİROSU (`nativeCiroMaliyet`) bu dilimde değişmez (MF'yi zaten dışlar).
  */
 export function finansSiparisSayaclari(
@@ -156,11 +161,12 @@ export function finansSiparisSayaclari(
   const ikizler = new Set(mikroGiden.map(f => f.faturaNo ?? '').filter(Boolean));
   // Kaynaksız MF de düşer (şartname «Mikro bağlantı B» BH8: `mfYerelDisi` = ikizi Mikro'da ∨ Mikro'da satış faturası yok).
   const yerel = orders.filter(o => !mfYerelDisi(o, ikizler));
-  const mikroFaturasiz = mikroGiden.filter(f => f.faturasiz === true).length;
+  const satislar = mikroGiden.filter(f => !alisIadesiMi(f));
+  const mikroFaturasiz = satislar.filter(f => f.faturasiz === true).length;
   return {
-    faturali: yerel.filter(o => o.hasInvoice).length + (mikroGiden.length - mikroFaturasiz),
+    faturali: yerel.filter(o => o.hasInvoice).length + (satislar.length - mikroFaturasiz),
     faturasiz: yerel.filter(o => !o.hasInvoice).length + mikroFaturasiz,
-    toplam: yerel.length + mikroGiden.length,
+    toplam: yerel.length + satislar.length,
     kaynaksizDisi: mfKaynaksizSay(orders.filter(o => mfKaynaksizMi(o) && !mfIkiziListede(o, ikizler))),
   };
 }

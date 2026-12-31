@@ -5,6 +5,7 @@ import { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi 
 import { raporBelgesiMetni } from '../i18n/raporBelgesi';
 import { siparisDurumEtiketi } from '../utils/durumEtiketi';
 import { registerTurkishFont } from '../utils/pdfFont';
+import { alisIadesiMi } from '../lib/alisIadesi';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
 import { Download, FileText } from 'lucide-react';
 import UnauthorizedView from '../components/UnauthorizedView';
@@ -161,7 +162,8 @@ export default function RaporlarPage({
   // Giden + cari yıl Mikro satırları TEK süzgeçte: sentetik satırlar ve kaynaksız notu aynı kümeden (Y29b delta, 06.11.2026).
   const gidenCariYil = useMemo(() => {
     const cariYil = String(new Date().getFullYear());
-    return mikroFaturalar.filter(f => f.yon === 'giden' && f.tarih.startsWith(cariYil));
+    // Tedarikçiye kesilen iade faturası satış değildir (31.12.2026, lib/alisIadesi).
+    return mikroFaturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f) && f.tarih.startsWith(cariYil));
   }, [mikroFaturalar]);
   const orders = useMemo<Order[]>(() => {
     const cetpaEvrak = new Set(

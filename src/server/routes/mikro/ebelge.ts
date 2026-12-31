@@ -15,6 +15,7 @@ import { pgServerTimestamp } from '../../pgShim.js';
 import { AYAR_AYRACI } from '../../../lib/tenantErisim.js';
 import { MF_KAYNAGI, mfKaynaksizMi } from '../../../lib/mfKaynagi.js';
 import { faturasizSeriMi } from '../../../lib/faturasizSeri.js';
+import { ALIS_IADESI_NEDENI, alisIadesiBasligiMi, yalnizIadedenIptalMi } from '../../../lib/alisIadesi.js';
 import { yaziciyiIstegeBagla } from '../../bakimKilidi.js';
 import { arkaPlanIsiKosan } from '../../mikro/arkaPlanIsi.js';
 import { guidAnahtari } from '../../mikro/faturaTani.js';
@@ -157,26 +158,33 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
   // gelirse (geçerli YA DA iptal listesinde, belirsiz dal dâhil) işaret kalkar. Kaldırma `kaynaksizSay` false iken de (GİB taraması)
   // yapılır: listede görünen fatura kanıttır. Yazıcı doğrudan SQL, olağandışılık eşiği ve kiracı / kaynak koşulları:
   // server/mikro/mfKaynaksizIsareti. Durum, silme, iptal YOK.
+  // ALIŞ İADESİ (kullanıcı kararı 31.12.2026 — lib/alisIadesi): tedarikçiye kesilen iade faturası (satış başlığı + `cha_normal_Iade` 1)
+  // sipariş / ciro SAYILMAZ: ondan MF türetilmez, mevcut MF siparişi silinmeden aynı düzenekle iptal olur (işaret Mikro'da kalkarsa
+  // geri alınır). Neden `iptalNedeni` alanındadır ('alisIadesi' | null); Vergi Takvimi KDV önerisi ve Satışlar bunu okur. İade
+  // başlığı geçerli kümeye SATIR süzgeciyle girmez: aynı numarada iade olmayan geçerli başlık varsa anahtar geçerlide kalır ve
+  // siparişe dokunulmaz (her koşuda belirsiz notu — bilinen sınır).
   type IptalSonucu = {
-    iptalEdilen: number; iptalGeriAlinan: number; iptalBelirsiz: number; redIptal: number; kaynaksiz: string[]; cetpaSiparisliRed: string[];
+    iptalEdilen: number; iptalGeriAlinan: number; iptalBelirsiz: number; redIptal: number; iadeIptal: number; kaynaksiz: string[]; cetpaSiparisliRed: string[];
     /** İşaret sonucu; havuz yoksa (lokal) ya da koşmadıysa `null`. */
     kaynaksizIsaret: { isaretlenen: number; kaldirilan: number; esikAsildi: number | null } | null;
   };
-  const BOS_IPTAL: IptalSonucu = { iptalEdilen: 0, iptalGeriAlinan: 0, iptalBelirsiz: 0, redIptal: 0, kaynaksiz: [], cetpaSiparisliRed: [], kaynaksizIsaret: null };
+  const BOS_IPTAL: IptalSonucu = { iptalEdilen: 0, iptalGeriAlinan: 0, iptalBelirsiz: 0, redIptal: 0, iadeIptal: 0, kaynaksiz: [], cetpaSiparisliRed: [], kaynaksizIsaret: null };
   /** Notta siparişin adı: sipariş numarası, yoksa kimliği (`mfIptalEsle` ve faturadan-sipariş G3a ortak). */
   const siparisAdi = (o: Record<string, unknown>) => (typeof o.orderNumber === 'string' && o.orderNumber ? o.orderNumber : String(o.id));
   async function mfIptalEsle(
     cid: string, hamFaturalar: readonly Record<string, unknown>[], mevcutSip: readonly Record<string, unknown>[], kaynaksizSay: boolean,
   ): Promise<IptalSonucu> {
-    let iptalEdilen = 0, iptalGeriAlinan = 0, iptalBelirsiz = 0, redIptal = 0;
+    let iptalEdilen = 0, iptalGeriAlinan = 0, iptalBelirsiz = 0, redIptal = 0, iadeIptal = 0;
     const anahtarOf = (seri: unknown, sira: unknown) => `${String(seri ?? '').trim()}|${String(sira ?? '').trim()}`;
     const faturaAnahtari = (f: Record<string, unknown>) => anahtarOf(f.cha_evrakno_seri, f.cha_evrakno_sira);
     const satis = hamFaturalar.filter(f => faturaYonu(f) === 'satis');
     const reddedilen = satis.filter(gibReddedildi);
     const mikroIptal = (await C.loadCompanyDocs('mikroIptalFaturalar', cid)).filter(f => faturaYonu(f as Record<string, unknown>) === 'satis');
     const redAnahtarlari = new Set(reddedilen.map(faturaAnahtari));
-    const iptalSatis = new Set([...mikroIptal.map(f => faturaAnahtari(f as Record<string, unknown>)), ...redAnahtarlari]);
-    const gecerliSatis = new Set(satis.filter(f => !gibReddedildi(f)).map(faturaAnahtari));
+    const mikroIptalAnahtarlari = new Set(mikroIptal.map(f => faturaAnahtari(f as Record<string, unknown>)));
+    const iadeAnahtarlari = new Set(satis.filter(f => alisIadesiBasligiMi(f) && !gibReddedildi(f)).map(faturaAnahtari));
+    const iptalSatis = new Set([...mikroIptalAnahtarlari, ...redAnahtarlari, ...iadeAnahtarlari]);
+    const gecerliSatis = new Set(satis.filter(f => !gibReddedildi(f) && !alisIadesiBasligiMi(f)).map(faturaAnahtari));
     // Cetpa'dan kesilmiş faturanın siparişi ETTN ile eşlenir (`/api/mikro/fatura/kaydet` siparişe `ettn` yazar). Numara alanları
     // KULLANILMAZ (inceleme 2026-10-02): `mikroEvrakNo` SİPARİŞ evrakının numarasıdır (fatura sayacından bağımsız) ve
     // `mikroFaturaNo`'nun seri/sıra biçimi ölçülmedi — numarayla eşlemek ilgisiz, geçerli bir siparişi "elle iptal edin" diye gösterebilirdi.
@@ -201,21 +209,28 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
       // Kaynağı listede görünen işaretli sipariş: işaret kalkar (belirsiz dal dâhil; `kaynaksizSay`'dan bağımsız).
       if ((iptalde || gecerlide) && mfKaynaksizMi(o)) isaretKaldir.push(String(o.id));
       if (iptalde && gecerlide) { iptalBelirsiz++; continue; }
-      // Zaten iptal edilmiş sipariş hesaplara girmiyor — her koşuda yeniden uyarı üretmesin (inceleme 2026-10-02).
+      // Zaten iptal edilmiş sipariş hesaplara girmiyor — her koşuda yeniden uyarı üretmesin (inceleme 2026-10-02). İstisna: iade
+      // yüzünden iptal olan sipariş KDV önerisinde kalır; faturası Mikro'dan silindiyse öteki siparişler gibi kaynaksız sayılır.
       if (!iptalde && !gecerlide) {
-        if (kaynaksizSay && o.status !== 'Cancelled') { kaynaksiz.push(siparisAdi(o)); isaretAdaylari.push(String(o.id)); }
+        if (kaynaksizSay && (o.status !== 'Cancelled' || yalnizIadedenIptalMi(o))) { kaynaksiz.push(siparisAdi(o)); isaretAdaylari.push(String(o.id)); }
         continue;
       }
       const ref = C.getAdminDb().collection('orders').doc(String(o.id));
+      const neden = iadeAnahtarlari.has(k) ? ALIS_IADESI_NEDENI : null;
       if (iptalde && o.iptalKaynagi !== 'mikro') {
-        iBatch.update(ref, { status: 'Cancelled', iptalKaynagi: 'mikro',
+        iBatch.update(ref, { status: 'Cancelled', iptalKaynagi: 'mikro', iptalNedeni: neden,
           iptalOncekiDurum: typeof o.status === 'string' ? o.status : null, mikroIptalGoruldu: pgServerTimestamp() });
         iptalEdilen++;
+        // Sayaç önceliği: red → Mikro iptal listesi → iade (bir sipariş bir kez sayılır).
         if (redAnahtarlari.has(k)) redIptal++;
+        else if (!mikroIptalAnahtarlari.has(k)) iadeIptal++;
+      } else if (iptalde && (o.iptalNedeni ?? null) !== neden) {
+        // Zaten iptalli: yalnız neden tazelenir (iade faturası sonradan Mikro'da iptal / red edilirse bayat kalmasın).
+        iBatch.update(ref, { iptalNedeni: neden });
       } else if (!iptalde && gecerlide && o.iptalKaynagi === 'mikro') {
         // Önceki durum bilinmiyorsa MF siparişinin OLUŞTURMA durumu ('Delivered', eslemeFatura.faturadanSiparis).
         iBatch.update(ref, { status: typeof o.iptalOncekiDurum === 'string' ? o.iptalOncekiDurum : 'Delivered',
-          iptalKaynagi: null, iptalOncekiDurum: null, mikroIptalGoruldu: null });
+          iptalKaynagi: null, iptalOncekiDurum: null, iptalNedeni: null, mikroIptalGoruldu: null });
         iptalGeriAlinan++;
       } else continue;
       if (++iOps >= 450) { await iBatch.commit(); iBatch = C.getAdminDb().batch(); iOps = 0; }
@@ -224,13 +239,14 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
     const kaynaksizIsaret = await mfKaynaksizIsaretle(C.getPgPool?.() ?? null, cid,
       { adaylar: isaretAdaylari, kaldirilacak: isaretKaldir, simdiIso: new Date().toISOString() },
       (id, data) => C.broadcastDocChange('orders', 'set', id, data));
-    return { iptalEdilen, iptalGeriAlinan, iptalBelirsiz, redIptal, kaynaksiz, cetpaSiparisliRed, kaynaksizIsaret };
+    return { iptalEdilen, iptalGeriAlinan, iptalBelirsiz, redIptal, iadeIptal, kaynaksiz, cetpaSiparisliRed, kaynaksizIsaret };
   }
   const iptalNotlari = (r: IptalSonucu) => [
-    r.iptalEdilen - r.redIptal > 0 ? `${r.iptalEdilen - r.redIptal} MF siparişi Mikro'da faturası iptal edildiği için 'İptal' yapıldı` : null,
+    r.iptalEdilen - r.redIptal - r.iadeIptal > 0 ? `${r.iptalEdilen - r.redIptal - r.iadeIptal} MF siparişi Mikro'da faturası iptal edildiği için 'İptal' yapıldı` : null,
     r.redIptal > 0 ? `${r.redIptal} MF siparişi faturasını alıcı reddettiği (GİB 2002) için 'İptal' yapıldı` : null,
+    r.iadeIptal > 0 ? `${r.iadeIptal} MF siparişi tedarikçiye kesilen iade faturası olduğu için 'İptal' yapıldı` : null,
     r.iptalGeriAlinan > 0 ? `${r.iptalGeriAlinan} MF siparişinin iptali geri alındı (fatura yeniden geçerli)` : null,
-    r.iptalBelirsiz > 0 ? `${r.iptalBelirsiz} evrak numarasında hem geçerli hem iptal/reddedilmiş başlık var — sipariş durumuna DOKUNULMADI (faturaları yeniden çekin, GİB taramasını yeniden çalıştırın)` : null,
+    r.iptalBelirsiz > 0 ? `${r.iptalBelirsiz} evrak numarasında hem geçerli hem iptal/reddedilmiş/iade başlık var — sipariş durumuna DOKUNULMADI (faturaları yeniden çekin, GİB taramasını yeniden çalıştırın; aynı numarada iade ve satış başlığı varsa bu not kalıcıdır)` : null,
     r.cetpaSiparisliRed.length > 0 ? `⚠ ${r.cetpaSiparisliRed.length} reddedilen fatura Cetpa'dan kesilmiş siparişe bağlı: ${ilkBes(r.cetpaSiparisliRed)} — siparişi elle iptal edin` : null,
     // Üretici + açılış tanısının ayrıştırıcısı TEK modülde (mikro/faturadanSiparisNotu; şartname «Mikro bağlantı A» A8).
     r.kaynaksiz.length > 0 ? kaynaksizNotu(r.kaynaksiz.length, r.kaynaksiz) : null,
@@ -259,7 +275,9 @@ export function ebelgeRoutes(app: Express, C: MikroRouteCtx) {
     // ALICININ REDDETTİĞİ satış e-Faturası (GİB 2002, lib/gibDurum — fatura 389, 2026-10-02) Mikro'da iptal bayrağı TAŞIMAZ ve
     // fatura-listesi'nde geçerli görünür. Kullanıcı kararı (2026-09-25): hesaplara girmez → yeni MF siparişi TÜRETİLMEZ, mevcut
     // MF siparişi iptal eşlemesinde iptal edilen faturayla AYNI muameleyi görür.
-    const satisFaturalari = yonlu.filter(y => y.yon === 'satis' && !gibReddedildi(y.f as Record<string, unknown>)).map(y => y.f);
+    // Alış iadesinden de (31.12.2026, lib/alisIadesi) MF türetilmez.
+    const satisFaturalari = yonlu.filter(y => y.yon === 'satis' && !gibReddedildi(y.f as Record<string, unknown>)
+      && !alisIadesiBasligiMi(y.f as Record<string, unknown>)).map(y => y.f);
     const yonsuz = yonlu.filter(y => y.yon === null).length;
     const kalemYenile = secenek.kalemYenile;
     const onizleme = kalemYenile === 'onizle';

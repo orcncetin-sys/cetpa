@@ -122,6 +122,11 @@ export const ACCOUNTING = {
     lucaSynced: (n: number) => `${n} kayıt Luca'ya aktarıldı.`,
     /** Satışlar mavi şeridinin altı — MF ikizi sayılmadı (şartname q-serisi v3 QH2-10). «Bir kez sayıldı» YAZILMAZ: seçili yılın dışındaki ikiz bu görünümde hiç sayılmaz. */
     mfIkiziSayilmadi: (n: number, tutar: string) => `${n} Mikro faturasından türetilen sipariş (MF-…) sayılmadı; satış Mikro faturasından sayılır (yıl ve arama seçimine göre) · ${tutar}`,
+    /** Alış iadesi notları (kullanıcı kararı 31.12.2026; lib/alisIadesi) — Faturalar kartı ve Satışlar. */
+    alisIadesiSatisaGirmedi: (n: number, tutar: string) => `${n} alış iadesi (${tutar}) satışa girmedi`,
+    alisIadesiAdedi: (n: number) => `${n} alış iadesi`,
+    satisAlisIadesiNotu: (n: number, tutar: string) => `${n} alış iadesi faturası (${tutar}) satış ve bu sekmenin KDV toplamına girmedi; KDV'si KDV sekmesinde, faturalar Faturalar sekmesinde.`,
+    satisAlisIadesiSiparisNotu: (n: number, tutar: string) => `${n} alış iadesi siparişi (${tutar}) satış sayılmadı.`,
     declarationPreparing: 'Beyanname hazırlanıyor...',
     csvImported: (n: number) => `${n} işlem yevmiyeye aktarıldı.`,
     csvSuccess: (n: number) => `${n} CSV işlemi aktarıldı.`,
@@ -621,6 +626,10 @@ export const ACCOUNTING = {
     lucaNotConnected: 'Please test the connection first.',
     lucaSynced: (n: number) => `${n} records pushed to Luca.`,
     mfIkiziSayilmadi: (n: number, tutar: string) => `${n} ${n === 1 ? 'order derived from Mikro invoices (MF-…) is' : 'orders derived from Mikro invoices (MF-…) are'} not counted; the sale is counted from the Mikro invoice (per the year and search selection) · ${tutar}`,
+    alisIadesiSatisaGirmedi: (n: number, tutar: string) => `${n} purchase ${n === 1 ? 'return' : 'returns'} (${tutar}) not counted as sales`,
+    alisIadesiAdedi: (n: number) => `${n} purchase ${n === 1 ? 'return' : 'returns'}`,
+    satisAlisIadesiNotu: (n: number, tutar: string) => `${n} purchase return ${n === 1 ? 'invoice' : 'invoices'} (${tutar}) not counted in sales or in this tab's VAT total; the VAT is in the VAT tab, the invoices are in the Invoices tab.`,
+    satisAlisIadesiSiparisNotu: (n: number, tutar: string) => `${n} purchase return ${n === 1 ? 'order' : 'orders'} (${tutar}) not counted as sales.`,
     declarationPreparing: 'Preparing declaration...',
     csvImported: (n: number) => `${n} transactions imported to journal.`,
     csvSuccess: (n: number) => `${n} CSV transactions imported.`,

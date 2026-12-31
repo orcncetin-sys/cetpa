@@ -916,7 +916,9 @@ export interface SatisCiftSayimKiracisi {
 }
 /** (13) Satışlar «Tümü» çift sayımının KESİN boyutu — istemcideki `satisIkizAnahtarlari` + `mfIkiziListede` ile AYNI kural (anahtar
  *  lib/mfKaynagi.mikroFaturaAnahtari; yıl / arama süzgeci öncesi). Kiracı kümesi: kendi etiketli + etiketsiz Mikro faturası
- *  (`/api/db` kiracı süzgeci paritesi). QH4-8 çapraz ölçüsü: «Tüm yıllar × Tümü» ekran notu ≈ `ikizliMfTutar`. */
+ *  (`/api/db` kiracı süzgeci paritesi). QH4-8 çapraz ölçüsü: «Tüm yıllar × Tümü» ekran notu ≈ `ikizliMfTutar`.
+ *  Ayrım (31.12.2026, lib/alisIadesi): alış iadesi siparişi EKRAN notunda ayrı sayılır (`alisIadesiAdet`); bu ölçümde ayrılmaz, ikizi
+ *  olduğu için `ikizliMf*` içindedir — iade siparişi varken ekran notu ile ölçüm o kadar ayrışır. */
 export function satisCiftSayimOlcumu(mfRows: readonly Satir[], faturaRows: readonly Satir[], evrakRows: readonly Satir[]): Record<string, SatisCiftSayimKiracisi> {
   const giden = faturaRows.filter(f => !(f.iptal === true || Number(f.iptal ?? 0) === 1) && f.gibRed !== true && Number(f.tip ?? 0) !== 1)
     .map(f => ({ kiraci: doluMetin(f.companyId), no: mikroFaturaAnahtari(f.seri, f.sira), meblag: f.meblag }));

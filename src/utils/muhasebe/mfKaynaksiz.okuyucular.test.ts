@@ -97,12 +97,12 @@ describe('T-B2-5b · Finans sayaçları (mikroCiro.finansSiparisSayaclari, #2)',
 
 describe('T-B2-5d · Vergi Takvimi KDV önerisi (vergiTakvimiKdv.ayKdvOnerisi, #4)', () => {
   it('işaretli MF öneriye girmez; işaretsiz ve yerel girer (%20 × tutar)', () => {
-    expect(ayKdvOnerisi(GIRDI, AY.replace('-', '/'))).toBeCloseTo((1200 + 600) * 0.2, 6);
-    expect(ayKdvOnerisi([ISARETLI], AY)).toBe(0);
+    expect(ayKdvOnerisi(GIRDI, AY.replace('-', '/'), [])).toBeCloseTo((1200 + 600) * 0.2, 6);
+    expect(ayKdvOnerisi([ISARETLI], AY, [])).toBe(0);
   });
   it('taşıma öncesiyle aynı: iptal / faturasız / tutarı bilinmeyen sipariş 0 katkı; dönem çözülemezse 0', () => {
-    expect(ayKdvOnerisi([{ ...YEREL, status: 'Cancelled' }, { ...YEREL, faturali: false }, { ...YEREL, totalPrice: undefined }], AY)).toBe(0);
-    expect(ayKdvOnerisi(GIRDI, '2026 Q')).toBe(0);
+    expect(ayKdvOnerisi([{ ...YEREL, status: 'Cancelled' }, { ...YEREL, faturali: false }, { ...YEREL, totalPrice: undefined }], AY, [])).toBe(0);
+    expect(ayKdvOnerisi(GIRDI, '2026 Q', [])).toBe(0);
   });
 });
 

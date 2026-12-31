@@ -36,6 +36,7 @@ import { bilinenSayi, kdvAyristir, sayiSirala, toplaBilinen, tutarBirlestir, typ
 import { faturasizDisiSay, faturasizMi, type FaturasizDisi } from './faturasizDisi';
 import { gecerliEbelgeTuru } from './ebelgeTuru';
 import { sutunSirala } from '../eksikAlan';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 export type { Tutar };
 
@@ -194,7 +195,7 @@ export type FaturaKaynagi = 'cetpa' | 'mikro' | 'hepsi';
 /** Cetpa'da kesilen fatura (`invoices` dokümanı) — yalnız KPI'nın okuduğu alanlar. */
 export interface CetpaFaturaGirdi { totalPrice?: unknown; faturaTipi?: unknown }
 /** `mikroFaturaSatirlari` çıktısının KPI'ya giren alanları. */
-export interface MikroKpiGirdi { yon?: string; tutar?: unknown; kdv?: unknown; faturasiz?: boolean }
+export interface MikroKpiGirdi { yon?: string; tutar?: unknown; kdv?: unknown; faturasiz?: boolean; iade?: unknown }
 
 export interface FaturaKpi {
   /** Toplam Fatura kartı: Cetpa + Mikro (kaynak filtresine göre). */
@@ -212,6 +213,8 @@ export interface FaturaKpi {
   alis: Tutar;
   /** `satis` İÇİNDEKİ faturasız (seri Q) Mikro satırları — «Tümü»nde sayılır, ekran «içinde N faturasız (Q) · {tutar}» notu basar. */
   faturasiz: FaturasizDisi;
+  /** Alış iadesi faturaları (31.12.2026): `satis` / `mikroGidenAdet` / `faturasiz` DIŞINDA; `adet` / `mikroAdet` içinde (listede duruyorlar). */
+  alisIadesi: { adet: number; tutar: Tutar };
 }
 
 /**
@@ -231,7 +234,8 @@ export function faturaKpi(
 ): FaturaKpi {
   const cetpa = s.kaynak !== 'mikro' ? invoices : [];
   const mikro = s.kaynak !== 'cetpa' ? mikroSatirlari : [];
-  const mikroGiden = mikro.filter(f => f.yon === 'giden');
+  const mikroGiden = mikro.filter(f => f.yon === 'giden' && !alisIadesiMi(f));
+  const alisIadeleri = mikro.filter(f => alisIadesiMi(f));
   const mikroGelen = mikro.filter(f => f.yon === 'gelen');
   return {
     adet: cetpa.length + mikro.length,
@@ -244,6 +248,7 @@ export function faturaKpi(
     satis: tutarBirlestir(toplaBilinen(cetpa, i => i.totalPrice), toplaBilinen(mikroGiden, f => f.tutar)),
     alis: toplaBilinen(mikroGelen, f => f.tutar),
     faturasiz: faturasizDisiSay(mikroGiden.filter(faturasizMi)),
+    alisIadesi: { adet: alisIadeleri.length, tutar: toplaBilinen(alisIadeleri, f => f.tutar) },
   };
 }
 

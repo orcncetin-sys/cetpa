@@ -118,6 +118,7 @@ import { zamanDate, zamanMs, gunAnahtari, ayAnahtari, ceyrekAnahtari, tarihYaz, 
 // kayıt 0 SAYILMAZ, SAYILIR") TEK YERDE durur. Burada ikinci bir kopyası olsaydı iki modül sessizce
 // ayrışabilirdi — 2026-09-04'te sparkline korumayı kaçırdığı için çubuklar gerçeğin iki katına çıkmıştı.
 import { panoCirosu } from './mikroBirlesim';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 /** Siparişin bu modülün okuduğu alanları — yapısal (types.ts `Order` uyar), tipe bağımlı DEĞİL. */
 export interface CiroSiparisi {
@@ -140,6 +141,8 @@ export interface CiroFaturasi {
   /** Fatura toplamı; NaN = BİLİNMİYOR (hook artık sahte sıfır vermiyor). */
   tutar?: unknown;
   tarih?: unknown;
+  /** Alış iadesi süzgeci (lib/alisIadesi) — `panoCirosu` ve `ciroDegisimi` okur. */
+  iade?: unknown;
 }
 
 export interface DonemSecenek {
@@ -628,7 +631,8 @@ export function ciroDegisimi(
   const oncekiBit = gun(-gunSayisi - 1), oncekiBas = gun(-2 * gunSayisi - 1);
 
   const sipGun = siparisler.map(o => ({ o, g: gunAnahtari(o.createdAt) }));
-  const faturaGun = faturalar.filter(f => f.yon === 'giden').map(f => ({ f, g: gunAnahtari(f.tarih) }));
+  // Alış iadesi ciroya girmez; tarihi çözülemeyen iade de rozeti susturmasın.
+  const faturaGun = faturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f)).map(f => ({ f, g: gunAnahtari(f.tarih) }));
   if (sipGun.some(x => x.g === null) || faturaGun.some(x => x.g === null)) return null;
 
   const donem = (bas: string, bit: string) => panoCirosu(

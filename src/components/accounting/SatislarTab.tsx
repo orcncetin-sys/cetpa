@@ -7,7 +7,7 @@ import { tarihYaz } from '../../utils/zaman';
 import { oc } from '../../i18n/ortak';
 import { mc } from '../../i18n/muhasebe';
 import { bilinenSayi, ekranTutari, type Tutar } from '../../utils/para';
-import { kirilimSirala, type SatisKpi, type SatisKaydi, type SatisCiftSayimOzeti } from '../../utils/muhasebe/satislar';
+import { kirilimSirala, type SatisKpi, type SatisKaydi, type SatisCiftSayimOzeti, type AlisIadesiDisi } from '../../utils/muhasebe/satislar';
 import { ac } from '../../i18n/accounting';
 import { faturasizEtiketi } from '../../utils/durumEtiketi';
 import { op } from '../../i18n/orders';
@@ -37,6 +37,10 @@ interface SatislarTabProps {
   satisCiftSayim: SatisCiftSayimOzeti | null;
   /** «₺X Mikro'da satış faturası olmayan MF siparişi dâhil değil · N kayıt» (faturasizDisi.mfKaynaksizNotu); yoksa null. */
   satisKaynaksizNotu?: string | null;
+  /** Listenin yıl / arama süzgecindeki alış iadesi faturaları (satislar.satisAlisIadesiFaturalari); not yalnız Mikro dahilken. */
+  alisIadesiFaturalari?: AlisIadesiDisi | null;
+  /** Alış iadesi yüzünden düşen siparişler (satislar.satisAlisIadesiSiparisleri); not yalnız «Cetpa» görünümünde. */
+  alisIadesiSiparisleri?: AlisIadesiDisi | null;
   satisSearch: string;
   setSatisSearch: (v: string) => void;
   satisYil: string;
@@ -54,7 +58,7 @@ interface SatislarTabProps {
 export default function SatislarTab({
   t, currentLanguage, satisKayitlari, setDrillDown, formatConv, kpiCurrency, setKpiCurrency,
   satisKaynak, setSatisKaynak, satisOzet, mikroDahil,
-  mikroSatisSatirlari, satisCiftSayim, satisKaynaksizNotu = null, satisSearch, setSatisSearch, satisYil, setSatisYil,
+  mikroSatisSatirlari, satisCiftSayim, satisKaynaksizNotu = null, alisIadesiFaturalari = null, alisIadesiSiparisleri = null, satisSearch, setSatisSearch, satisYil, setSatisYil,
   satisSortKey, satisSortDir, toggleSatisSort, displayedSatis, siparisFaturasi, onFaturaAc,
 }: SatislarTabProps) {
   // Satırdan Fatura Detayı (ST1, ST2, ST5): fatura bulunamazsa / pencere bağlanmadıysa tıklama YOK (imleç ve ipucu da yok).
@@ -246,6 +250,17 @@ export default function SatislarTab({
         {mikroDahil && satisCiftSayim && satisCiftSayim.eslesenAdet > 0 && (
           <div data-mf-ikizi-notu className="mb-3 px-3 py-2 bg-blue-50 rounded-xl text-[11px] text-blue-700">
             {ac(currentLanguage).mfIkiziSayilmadi(satisCiftSayim.eslesenAdet, notlu(satisCiftSayim.eslesenTutar, formatTRY))}
+          </div>
+        )}
+        {/* Alış iadesi (31.12.2026): satış listesine girmeyen iade faturaları / siparişleri söylenir. */}
+        {mikroDahil && alisIadesiFaturalari && alisIadesiFaturalari.adet > 0 && (
+          <div data-alis-iadesi-notu="fatura" className="mb-3 px-3 py-2 bg-amber-50 rounded-xl text-[11px] text-amber-800">
+            {ac(currentLanguage).satisAlisIadesiNotu(alisIadesiFaturalari.adet, notlu(alisIadesiFaturalari.tutar, formatTRY))}
+          </div>
+        )}
+        {!mikroDahil && alisIadesiSiparisleri && alisIadesiSiparisleri.adet > 0 && (
+          <div data-alis-iadesi-notu="siparis" className="mb-3 px-3 py-2 bg-amber-50 rounded-xl text-[11px] text-amber-800">
+            {ac(currentLanguage).satisAlisIadesiSiparisNotu(alisIadesiSiparisleri.adet, notlu(alisIadesiSiparisleri.tutar, formatTRY))}
           </div>
         )}
         {/* Kaynaksız MF (şartname «Mikro bağlantı B» B2): Mikro'da satış faturası olmayan MF siparişi ciroya girmedi. */}

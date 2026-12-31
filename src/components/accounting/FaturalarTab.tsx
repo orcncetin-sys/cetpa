@@ -14,6 +14,7 @@ import { faturaTipiEtiketi } from '../../utils/durumEtiketi';
 import { paraYaz } from '../../utils/currency';
 import { bilinenSayi, ekranTutari } from '../../utils/para';
 import { faturaKpi, faturaSatirKarsilastir, faturaTutarlari } from '../../utils/muhasebe/faturalar';
+import { mc } from '../../i18n/muhasebe';
 import { gecerliEbelgeTuru } from '../../utils/muhasebe/ebelgeTuru';
 import { oc } from '../../i18n/ortak';
 import { ac } from '../../i18n/accounting';
@@ -247,6 +248,16 @@ export default function FaturalarTab({
                   ? `içinde ${k.faturasiz.adet} faturasız (Q) · ${paraYaz(ekranTutari(k.faturasiz.tutar))}`
                   : `incl. ${k.faturasiz.adet} uninvoiced (Q) · ${paraYaz(ekranTutari(k.faturasiz.tutar))}`)
               : null;
+            // Tedarikçiye kesilen iade faturası satışa girmez — sessizce düşmesin (31.12.2026). Gelen yönünde satış kartı yok.
+            const iadeVar = faturaYon !== 'gelen' && k.alisIadesi.adet > 0;
+            const iadeNotu = iadeVar
+              ? ac(currentLanguage).alisIadesiSatisaGirmedi(k.alisIadesi.adet, paraYaz(ekranTutari(k.alisIadesi.tutar))
+                + (k.alisIadesi.tutar.bilinmeyen > 0 ? ` · ${k.alisIadesi.tutar.bilinmeyen} ${mc(currentLanguage).kayit_tutarsiz}` : ''))
+              : null;
+            const adetKirilimi = k.mikroAdet && k.cetpaAdet ? `${k.cetpaAdet} Cetpa · ${k.mikroAdet} Mikro`
+              : (faturaYon==='hepsi' && k.mikroGidenAdet && k.mikroGelenAdet
+                  ? `${k.mikroGidenAdet} ${ac(currentLanguage).satis} · ${k.mikroGelenAdet} ${ac(currentLanguage).alis_2}`
+                  : null);
             // Eski koşul `alisToplam > 0` idi; tutarı bilinmeyen alış faturası 0 sayıldığı için
             // hepsi bilinmiyorsa alış satırı hiç görünmüyordu — bilinmeyen varken de göster ('—').
             const tutarAlt = faturaYon==='hepsi' && (k.alis.toplam > 0 || k.alis.bilinmeyen > 0)
@@ -255,13 +266,10 @@ export default function FaturalarTab({
             return [
               { label: ac(currentLanguage).toplam_fatura,
                 value: k.adet,
-                alt: k.mikroAdet && k.cetpaAdet ? `${k.cetpaAdet} Cetpa · ${k.mikroAdet} Mikro`
-                  : (faturaYon==='hepsi' && k.mikroGidenAdet && k.mikroGelenAdet
-                      ? `${k.mikroGidenAdet} ${ac(currentLanguage).satis} · ${k.mikroGelenAdet} ${ac(currentLanguage).alis_2}`
-                      : null),
+                alt: [adetKirilimi, iadeVar ? ac(currentLanguage).alisIadesiAdedi(k.alisIadesi.adet) : null].filter(Boolean).join(' · ') || null,
                 color: 'text-[#ff4000]' },
               { label: tutarLabel, value: tutarValue,
-                alt: [tutarAlt, tutarsizNotu, faturasizNotu].filter(Boolean).join(' · ') || null, color: 'text-green-600' },
+                alt: [tutarAlt, tutarsizNotu, faturasizNotu, iadeNotu].filter(Boolean).join(' · ') || null, color: 'text-green-600' },
               { label: 'e-Fatura / e-Arşiv',
                 value: `${k.eFaturaAdet} / ${k.eArsivAdet}`,
                 alt: ac(currentLanguage).yalniz_cetpa, color: 'text-purple-600' },

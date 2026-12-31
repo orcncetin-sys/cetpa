@@ -8,6 +8,7 @@ import { alanMetni } from '../utils/eksikAlan';
 import { gunFarki, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { oc } from '../i18n/ortak';
 import { ayKdvOnerisi, type VTOrder } from '../utils/muhasebe/vergiTakvimiKdv';
+import { useMikroFaturalar } from '../hooks/useMikroFaturalar';
 import { beyanDonemi, RECURRING_TEMPLATES } from '../utils/muhasebe/beyanDonemi';
 import { useToast } from './Toast';
 
@@ -70,7 +71,9 @@ export default function VergiTakvimi({ currentLanguage, isAuthenticated, orders 
   };
   // Yaklaşım 1 — KDV Beyannamesi için dönemin satış KDV'sini faturalardan türet (öneri). Hesap saf modülde
   // (utils/muhasebe/vergiTakvimiKdv.ayKdvOnerisi; kaynaksız MF kapısı, şartname «Mikro bağlantı B» B2 #4).
-  const ayKdvOner = (donem: string): number => ayKdvOnerisi(orders, donem);
+  // Mikro faturaları yalnız siparişi olmayan iade faturaları için (31.12.2026).
+  const mikroFaturalar = useMikroFaturalar(true);
+  const ayKdvOner = (donem: string): number => ayKdvOnerisi(orders, donem, mikroFaturalar);
 
   useEffect(() => {
     const unsub = onSnapshot(query(collection(db, 'vergiTakvimi')), snap => {

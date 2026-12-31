@@ -51,6 +51,15 @@ describe('VergiTakvimi · dönem etiketi ve KDV önerisi', () => {
     expect(screen.queryByText(/2027\/01/)).toBeNull();
   });
 
+  it('siparişi olmayan iade faturası öneriye Mikro faturalarından girer (31.12.2026)', async () => {
+    satirlar([{ vergiTuru: 'KDV Beyannamesi', sonTarih: '2026-12-26', donem: '2026/12', durum: 'Yapılacak', sorumlu: 'Mali Müşavir' }]);
+    koleksiyonAyarla('mikroFaturalar', [{ id: 'f1', veri: { cha_tip: '0', cha_normal_Iade: '1', cha_evrakno_seri: '', cha_evrakno_sira: 7, cha_tarihi: '2026-11-20', cha_meblag: 500, cha_kod: 'ORNEK' } }]);
+    ac();
+    (await screen.findByRole('button', { name: /Tümü/ })).click();
+    // Kasım: (1000 + 500) × %20 = 300.
+    expect((await screen.findByText(/≈/)).textContent).toMatch(/300/);
+  });
+
   it('yalnız Kasım siparişi varken son tarihi 2026-12-26 olan KDV satırı: öneri görünür ve düzenleme taslağı Kasım önerisiyle dolar', async () => {
     satirlar([{ vergiTuru: 'KDV Beyannamesi', sonTarih: '2026-12-26', donem: '2026/12', durum: 'Yapılacak', sorumlu: 'Mali Müşavir' }]);
     render(<ToastProvider><VergiTakvimi currentLanguage="tr" isAuthenticated orders={[siparis('2026-11-10T09:00:00', 1000)]} /></ToastProvider>);

@@ -63,6 +63,7 @@
 import { bilinenSayi, toplaBilinen, ekranTutari, tutarBirlestir, type Tutar } from '../para';
 import { odemeTakipli, siparisTutari, type SiparisKaynakAlani, type SiparisTutarAlanlari } from '../siparis';
 import { MF_KAYNAGI, mikroFaturaAnahtari, mfKaynaksizMi } from '../../lib/mfKaynagi';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 /** Mikro SIPARISLER satırının pano için OKUNAN alanları (yapısal — hook tipine bağlı değil). */
 export interface PanoMikroSiparis {
@@ -86,6 +87,8 @@ export interface PanoMikroFatura {
   tutar?: unknown;
   /** 'giden' = satış (ciro), 'gelen' = alış. */
   yon?: unknown;
+  /** `cha_normal_Iade` (useMikroFaturalar `iade`): giden iade = alış iadesi, ciroya girmez (lib/alisIadesi). */
+  iade?: unknown;
 }
 
 /**
@@ -250,7 +253,8 @@ export interface PanoCiro {
  *   • ÇİFT SAYIM: Mikro'dan türeyen native sipariş (`source` 'mikro…') dışlanır —
  *     aynı fatura hem `orders` hem `mikroFaturalar` üzerinden iki kez sayılmasın.
  *     Dışlanan kayıt "tutarsız" sayacına da GİRMEZ (ekrandaki not şişmesin).
- *   • Yalnız `yon === 'giden'` (satış) faturası ciroya girer.
+ *   • Yalnız `yon === 'giden'` (satış) faturası ciroya girer; tedarikçiye kesilen iade faturası (`alisIadesiMi`) girmez
+ *     (kullanıcı kararı 31.12.2026).
  * Tutarı okunamayan kayıt 0 SAYILMAZ, SAYILIR: `tutar.bilinmeyen` ekrandaki
  * "N kaydın tutarı okunamadı (kısmi toplam)" notunu besler.
  */
@@ -260,7 +264,7 @@ export function panoCirosu(
 ): PanoCiro {
   const native = toplaBilinen(nativeSiparisler.filter(o => !mikroTurevi(o)), siparisTutari);
   const mikro = toplaBilinen(
-    mikroFaturalar.filter(f => f.yon === 'giden').map(mikroFaturadanPanoSiparisi),
+    mikroFaturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f)).map(mikroFaturadanPanoSiparisi),
     siparisTutari,
   );
   const tutar = tutarBirlestir(native, mikro);

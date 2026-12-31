@@ -17,9 +17,10 @@
 import { bilinenSayi, toplaBilinen, satirTutari, siparisMaliyeti } from '../para';
 import { odemeTakipli } from '../siparis';
 import { acikTaahhut } from '../../lib/satinAlmaDurumu';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 // ── Minimal yerel girdi arayüzleri (Order/InventoryItem tiplerine bağımlı DEĞİL) ──
-export interface MikroFaturaBenzeri { yon?: string; tutar?: unknown }
+export interface MikroFaturaBenzeri { yon?: string; tutar?: unknown; iade?: unknown }
 export interface SiparisKalemiBenzeri { costPrice?: unknown; quantity?: unknown }
 export interface SiparisBenzeri {
   totalPrice?: unknown; paid?: boolean; status?: string; source?: string;
@@ -34,9 +35,9 @@ export interface Oran { deger: number | null; bilinmeyen: number }
 
 const IPTAL = 'Cancelled';
 
-/** Mikro GİDEN (satış) faturaları cirosu — sayfa bu yılın faturalarını verir. */
+/** Mikro GİDEN (satış) faturaları cirosu — sayfa bu yılın faturalarını verir. Alış iadesi satış değildir (31.12.2026). */
 export function mikroCiro(faturalar: readonly MikroFaturaBenzeri[]): Toplam {
-  return toplaBilinen(faturalar.filter(f => f.yon === 'giden'), f => f.tutar);
+  return toplaBilinen(faturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f)), f => f.tutar);
 }
 
 /**

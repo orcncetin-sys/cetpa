@@ -25,6 +25,7 @@ import { zamanDate, ayAnahtari, bugunAnahtari } from '../utils/zaman';
 import { auth, db } from '../firebase';
 import { gibReddedildi } from '../lib/gibDurum';
 import { mfKaynaksizMi } from '../lib/mfKaynagi';
+import { alisIadesiBasligiMi } from '../lib/alisIadesi';
 import { oc } from '../i18n/ortak';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -184,7 +185,8 @@ export default function DemandForecastPanel({ currentLanguage = 'tr' }: DemandFo
 
       // Add Mikro sales invoices (cha_tip === 0) to revenue projection
       for (const f of mikroFaturalar) {
-        if (Number(f.cha_tip) === 0 && Number(f.cha_iptal ?? 0) === 0) {
+        // Tedarikçiye kesilen iade faturası ciro projeksiyonuna girmez (31.12.2026).
+        if (Number(f.cha_tip) === 0 && Number(f.cha_iptal ?? 0) === 0 && !alisIadesiBasligiMi(f as Record<string, unknown>)) {
           const dStr = String(f.cha_tarihi || '');
           if (dStr.length >= 7) {
             const mon = dStr.slice(0, 7); // 'YYYY-MM'

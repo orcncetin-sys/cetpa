@@ -313,7 +313,7 @@ describe('POST /api/mikro/import/faturadan-siparis', () => {
         const res = await d.cagir('POST', '/api/mikro/import/faturadan-siparis');
         expect(d.koleksiyon('orders').filter(y => y.ref.id === 'mikrofat__A__-389' && y.data?.status === 'Cancelled')).toEqual([]);
         expect(res.govde).toMatchObject({ iptalEdilen: 0, iptalBelirsiz: 1 });
-        expect(String((res.govde as { note?: string }).note)).toMatch(/1 evrak numarasında hem geçerli hem iptal\/reddedilmiş başlık var/);
+        expect(String((res.govde as { note?: string }).note)).toMatch(/1 evrak numarasında hem geçerli hem iptal\/reddedilmiş\/iade başlık var/);
       });
       it('aynı sıra numaralı ALIŞ başlığı karışmaz: alış geçerli diye satış siparişi "geçerli" sayılmaz, alıştaki bayrak red sayılmaz', async () => {
         iptalKur([BASLIK, RED, { ...BASLIK, cha_Guid: 'A389', cha_evrakno_sira: 389, cha_tip: 1 }, { ...BASLIK, cha_Guid: 'A321', cha_evrakno_sira: 321, cha_tip: 1, gibRed: true }], [], [MF(321), MF(389)]);

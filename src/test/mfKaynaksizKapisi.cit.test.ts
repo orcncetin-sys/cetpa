@@ -63,7 +63,7 @@ describe('(1) «Değişenler» dosyaları kapıyı çağırır', () => {
     expect(kodu('pages/RaporlarPage.tsx')).toContain('return [...ordersProp.filter(o => !mfKaynaksizMi(o)), ...mikroOrders];');
     // Y29 bulgu 2: işaretli MF'nin anahtarı `cetpaEvrak`'a girmez (ikizli işaretli MF'de Mikro satırı bir kez sayılır).
     expect(kodu('pages/RaporlarPage.tsx')).toContain('if (o.source === MF_KAYNAGI && o.mikroEvrak && !mfKaynaksizMi(o)) {');
-    expect(kodu('components/VergiTakvimi.tsx')).toContain('const ayKdvOner = (donem: string): number => ayKdvOnerisi(orders, donem);');
+    expect(kodu('components/VergiTakvimi.tsx')).toContain('const ayKdvOner = (donem: string): number => ayKdvOnerisi(orders, donem, mikroFaturalar);');
   });
   // MB2 hakem bulgusu 1 (06.11.2026): iki dosyada not satırındaki `mfKaynaksizSay(` (1)'i yeşil tutuyordu; toplamanın kapısı
   // sökülünce hiçbir test kırmızıya dönmüyordu. Kapı TOPLAMA satırının kendisinde aranır.

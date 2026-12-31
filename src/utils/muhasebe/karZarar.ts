@@ -28,6 +28,7 @@
 import { bilinenSayi, toplaBilinen, siparisMaliyeti, type Tutar } from '../para';
 import { gunAnahtari } from '../zaman';
 import { kurCevir, type ExchangeRates } from '../currency';
+import { alisIadesiMi } from '../../lib/alisIadesi';
 
 // ── Girdi tipleri: MİNİMAL ve yapısal — kanonik Order/InventoryItem/MikroFatura uyar, bağımlı değil ──
 export interface KzSatir { costPrice?: unknown; quantity?: unknown }
@@ -40,7 +41,7 @@ export interface KzSiparis {
   createdAt?: unknown;
   lineItems?: readonly KzSatir[] | null;
 }
-export interface KzFatura { yon?: string; tarih?: unknown; tutar?: unknown }
+export interface KzFatura { yon?: string; tarih?: unknown; tutar?: unknown; iade?: unknown }
 export interface KzUrun { prices?: Record<string, unknown> | null; price?: unknown }
 
 /** para.ts `Tutar` — `bilinen` sayacı para.ts `ekranTutari` (tek sözleşme) için gerekli. */
@@ -82,7 +83,7 @@ export function ayKarZarar(siparisler: readonly KzSiparis[], faturalar: readonly
   const ay = new Date(ayBasi.getFullYear(), ayBasi.getMonth(), 1);
   const anahtar = ayAnahtariYerel(ay);
   const aySiparisleri = anahtar === null ? [] : siparisler.filter(o => iptalDegil(o) && ayAnahtariYerel(o.createdAt) === anahtar);
-  const ayFaturalari = anahtar === null ? [] : faturalar.filter(f => f.yon === 'giden' && ayAnahtariYerel(f.tarih) === anahtar);
+  const ayFaturalari = anahtar === null ? [] : faturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f) && ayAnahtariYerel(f.tarih) === anahtar);
 
   const native = toplaBilinen(aySiparisleri.filter(o => !geliriMikroda(o)), o => o.totalPrice);
   const mikro = toplaBilinen(ayFaturalari, f => f.tutar);
