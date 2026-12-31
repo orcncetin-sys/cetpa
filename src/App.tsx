@@ -877,7 +877,7 @@ function AppContent() {
   // «bilinmiyor» ile «değil» ayrılmazsa `/admin/tenants` açılışta yanlışlıkla düşerdi.
   const [superAdminBilindi, setSuperAdminBilindi] = useState(false);
   // YY-1.3: adresten (`/muhasebe/<menü kimliği>`) okunan Muhasebe durumu; rapor kimliklerinde iç sekme varsayılan kalır.
-  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'tahsilat'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
   const ilkMuhasebe = ilkSekmeCifti.ust === 'muhasebe' ? muhasebeDurumunuKimliktenBul(ilkSekmeCifti.alt) : null;
   const [muhasebeTab, setMuhasebeTab] = useState<MuhasebeRaporDurumu>(() => (ilkMuhasebe?.muhasebeTab ?? 'genel') as MuhasebeRaporDurumu);
   // Birleşik Muhasebe menüsü (2026-07-21): AccountingModule'ün hangi iç sekmesinde

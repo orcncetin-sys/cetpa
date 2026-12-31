@@ -15,7 +15,7 @@ describe('mc — Muhasebe modül sözlüğü', () => {
     expect(mc(true).kdv_haric_ciro).toBe('KDV Hariç Ciro');
     expect(mc('en').kdv_haric_ciro).toBe('Net Revenue');
     expect(mc(false).kdv_haric_ciro).toBe('Net Revenue');
-    expect(mc('tr').tahsilat_hatirlatma_otomasyonu).toBe('Tahsilat Hatırlatma Otomasyonu');
+    expect(mc('tr').odenmemis_siparisler_hatirlatma_listesi).toBe('Ödenmemiş Siparişler (hatırlatma listesi)');
   });
   it('her anahtar iki dilde de DOLU; anahtar kümeleri birebir', () => {
     const anahtarlar = Object.keys(MUHASEBE.tr) as MuhasebeAnahtar[];

@@ -101,7 +101,6 @@ export const MUHASEBE_MENU: MuhasebeMenuItem[] = [
   //    getirildi). Aynı isimliler değil: bunlar rapor, ERP tarafı kayıt.
   //    (kasa/sabit-kıymet/maliyet GERİ GETİRİLMEDİ — onlar ERP ile AYNI component.)
   { id: 'banka-mutabakat',  tr: 'Banka Mutabakatı',    en: 'Bank Reconciliation', icon: Landmark,  target: M('banka') },
-  { id: 'tahsilat-takip',   tr: 'Tahsilat Takibi',     en: 'Collection Tracking', icon: Wallet,    target: M('tahsilat') },
   { id: 'kdv-analiz',       tr: 'KDV Analizi',         en: 'VAT Analysis',    icon: Calculator,    target: M('kdv') },
   { id: 'butce-plan',       tr: 'Bütçe Planı',         en: 'Budget Plan',     icon: BarChart3,     target: M('butce') },
 

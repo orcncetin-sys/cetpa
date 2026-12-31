@@ -1,6 +1,6 @@
 /**
  * EsikNotlari.test.tsx — D1: Muhasebe rolünde («yazamaz») kutunun altındaki not, okuma düştüğünde «varsayılan kullanılıyor» notu.
- * Sayfa kaynağı (MuhasebePage) iki kutuyu `disabled={!esikYazabilir}` ile çizer ve notu iki yerde kullanır (kaynak çiti aşağıda).
+ * Kaynak çiti (aşağıda): onay limiti kutusu ve notu MuhasebePage'de; hatırlatma günleri kutuları ve notu TahsilatHatirlatmaKutusu'nda.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -27,10 +27,14 @@ describe('EsikNotlari', () => {
 
 describe('MuhasebePage — eşik kutuları kaynak çiti (D1)', () => {
   const kod = fs.readFileSync(path.resolve(__dirname, '../pages/MuhasebePage.tsx'), 'utf8');
+  const kutu = fs.readFileSync(path.resolve(__dirname, './muhasebe/TahsilatHatirlatmaKutusu.tsx'), 'utf8');
   it('iki eşiğin giriş kutusu yazma yetkisi yoksa devre dışı; not iki yerde', () => {
-    expect(kod.match(/disabled=\{!esikYazabilir\}/g)).toHaveLength(1);   // hatırlatma günleri: Yönetici + Müdür
+    expect(kutu.match(/disabled=\{!esikYazabilir\}/g)).toHaveLength(1);   // hatırlatma günleri: Yönetici + Müdür
+    expect(kutu.match(/<EsikNotlari /g)).toHaveLength(1);
     expect(kod.match(/disabled=\{!limitYazabilir\}/g)).toHaveLength(1);   // onay limiti: yalnız Yönetici
-    expect(kod.match(/<EsikNotlari /g)).toHaveLength(2);
+    expect(kod.match(/<EsikNotlari /g)).toHaveLength(1);
+    expect(kod.match(/disabled=\{!esikYazabilir\}/g)).toBeNull();
+    expect(kod).toMatch(/<TahsilatHatirlatmaKutusu [^>]*?esikYazabilir=\{esikYazabilir\}/);
   });
   it('onay limiti kutusu ve notu limitYazabilir bayrağına bağlı; App bayrağı kancadan sayfaya geçirir', () => {
     expect(kod).toMatch(/<EsikNotlari yazabilir=\{limitYazabilir\}/);

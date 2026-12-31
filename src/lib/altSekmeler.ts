@@ -34,7 +34,7 @@ export type RaporSekmesi = typeof RAPOR_SEKMELERI[number];
 export const ADMIN_SEKMELERI = ['overview', 'users', 'access', 'auditlog', 'system', 'company', 'evrak', 'tenants'] as const;
 export type AdminSekmesi = typeof ADMIN_SEKMELERI[number];
 
-/** Muhasebe menü kimlikleri: iç sekme (`accounting`) ve rapor (`muhasebe`) hedefli 49 öge; ayrı üst sekmeler (`app`) HARİÇ. */
+/** Muhasebe menü kimlikleri: iç sekme (`accounting`) ve rapor (`muhasebe`) hedefli 48 öge; ayrı üst sekmeler (`app`) HARİÇ. */
 export const MUHASEBE_KIMLIKLERI: readonly string[] = MUHASEBE_MENU.filter(m => m.target.kind !== 'app').map(m => m.id);
 
 export const SATIN_ALMA_SEKMELERI: readonly SatinAlmaSekmesi[] = SATIN_ALMA_MENU.map(m => m.key);
@@ -87,7 +87,10 @@ export const ADRES_ADLARI: UstTablosu = {
 };
 
 /** Artık yazılmayan adres parçası → yaşayan kimlik (kimliğin kendisi zaten tanınır; o burada YAZILMAZ). */
-export const ESKI_ADRESLER: UstTablosu = {};
+export const ESKI_ADRESLER: UstTablosu = {
+  // Menüden kaldırılan kimlik (menü birleştirme grup 2): eski yer imi sessizce Faturalar'a düşmesin.
+  muhasebe: { 'tahsilat-takip': 'tahsilat' },
+};
 
 const kendi = (tablo: Readonly<Record<string, string>> | undefined, anahtar: string): string | undefined =>
   tablo && Object.prototype.hasOwnProperty.call(tablo, anahtar) ? tablo[anahtar] : undefined;

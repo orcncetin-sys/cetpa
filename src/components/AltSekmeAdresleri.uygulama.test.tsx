@@ -363,6 +363,17 @@ describe('Trafik (istemci): alt sekme geçişi gönderim yapmaz, üst sekme geç
   });
 });
 
+describe('Gerçek App: menüden kalkan «Tahsilat Takibi» adresi', () => {
+  it('`/muhasebe/tahsilat-takip` açılışı «Tahsilat»tır; adres `/muhasebe/tahsilat`, tarihçe yalnız testin kaydı kadar uzar', async () => {
+    const onceki = window.history.length;
+    const { container } = await ac('/muhasebe/tahsilat-takip');
+    expect(aktifAltOgeler(container)).toEqual(['Tahsilat']);
+    expect(adres()).toBe('/muhasebe/tahsilat');
+    expect(window.history.length).toBe(onceki + 1);
+    expect(() => menuDugmesi(container, 'Tahsilat Takibi')).toThrow();
+  });
+});
+
 // Bu blok dosyanın SONUNDA durur: Geri ile tarihçe imleci geride kalır; ardından gelen bir testin `history.length` sayımı
 // (`ac()`den ÖNCE ölçenler) bozulurdu. Buraya yeni test eklenirse bu bloğun ÜSTÜNE eklenmelidir.
 describe('Gerçek App: Geri ile yetkisiz adrese dönüş tuzağa düşürmez (D1-a)', () => {

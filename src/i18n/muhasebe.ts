@@ -1,6 +1,7 @@
 /**
  * muhasebe.ts — src/pages/MuhasebePage.tsx modülünün KENDİ çeviri sözlüğü (Faz 3 modül kapatma; ÜRETİLMİŞ — scripts/modul-sozluk-kodmod.py).
  * Tekrarlayan ifadeler src/i18n/ortak.ts'te; buradakiler bu modüle özgü. Anahtar = Türkçe metnin slug'ı.
+ * Kapsam: src/pages/MuhasebePage.tsx, src/components/muhasebe/TahsilatHatirlatmaKutusu.tsx
  * Kullanım: `mc(currentLanguage).<anahtar>` (dil kodu ya da eski boolean bayrak).
  */
 export const MUHASEBE = {
@@ -14,9 +15,10 @@ export const MUHASEBE = {
     efektif_kdv_orani: 'Efektif KDV Oranı',
     fatura: 'fatura',
     normal: 'Normal',
-    tahsilat_hatirlatma_otomasyonu: 'Tahsilat Hatırlatma Otomasyonu',
+    odenmemis_siparisler_hatirlatma_listesi: 'Ödenmemiş Siparişler (hatırlatma listesi)',
     esikler_gun: 'Eşikler (gün):',
-    acik_fatura: 'Açık Fatura',
+    acik_siparis: 'Açık sipariş',
+    n_siparis_daha: '+ {n} sipariş daha',
     kaydin_tarihi_yok: 'kaydın tarihi yok',
     toplam_bakiye: 'Toplam Bakiye',
     siparisin_tutari_bilinmiyor: 'siparişin tutarı bilinmiyor',
@@ -366,9 +368,10 @@ export const MUHASEBE = {
     efektif_kdv_orani: 'Effective VAT Rate',
     fatura: 'inv.',
     normal: 'Current',
-    tahsilat_hatirlatma_otomasyonu: 'Collection Reminder Automation',
+    odenmemis_siparisler_hatirlatma_listesi: 'Unpaid Orders (reminder list)',
     esikler_gun: 'Thresholds (days):',
-    acik_fatura: 'Unpaid',
+    acik_siparis: 'Open orders',
+    n_siparis_daha: '+ {n} more orders',
     kaydin_tarihi_yok: 'records without date',
     toplam_bakiye: 'Total O/S',
     siparisin_tutari_bilinmiyor: 'orders with unknown amount',

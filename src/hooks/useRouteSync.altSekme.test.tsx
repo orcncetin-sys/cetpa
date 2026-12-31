@@ -434,6 +434,25 @@ describe('useRouteSync × alt sekme adresleri', () => {
     expect(adres()).toBe('/muhasebe/mizan');
   });
 
+  it.each(['geri', 'ileri'] as const)('açılıştan SONRA %s ile menüden kalkan eski adrese gelinince: Tahsilat açılır, tek `replace`, sıfır `push`', async (yon) => {
+    const tarihcede = (adim: () => void) => act(async () => {
+      await new Promise<void>(coz => { window.addEventListener('popstate', () => coz(), { once: true }); adim(); });
+      await Promise.resolve();
+    });
+    // İki kayıt: eski adres ile açılışın yapılacağı `/muhasebe/mizan` (yöne göre önce ya da sonra).
+    window.history.replaceState(null, '', yon === 'geri' ? '/muhasebe/tahsilat-takip' : '/muhasebe/mizan');
+    window.history.pushState(null, '', yon === 'geri' ? '/muhasebe/mizan' : '/muhasebe/tahsilat-takip');
+    if (yon === 'ileri') await tarihcede(() => window.history.back());
+    ciz('/muhasebe/mizan');
+    itme.mockClear(); degistirme.mockClear();
+    const once = sayac();
+    await tarihcede(() => (yon === 'geri' ? window.history.back() : window.history.forward()));
+    expect(adres()).toBe('/muhasebe/tahsilat');
+    expect(durum()).toBe('muhasebe|tahsilat|genel|tahsilat');
+    expect(yazim()).toEqual({ push: 0, replace: 1 });
+    expect(sayac()).toBe(once);
+  });
+
   it('Geri ile bilinmeyen üst sekmeli (genel sayfa) kayda inince hiçbir şeye dokunulmaz', async () => {
     ciz('/privacy');
     await git('crm');           // kullanıcı panodan değil, durum kaynaklı geçiş: guard `/privacy`de yazmaz
