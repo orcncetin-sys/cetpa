@@ -15,6 +15,7 @@
   "GET /api/mutabakat/:leadId :: leads:read",
   "GET /api/reports/donem-kar-zarar :: mikroCariHareketler:read",
   "GET /api/reports/donem-kar-zarar :: mikroFaturalar:read",
+  "GET /api/reports/masraf-kdv :: mikroCariHareketler:read",
   "GET /api/reports/mikro-cari-alacak :: cariBalances:read",
   "GET /api/reports/satin-alma-harcamasi :: purchaseBudgets:read",
   "GET /api/reports/siparis-karlari :: mikroFaturalar:read",

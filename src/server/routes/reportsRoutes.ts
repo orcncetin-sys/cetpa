@@ -24,6 +24,7 @@ import {
   type KartKalemi, type KartSatiri,
 } from '../rapor/donemKarZarar.js';
 import { satinAlmaHarcamasi } from '../rapor/satinAlmaHarcamasi.js';
+import { masrafKdvOzeti } from '../rapor/masrafKdv.js';
 import { siparisKarlari } from '../rapor/siparisKarlari.js';
 import { kodaGoreStokKartlari } from '../rapor/stokKartEslemesi.js';
 import { alisEvraki } from '../../lib/faturaEvrakKosulu.js';
@@ -200,6 +201,35 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
     } catch (e) {
       console.error('[reports/satin-alma-harcamasi]', e instanceof Error ? e.message : String(e));
       res.status(500).json({ success: false, error: 'Satın alma harcaması hesaplanamadı.' });
+    }
+  });
+
+  /**
+   * GET /api/reports/masraf-kdv?yil=&ay=: KDV sekmesindeki «Masraf ve hizmet faturalarının KDV'si» (şartname «masraf-kdv» MK3;
+   * 31.12.2026).
+   * KAPI: kimlik + iki adımlı doğrulama + `mikroCariHareketler` OKUMA (Yönetici, Müdür, Muhasebe).
+   * SALT OKUMA: yalnız çağıranın kiracısının `mikroCariHareketler` aynası; Mikro'ya istek ATILMAZ, hiçbir yere YAZILMAZ. Yanıtta
+   * cari kodu, unvan, belge no, açıklama DÖNMEZ. Hesap saf çekirdekte: server/rapor/masrafKdv.ts.
+   * `ayna`: aynadaki Mikro satır sayısı (`donem-kar-zarar` ile aynı ölçüt): ekran boş aynayı 0 KDV sanmasın.
+   */
+  app.get('/api/reports/masraf-kdv', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
+    if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
+    const tamSayi = (v: unknown): number => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : NaN);
+    const yil = tamSayi(req.query.yil), ay = tamSayi(req.query.ay);
+    if (!(yil >= 2000 && yil <= new Date().getFullYear()) || !(ay >= 1 && ay <= 12)) {
+      return res.status(400).json({ success: false, error: 'Geçersiz yıl ya da ay.' });
+    }
+    try {
+      const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
+      const cariHareketler = await C.loadCompanyDocs('mikroCariHareketler', cid);
+      res.json({
+        success: true,
+        ...masrafKdvOzeti({ cariHareketler, yil, ay }),
+        ayna: { cariHareketSayisi: cariHareketler.filter(h => h.cha_evrak_tip !== undefined).length },
+      });
+    } catch (e) {
+      console.error('[reports/masraf-kdv]', e instanceof Error ? e.message : String(e));
+      res.status(500).json({ success: false, error: 'Masraf faturalarının KDV\'si hesaplanamadı.' });
     }
   });
 

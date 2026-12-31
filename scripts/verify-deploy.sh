@@ -525,6 +525,18 @@ POST|PUT|/api/firma-kimligi/makbuz-ekleri"
     esac
   done <<<"$MAKBUZ_SONDALARI"
 
+  # 4d-5f) MASRAF KDV UCU (GET /api/reports/masraf-kdv)
+  #
+  # 4d-4 ile aynı gerekçe: rota modülünde kayıtlı. Kimliksiz: 401 = kayıtlı ve kimlik kapısı arkasında · 404 = uç YOK.
+  MKDV_PROBE="/api/reports/masraf-kdv"
+  MKDVKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$MKDV_PROBE" 2>/dev/null || echo 000)
+  case "$MKDVKOD" in
+    401) pass "masraf KDV ucu kayıtlı ve kimlik kapısı arkasında: GET $MKDV_PROBE (kimliksiz -> 401)" ;;
+    404) fail "MASRAF KDV UCU KAYITLI DEĞİL: GET $MKDV_PROBE -> 404 (server.ts: reportsRoutes(app, …) çağrısı / uç adı)" ;;
+    429) fail "GET $MKDV_PROBE -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu; bekleyip yeniden çalıştırın)" ;;
+    *)   fail "masraf KDV ucu sondası beklenmedik yanıt: $MKDVKOD (GET $MKDV_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
+  esac
+
   # 4d-6) ONAY TALEBİ UÇLARI KAYITLI MI? (listele, talep aç, karar ver)
   #
   # Üçü de rota MODÜLÜNDE kayıtlı (`onayRoutes(app, …)`), adım 3 onları göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik

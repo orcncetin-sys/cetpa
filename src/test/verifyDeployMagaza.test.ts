@@ -65,6 +65,8 @@ const KAR_ZARAR_UCU = '/api/reports/donem-kar-zarar';
 const HARCAMA_UCU = '/api/reports/satin-alma-harcamasi';
 /** Sipariş kârları ucu (GET; kimliksiz 401). */
 const SIPARIS_KAR_UCU = '/api/reports/siparis-karlari';
+/** Masraf faturalarının KDV'si ucu (GET; kimliksiz 401). */
+const MASRAF_KDV_UCU = '/api/reports/masraf-kdv';
 /** Tahsilat makbuzu ve makbuz ekleri uçları (kimliksiz 401). Son ikisi aynı yol: okuma GET, yazma TÜNELLİ PUT. */
 const MAKBUZ_BASIM_UCU = '/api/muhasebe/tahsilat-makbuzu/basim';
 const MAKBUZ_ONIZLEME_UCU = '/api/muhasebe/tahsilat-makbuzu/onizleme';
@@ -160,6 +162,7 @@ function saglikli(i: Istek): Yanit {
   if (i.yol === KAR_ZARAR_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === HARCAMA_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === SIPARIS_KAR_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (i.yol === MASRAF_KDV_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ONAY_LISTE_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (MAKBUZ_GET_UCLARI.includes(i.yol) && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
@@ -300,6 +303,7 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — mağaza
     expect(iceren(k.pass, 'dönem kâr / zarar ucu kayıtlı', `GET ${KAR_ZARAR_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
     expect(iceren(k.pass, 'satın alma harcaması ucu kayıtlı', `GET ${HARCAMA_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
     expect(iceren(k.pass, 'sipariş kârları ucu kayıtlı', `GET ${SIPARIS_KAR_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
+    expect(iceren(k.pass, 'masraf KDV ucu kayıtlı', `GET ${MASRAF_KDV_UCU} (kimliksiz -> 401)`), k.cikti).toHaveLength(1);
   });
 
   it('sondalar canlıya YAZMAZ: hiçbir mağaza / panel / ERP isteği kimlik, belirteç ya da çerez taşımaz; gövdeler sabittir; istek kümesi kapalıdır', async () => {
@@ -313,6 +317,8 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — mağaza
     // Kimlik taşıyan TEK istek auth zinciri sondasıdır ve taşıdığı belirteç bilerek GEÇERSİZDİR.
     expect([...new Set(istekler.filter(i => i.basliklar.authorization !== undefined).map(i => `${i.yol} ${String(i.basliklar.authorization)}`))])
       .toEqual(['/api/ops/runtime Bearer gecersiz.token.degeri']);
+    // Masraf KDV sondası tek GET'tir (mağaza süzgecinin dışındadır, aşağıdaki kümede görünmez).
+    expect(istekler.filter(i => i.yol.startsWith(MASRAF_KDV_UCU)).map(i => `${i.yontem} ${i.yol} ${i.govde}`)).toEqual([`GET ${MASRAF_KDV_UCU} `]);
     // İstek kümesi (yöntem + yol + gövde), sıradan bağımsız: yeni bir sonda eklenirse burada görünür.
     expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${i.govde}`))).toEqual(sirali([
       // dilim 1 (dört sonda)

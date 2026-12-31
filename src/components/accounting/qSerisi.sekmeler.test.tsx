@@ -69,7 +69,7 @@ describe('KdvTab — seçili ayın dışlanan Q-1\'i not satırında (T3 metni, 
       hesaplananKDV={kdvDonem.hesaplanan.toplam} indirilecekKDV={kdvDonem.indirilecek.toplam} odenecekKDV={0}
       kdvDonem={kdvDonem} setDrillDown={bos} kdvSearch="" setKdvSearch={bos} kdvSortBy="ay" kdvSortDir2="asc"
       setKdvSortBy={bos} setKdvSortDir2={bos} kdvOranBreakdown={{}}
-      downloadVatDeclaration={bos} downloadVatDeclarationCSV={bos}
+      downloadVatDeclaration={bos} downloadVatDeclarationCSV={bos} masrafKdv={{ tur: 'kapali' }}
     />).container;
   };
   it('Haziran: «₺5.500,20 faturasız (Q) dâhil değil · 1 kayıt (KDV\'si ₺916,70)»', () => {

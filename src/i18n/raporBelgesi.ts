@@ -25,6 +25,8 @@ export const RAPOR_BELGESI = {
     kdv_giris: (ay: number | string, yil: number | string) => `Dönem: ${ay}/${yil}. Resmî beyanname değildir. Kaynak: CETPA uygulaması yevmiye kayıtları ve Mikro faturaları.`,
     kdv_ozet: 'Özet',
     kdv_oranlara_gore: 'Oranlara göre',
+    kdv_masraf_satiri: "Masraf ve hizmet faturalarının KDV'si (toplama eklenmedi)",
+    kdv_hepsi_inerse_satiri: 'Hepsi indirilirse ödenecek/iade KDV',
     kdv_tutarsiz_notu: (n: number) => `${n} kayıt tutarsız: net hesaplanamadı.`,
   },
   en: {
@@ -46,6 +48,8 @@ export const RAPOR_BELGESI = {
     kdv_giris: (ay: number | string, yil: number | string) => `Period: ${ay}/${yil}. Not an official return. Source: CETPA app journal entries and Mikro invoices.`,
     kdv_ozet: 'Summary',
     kdv_oranlara_gore: 'By rate',
+    kdv_masraf_satiri: 'VAT on expense and service invoices (not added to the total)',
+    kdv_hepsi_inerse_satiri: 'VAT payable/refundable if all is deducted',
     kdv_tutarsiz_notu: (n: number) => `Inconsistent records: ${n}; net could not be computed.`,
   },
 } as const;

@@ -22,12 +22,12 @@ vi.mock('../mikroClient.js', async (orig) => {
     getMikroCreds: vi.fn(async () => ({ firmaKodu: 'F' })),
     mikroSql: vi.fn(async () => ({ rows: [], hata: null })),
     // Şema süzgeci (secimKolonlari) istenen adları bu listeyle keser.
-    mikroKolonlar: vi.fn(async () => ['cha_Guid', 'cha_tarihi', 'cha_tip', 'cha_meblag', 'cha_cari_cins', 'cha_d_cins', 'cha_iptal']),
+    mikroKolonlar: vi.fn(async () => ['cha_Guid', 'cha_tarihi', 'cha_tip', 'cha_meblag', 'cha_cari_cins', 'cha_d_cins', 'cha_kdv_toplam', 'cha_iptal']),
   };
 });
 
 describe('POST /api/mikro/import/cari-hareket · seçilen sütunlar', () => {
-  it('SELECT `cha_cari_cins` ve `cha_d_cins` sütunlarını taşır', async () => {
+  it('SELECT `cha_cari_cins`, `cha_d_cins` ve `cha_kdv_toplam` sütunlarını taşır', async () => {
     const d = duzenekKur();
     await d.cagir('POST', '/api/mikro/import/cari-hareket');
     await d.isBitisi('mikroImport-cari-hareket');
@@ -36,5 +36,7 @@ describe('POST /api/mikro/import/cari-hareket · seçilen sütunlar', () => {
     const secim = secimler[0].slice(0, secimler[0].indexOf(' FROM '));
     expect(secim).toContain('cha_cari_cins');
     expect(secim).toContain('cha_d_cins');
+    // Masraf faturasının KDV'si (şartname «masraf-kdv» MK1).
+    expect(secim).toContain('cha_kdv_toplam');
   });
 });

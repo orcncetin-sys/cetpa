@@ -6,6 +6,8 @@ import { oc } from '../../i18n/ortak';
 import { ekranTutari, sayiSirala } from '../../utils/para';
 import { type KdvDonemi, type OranKovasi } from '../../utils/muhasebe/kdvBeyan';
 import { faturasizDisiNotu } from '../../utils/muhasebe/faturasizDisi';
+import { giderEtiketi } from '../../utils/muhasebe/donemKari';
+import { masrafKdvGorunumu, masrafKdvNotMetni, type MasrafKdvDurumu } from '../../utils/muhasebe/masrafKdvGorunumu';
 
 type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
 type KdvSortKey = 'ay' | 'hesaplanan' | 'indirilecek' | 'odenecek' | 'oran' | 'matrah' | 'kdv';
@@ -37,13 +39,15 @@ interface KdvTabProps {
   kdvOranBreakdown: Record<string, OranKovasi>;   // matrah/kdv: Tutar (bilinmeyen sayılır); adet; tutarsiz
   downloadVatDeclaration: () => void;
   downloadVatDeclarationCSV: () => void;
+  /** Masraf / hizmet faturalarının KDV'si (hooks/useMasrafKdv); üstteki üç karta KATILMAZ. */
+  masrafKdv: MasrafKdvDurumu;
 }
 
 export default function KdvTab({
   t, currentLanguage, MONTHS, kdvMonth, setKdvMonth, kdvYear, setKdvYear,
   hesaplananKDV, indirilecekKDV, odenecekKDV, kdvDonem, setDrillDown,
   kdvSearch, setKdvSearch, kdvSortBy, kdvSortDir2, setKdvSortBy, setKdvSortDir2,
-  kdvOranBreakdown, downloadVatDeclaration, downloadVatDeclarationCSV,
+  kdvOranBreakdown, downloadVatDeclaration, downloadVatDeclarationCSV, masrafKdv,
 }: KdvTabProps) {
   const onSort = (key: string) => {
     if (kdvSortBy === key) setKdvSortDir2(d => d === 'asc' ? 'desc' : 'asc');
@@ -57,6 +61,21 @@ export default function KdvTab({
   // Kova etiketi TEK yerde: hem satırda hem arama süzgecinde aynı metin görünür
   // ('%bilinmiyor' diye aranmasın). Türkçe eşleştirme locale-duyarlı küçültmeyle.
   const oranEtiketi = (oran: string) => oran === 'karma' ? oc(currentLanguage).karma : oran === 'bilinmiyor' ? oc(currentLanguage).bilinmiyor : `%${oran}`;
+
+  const masraf = masrafKdvGorunumu(masrafKdv, odenecekKDV, kdvDonem.indirilecekListesi.length);
+  const masrafDokumu = () => {
+    if (masrafKdv.tur !== 'veri' || !masraf) return;
+    const turAdi = { hizmet: oc(currentLanguage).hizmet, masraf: t.masraf_kdv_tur_masraf, diger: oc(currentLanguage).diger };
+    setDrillDown({
+      title: t.masraf_kdv_baslik,
+      rows: masrafKdv.veri.kirilim.map(k => ({
+        label: k.kod,
+        sub: `${turAdi[giderEtiketi(k.tur)]} · ${t.masraf_kdv_fatura_sayisi(k.adet)}`,
+        value: formatTRY(ekranTutari(k.kdv)),
+      })),
+      total: formatTRY(masraf.tutar),
+    });
+  };
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
@@ -134,6 +153,26 @@ export default function KdvTab({
           </div>
         </button>
       </div>
+      {masraf && (
+        <div data-masraf-kdv className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-col sm:flex-row sm:justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-gray-800">{t.masraf_kdv_baslik}</h3>
+            {masraf.hal === 'veri' && <p className="text-xs text-gray-500 mt-1">{t.masraf_kdv_aciklama(masraf.adet)}</p>}
+            {masraf.notlar.map(not => <p key={not.tur} className="text-xs text-gray-500 mt-1">{masrafKdvNotMetni(not, currentLanguage)}</p>)}
+          </div>
+          <div className="sm:text-right shrink-0">
+            {masraf.hal === 'veri'
+              ? <button data-masraf-kdv-tutar onClick={masrafDokumu} className="text-2xl font-bold text-blue-600 hover:underline cursor-pointer">{formatTRY(masraf.tutar)}</button>
+              : <div data-masraf-kdv-tutar className="text-2xl font-bold text-gray-400">{formatTRY(masraf.tutar)}</div>}
+            {masraf.hal === 'veri' && (
+              <div className="text-xs text-gray-500 mt-1">
+                <span>{masraf.hepsiInerse < 0 ? t.masraf_kdv_hepsi_devreden : t.masraf_kdv_hepsi_odenecek}</span>
+                <span className="block text-sm font-semibold text-gray-800">{formatTRY(Math.abs(masraf.hepsiInerse))}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       <div className="apple-card p-4">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
           <h3 className="font-semibold text-gray-800">{t.vatBreakdown}</h3>

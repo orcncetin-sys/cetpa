@@ -565,8 +565,9 @@ function stokluNumaralar(hareketler: readonly Record<string, unknown>[], cariHar
   return numaralar;
 }
 
-function giderKirilimi(satirlar: readonly CariSatir[]): GiderKirilimi[] {
-  const gruplar = new Map<string, { tur: number | null; kod: string; satirlar: CariSatir[] }>();
+/** Masraf / hizmet kartına göre (tür + kod) gruplar; tür, sonra kod sırasıyla. `masrafKdv.ts` ile ortaktır. */
+export function kartGruplari<S extends Readonly<Record<string, unknown>>>(satirlar: readonly S[]): { tur: number | null; kod: string; satirlar: S[] }[] {
+  const gruplar = new Map<string, { tur: number | null; kod: string; satirlar: S[] }>();
   for (const h of satirlar) {
     const tur = sayi(h.cha_kasa_hizmet);
     const kod = metin(h.cha_kasa_hizkod) || 'kodsuz';
@@ -575,10 +576,11 @@ function giderKirilimi(satirlar: readonly CariSatir[]): GiderKirilimi[] {
     gruplar.set(anahtar, grup);
     grup.satirlar.push(h);
   }
-  return [...gruplar.values()]
-    .sort((a, b) => (a.tur ?? -1) - (b.tur ?? -1) || a.kod.localeCompare(b.kod, 'tr'))
-    .map(g => ({ tur: g.tur, kod: g.kod, tutar: giderToplami(g.satirlar) }));
+  return [...gruplar.values()].sort((a, b) => (a.tur ?? -1) - (b.tur ?? -1) || a.kod.localeCompare(b.kod, 'tr'));
 }
+
+const giderKirilimi = (satirlar: readonly CariSatir[]): GiderKirilimi[] =>
+  kartGruplari(satirlar).map(g => ({ tur: g.tur, kod: g.kod, tutar: giderToplami(g.satirlar) }));
 
 /** Seçili dönemin ve seçili YILIN 12 ayının Mikro masraf / hizmet gideri. Girdi değiştirilmez. */
 export function mikroGideri(g: MikroGideriGirdisi): MikroGideri {

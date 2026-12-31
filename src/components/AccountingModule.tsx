@@ -14,6 +14,8 @@ import { faturaTutarlari, mikroFaturaSatirlari as mikroFaturaSatirlariHesapla } 
 import { mikroMizanSatirlari, mizanHesapla, fisDogrula } from '../utils/muhasebe/mizan';
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
 import { kdvDonemi } from '../utils/muhasebe/kdvBeyan';
+import { masrafKdvGorunumu, masrafKdvNotMetni } from '../utils/muhasebe/masrafKdvGorunumu';
+import { useMasrafKdv } from '../hooks/useMasrafKdv';
 import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
 import type { KartDokumuDurumu, KartDokumuYaniti } from '../utils/muhasebe/kartDokumu';
@@ -558,6 +560,13 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     setTimeout(() => setToast(null), 3000);
   };
 
+  // Masraf / hizmet faturalarının KDV'si sunucudan (şartname «masraf-kdv» MK4). `isAuthenticated` koşulu kâr / zarar ile aynıdır:
+  // salt okunur Müdür'de üç kart 0 gösterirken yanına masraf KDV'si koymak uydurma bir «devreden» üretirdi.
+  const masrafKdv = useMasrafKdv(
+    accountingTab === 'kdv' && isAuthenticated && isAllowed(bankaRolu, 'mikroCariHareketler', 'read'), kdvYear, kdvMonth);
+
+  const masrafGorunumu = () => masrafKdvGorunumu(masrafKdv, odenecekKDV, kdvDonem.indirilecekListesi.length);
+
   // GERÇEK PDF (buton "Beyanname PDF" diyor ama eskiden .txt indiriyordu).
   const downloadVatDeclaration = async () => {
     const [{ jsPDF }, { default: autoTable }, { registerTurkishFont }, { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi }] = await Promise.all([
@@ -567,6 +576,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     await registerTurkishFont(doc);
     // CETPA rapor kabuğu (pdfTheme). Belge dili SABİT Türkçe: arayüz İngilizce olsa da dönem belgesi Türkçedir.
     const rm = raporBelgesiMetni('tr');
+    const masraf = masrafGorunumu();
     const tabloSonu = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
     let y = raporBasligi(doc, { belgeAdi: rm.kdv_belge_adi, baslik: rm.kdv_baslik, giris: rm.kdv_giris(kdvMonth, kdvYear), dil: 'tr' });
     y = raporBolumu(doc, y, 1, rm.kdv_ozet);
@@ -578,11 +588,14 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         ['Hesaplanan KDV', tutarYaz(hesaplananKDV, 'TL')],
         ['İndirilecek KDV', tutarYaz(indirilecekKDV, 'TL')],
         ['Ödenecek/İade KDV', tutarYaz(odenecekKDV, 'TL')],
+        ...(masraf ? [[rm.kdv_masraf_satiri, tutarYaz(masraf.tutar, 'TL')]] : []),
+        ...(masraf && masraf.hal !== 'kayitYok' ? [[rm.kdv_hepsi_inerse_satiri, tutarYaz(masraf.hepsiInerse, 'TL')]] : []),
       ],
     });
     y = tabloSonu() + 3;
     // Tutarı bilinmeyen kayıt varsa net TÜRETİLMEZ ('—'); beyannamede sessiz kalmaz, sayısı yazılır.
     if (kdvTutarsiz > 0) y = raporNotu(doc, y, rm.kdv_tutarsiz_notu(kdvTutarsiz));
+    for (const not of masraf?.notlar ?? []) y = raporNotu(doc, y, masrafKdvNotMetni(not, 'tr'));
     const oranBody = Object.entries(kdvOranBreakdown).map(([oran, data]) => [
       oran === 'karma' ? (oc('tr').karma) : oran === 'bilinmiyor' ? (oc('tr').bilinmiyor) : `%${oran}`,
       tutarYaz(ekranTutari(data.matrah), 'TL'), tutarYaz(ekranTutari(data.kdv), 'TL'),
@@ -605,15 +618,20 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const downloadVatDeclarationCSV = () => {
     // Bilinmeyen → BOŞ hücre (Excel'de toplama girmez); `Math.round(NaN)` hücreye 'NaN' metni basardı.
     const csvSayi = (n: number): number | string => (Number.isFinite(n) ? Math.round(n * 100) / 100 : '');
+    const rm = raporBelgesiMetni('tr');
+    const masraf = masrafGorunumu();
     const rows: (string | number)[][] = [
-      ['KDV Beyannamesi Ozeti'],
-      ['Donem', `${kdvMonth}/${kdvYear}`],
+      ['KDV Beyannamesi Özeti'],
+      ['Dönem', `${kdvMonth}/${kdvYear}`],
       [],
       ['Kalem', 'Tutar'],
       ['Hesaplanan KDV', csvSayi(hesaplananKDV)],
-      ['Indirilecek KDV', csvSayi(indirilecekKDV)],
-      ['Odenecek/Iade KDV', csvSayi(odenecekKDV)],
-      ...(kdvTutarsiz > 0 ? [['Not', `${kdvTutarsiz} kayit tutarsiz`]] : []),
+      ['İndirilecek KDV', csvSayi(indirilecekKDV)],
+      ['Ödenecek/İade KDV', csvSayi(odenecekKDV)],
+      ...(masraf ? [[rm.kdv_masraf_satiri, csvSayi(masraf.tutar)]] : []),
+      ...(masraf && masraf.hal !== 'kayitYok' ? [[rm.kdv_hepsi_inerse_satiri, csvSayi(masraf.hepsiInerse)]] : []),
+      ...(kdvTutarsiz > 0 ? [['Not', `${kdvTutarsiz} kayıt tutarsız`]] : []),
+      ...(masraf?.notlar ?? []).map(not => ['Not', masrafKdvNotMetni(not, 'tr')]),
       [],
       ['Oran (%)', 'Matrah', 'KDV'],
       ...Object.entries(kdvOranBreakdown).map(([oran, data]) => [
@@ -2157,6 +2175,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           setDrillDown={setDrillDown} kdvSearch={kdvSearch} setKdvSearch={setKdvSearch}
           kdvSortBy={kdvSortBy} kdvSortDir2={kdvSortDir2} setKdvSortBy={setKdvSortBy} setKdvSortDir2={setKdvSortDir2}
           kdvOranBreakdown={kdvOranBreakdown} downloadVatDeclaration={downloadVatDeclaration} downloadVatDeclarationCSV={downloadVatDeclarationCSV}
+          masrafKdv={masrafKdv}
         />
       )}
 

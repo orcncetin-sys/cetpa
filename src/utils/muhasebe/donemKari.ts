@@ -65,7 +65,7 @@ export interface DonemKari {
 }
 
 /** `cha_kasa_hizmet`: 3 hizmet, 5 masraf kartı. */
-const giderEtiketi = (tur: number | null): GiderSatiri['etiket'] => (tur === 3 ? 'hizmet' : tur === 5 ? 'masraf' : 'diger');
+export const giderEtiketi = (tur: number | null): GiderSatiri['etiket'] => (tur === 3 ? 'hizmet' : tur === 5 ? 'masraf' : 'diger');
 /** Gideri bilinmeyen ay: ekranda NaN'a döner. */
 const bilinmeyenGider = (): Tutar => ({ toplam: 0, bilinen: 0, bilinmeyen: 1 });
 /** Kuruşa yuvarlar; `+ 0` eksi sıfırı temizler («-₺0,00» basılmasın). NaN kalır. */

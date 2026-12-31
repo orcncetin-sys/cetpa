@@ -194,6 +194,7 @@
   "POST /api/parasut/import/stok :: toplu-is :: POST /api/parasut/import/stok",
   "GET /api/parasut/status :: dis-sistem :: GET /api/parasut/status",
   "GET /api/reports/donem-kar-zarar :: okuma :: GET /api/reports/donem-kar-zarar",
+  "GET /api/reports/masraf-kdv :: okuma :: GET /api/reports/masraf-kdv",
   "GET /api/reports/mikro-cari-alacak :: okuma :: GET /api/reports/mikro-cari-alacak",
   "GET /api/reports/satin-alma-harcamasi :: okuma :: GET /api/reports/satin-alma-harcamasi",
   "GET /api/reports/siparis-karlari :: okuma :: GET /api/reports/siparis-karlari",
