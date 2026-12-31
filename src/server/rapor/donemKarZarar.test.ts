@@ -525,6 +525,48 @@ describe('stoklu masraf (GD2)', () => {
   });
 });
 
+describe('demirbaş alışı (GD6)', () => {
+  const DB = { cha_kasa_hizkod: 'DEMIRBAS' };
+
+  it('gidere, kırılıma ve 12 aya GİRMEZ; adedi ve KDV hariç tutarı ayrıca sayılır; öbür masraf yerinde', () => {
+    const d = gider([masraf('2026-03-05', 1000, DB), masraf('2026-03-06', 500, DB), masraf('2026-03-07', 100)]);
+    expect(d.demirbas).toEqual({ adet: 2, tutar: T(1500, 2) });
+    expect(d.donem).toEqual({ toplam: T(100, 1), kirilim: [{ tur: 5, kod: 'ORN-KOD-1', tutar: T(100, 1) }], stokluMasraf: YOK });
+    expect(d.aylik[2].toplam).toEqual(T(100, 1));
+  });
+
+  it('kod kırpılır, harf büyüklüğü ve noktalı / noktasız i fark etmez; kart türü metin de gelse okunur', () => {
+    for (const ek of [{ cha_kasa_hizkod: ' demirbas ' }, { cha_kasa_hizkod: 'Demirbas' }, { cha_kasa_hizkod: 'DEMİRBAS' }, { cha_kasa_hizkod: 'demırbas' }, { ...DB, cha_kasa_hizmet: '5' }]) {
+      expect(gider([masraf('2026-03-05', 100, ek)]), JSON.stringify(ek)).toMatchObject({ demirbas: { adet: 1 }, donem: { toplam: T(0, 0) } });
+    }
+  });
+
+  it('başka kod ya da masraf kartı olmayan satır (hizmet kartı, türsüz) gider kalır', () => {
+    for (const ek of [{ cha_kasa_hizkod: 'DEMİRBAŞ' }, { cha_kasa_hizkod: 'DEMIRBAS-2' }, { cha_kasa_hizkod: 'ORN-DEMIRBAS' }, { ...DB, cha_kasa_hizmet: 3 }, { ...DB, cha_kasa_hizmet: null }]) {
+      expect(gider([masraf('2026-03-05', 100, ek)]), JSON.stringify(ek)).toMatchObject({ demirbas: YOK, donem: { toplam: T(100, 1) } });
+    }
+  });
+
+  it('dönem dışı demirbaş ne sayımda ne kendi ayının giderinde', () => {
+    const d = gider([masraf('2026-04-05', 100, DB)]);
+    expect(d.demirbas).toEqual(YOK);
+    expect(d.aylik[3].toplam).toEqual(T(0, 0));
+  });
+
+  it('sıra: cari dışı ve tarihsiz kendi sayımında; stok alışıyla aynı numara demirbaşı DEĞİŞTİRMEZ', () => {
+    expect(gider([masraf('2026-03-05', 100, { ...DB, cha_cari_cins: 4 })])).toMatchObject({ demirbas: YOK, cariDisi: { adet: 1 } });
+    expect(gider([masraf('', 100, DB)])).toMatchObject({ demirbas: YOK, tarihsiz: 1 });
+    expect(gider([masraf('2026-03-05', 100, { ...DB, ...A7 })], { hareketler: [alis('2026-03-01', 1, 10, no_('A', 7))] }))
+      .toMatchObject({ demirbas: { adet: 1, tutar: T(100, 1) }, donem: { toplam: T(0, 0), stokluMasraf: YOK } });
+  });
+
+  it('tutarı doğrulanamayan demirbaş sayılır, 0 yazılmaz; gider toplamını bilinmeyen yapmaz', () => {
+    const d = gider([masraf('2026-03-05', 100, { ...DB, cha_meblag: null }), masraf('2026-03-06', 40)]);
+    expect(d.demirbas).toEqual({ adet: 1, tutar: T(0, 0, 1) });
+    expect(d.donem.toplam).toEqual(T(40, 1));
+  });
+});
+
 describe('gider tutarı (GD3)', () => {
   const tek = (ek: Satir) => gider([masraf('2026-03-05', 100, ek)]).donem.toplam;
 

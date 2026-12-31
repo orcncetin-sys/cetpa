@@ -267,6 +267,7 @@ export default function GelirGiderTab({
         <div className="px-1 space-y-0.5 text-[10px] text-gray-500">
           <p data-kz-not>{k.kz_fifo_notu}</p>
           <p data-kz-not>{k.kz_gider_notu}</p>
+          {kar.demirbasNotu && <p data-kz-not>{k.kz_demirbas_notu(kar.demirbasNotu.adet, para(kar.demirbasNotu.tutar))}</p>}
           {kar.faturasizMaliyet !== null && <p data-kz-not>{k.kz_faturasiz_maliyet(para(kar.faturasizMaliyet))}</p>}
           {kar.iadeNotu && <p data-kz-not>{k.kz_iade_notu(kar.iadeNotu.satisIadesi, kar.iadeNotu.alisIadesi)}</p>}
         </div>

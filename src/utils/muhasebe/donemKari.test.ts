@@ -29,6 +29,7 @@ interface Secenek {
   aylikGider?: Record<number, Tutar>;
   tarihsiz?: number;
   cariDisi?: MikroGideri['cariDisi'];
+  demirbas?: MikroGideri['demirbas'];
   ayna?: Partial<KarZararYaniti['ayna']>;
 }
 const yanit = (s: Secenek = {}): KarZararYaniti => ({
@@ -46,6 +47,7 @@ const yanit = (s: Secenek = {}): KarZararYaniti => ({
     aylik: Array.from({ length: 12 }, (_, i) => ({ ay: i + 1, toplam: s.aylikGider?.[i + 1] ?? bos() })),
     tarihsiz: 0, ...(s.tarihsiz === undefined ? {} : { tarihsiz: s.tarihsiz }),
     cariDisi: s.cariDisi ?? { adet: 0, tutar: bos() },
+    demirbas: s.demirbas ?? { adet: 0, tutar: bos() },
   },
   ayna: { stokHareketSayisi: 3, cariHareketSayisi: 2, ...s.ayna },
 });
@@ -225,6 +227,24 @@ describe('sunucu durumu', () => {
       expect([d.durum, d.giderKirilimiDurumu]).toEqual(['yok', 'alinamadi']);
       expect(kodlar(d)).toEqual(sebep === 'aralik' ? ['gecersizAralik', 'tutarsizKayit'] : ['tutarsizKayit']);
     }
+  });
+});
+
+describe('demirbasNotu', () => {
+  it('adet + tutar; Gider, Net ve neden listesi değişmez', () => {
+    const d = kur({ demirbas: { adet: 2, tutar: tutar(1500, 2) } });
+    expect(d.demirbasNotu).toEqual({ adet: 2, tutar: 1500 });
+    expect([d.gider, d.net, d.nedenler]).toEqual([kur().gider, kur().net, []]);
+  });
+  it('biri bile doğrulanamıyorsa tutar NaN: kısmi toplam tam gibi verilmez', () => {
+    expect(kur({ demirbas: { adet: 2, tutar: tutar(1000, 1, 1) } }).demirbasNotu).toEqual({ adet: 2, tutar: NaN });
+  });
+  it('demirbaş yoksa, veri yokken ve alanı taşımayan (eski) yanıtta null', () => {
+    expect(kur().demirbasNotu).toBeNull();
+    expect(donemKari(ozet(), { tur: 'hata' }).demirbasNotu).toBeNull();
+    const eski = yanit();
+    Reflect.deleteProperty(eski.gider, 'demirbas');
+    expect(donemKari(ozet(), { tur: 'veri', yanit: eski }).demirbasNotu).toBeNull();
   });
 });
 

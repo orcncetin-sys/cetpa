@@ -21,6 +21,7 @@
  * ── MİKRO GİDERİ (GD1–GD5) ──
  * Masraf / hizmet alış faturaları (cari hareket, evrak tipi 0 + cinsi 8), KDV hariç. Mal alışı (cinsi 6) ve ödemeler gider değildir.
  * Stok alışıyla aynı evraktaki masraf gidere girmez (maliyeti katmandan gelir; çift sayılmaz). Doğrulanamayan tutar 0 DEĞİLDİR.
+ * GD6 — demirbaş alışı (masraf kartı `DEMIRBAS`) gider değildir: ayrıca sayılır (kullanıcı kararı 31.12.2026; amortisman hesaplanmaz).
  */
 import { bilinenSayi, toplaBilinen, type Tutar } from '../../utils/para.js';
 import { gunAnahtari } from '../../utils/zaman.js';
@@ -28,7 +29,7 @@ import { donemSuzgeci, type GgDonem } from '../../utils/muhasebe/gelirGider.js';
 import { faturaAnahtari, netCozumleri, satirMasrafi, type NetCozumleri } from '../../lib/stokFiyat.js';
 import { hareketSinifi, type HareketSinifi } from '../../lib/stokHareketSinifi.js';
 import { faturasizSeriMi } from '../../lib/faturasizSeri.js';
-import { alisEvraki, evrakKodu } from '../../lib/faturaEvrakKosulu.js';
+import { alisEvraki, anahtarKatla, evrakKodu } from '../../lib/faturaEvrakKosulu.js';
 import { baslikMatrahi } from '../../lib/faturaMatrahi.js';
 import { cozulmusSatirNeti, iadeyiDus, katmanlariBirlestir, yuvarla, type FifoKatmani } from './stokMaliyetDokumu.js';
 
@@ -508,6 +509,8 @@ export interface MikroGideri {
   tarihsiz: number;
   /** Seçili dönemin cari hesaba yazılmamış masraf satırları: gidere GİRMEZ, sessizce düşmesin diye sayılır. */
   cariDisi: GiderSayimi;
+  /** Seçili dönemin demirbaş alışları (GD6): gidere, kırılıma ve aylara GİRMEZ. */
+  demirbas: GiderSayimi;
 }
 export interface MikroGideriGirdisi {
   /** Stok hareketleri: yalnız stoklu masraf denetimi (GD2) için okunur. */
@@ -525,6 +528,11 @@ export const cariNumarasi = (h: CariSatir): string | null => {
   const sira = String(h.cha_evrakno_sira ?? '').trim();
   return sira ? `${String(h.cha_evrakno_seri ?? '').trim()}|${sira}` : null;
 };
+
+/** Mikro'da demirbaş alışlarının yazıldığı masraf kartının kodu, `anahtarKatla` biçiminde. */
+const DEMIRBAS_KARTI = 'demirbas';
+/** Demirbaş satırı: masraf kartı (`cha_kasa_hizmet` 5) + kart kodu. Aynı kodlu hizmet kartı (3) demirbaş DEĞİLDİR. */
+const demirbasSatiriMi = (h: CariSatir): boolean => sayi(h.cha_kasa_hizmet) === 5 && anahtarKatla(metin(h.cha_kasa_hizkod)) === DEMIRBAS_KARTI;
 
 /** KDV hariç masraf tutarı; doğrulanamıyorsa NaN (GD3: 0 yazılmaz). */
 function masrafTutari(h: CariSatir): number {
@@ -576,7 +584,7 @@ function giderKirilimi(satirlar: readonly CariSatir[]): GiderKirilimi[] {
 export function mikroGideri(g: MikroGideriGirdisi): MikroGideri {
   const stoklu = stokluNumaralar(g.hareketler, g.cariHareketler);
   const donemde = donemSuzgeci(g.donem);
-  const gider: CariSatir[] = [], stokluMasraf: CariSatir[] = [], cariDisi: CariSatir[] = [];
+  const gider: CariSatir[] = [], stokluMasraf: CariSatir[] = [], cariDisi: CariSatir[] = [], demirbas: CariSatir[] = [];
   const aylar: CariSatir[][] = Array.from({ length: 12 }, () => []);
   let tarihsiz = 0;
   for (const h of g.cariHareketler) {
@@ -587,6 +595,11 @@ export function mikroGideri(g: MikroGideriGirdisi): MikroGideri {
       continue;
     }
     if (gun === null) { tarihsiz++; continue; }
+    // Stoklu masraf denetiminden ÖNCE: açık kart kodu, fatura numarası benzerliğinden güçlüdür.
+    if (demirbasSatiriMi(h)) {
+      if (donemde(gun)) demirbas.push(h);
+      continue;
+    }
     const n = cariNumarasi(h);
     if (n !== null && stoklu.has(n)) {
       if (donemde(gun)) stokluMasraf.push(h);
@@ -600,5 +613,6 @@ export function mikroGideri(g: MikroGideriGirdisi): MikroGideri {
     aylik: aylar.map((satirlar, i) => ({ ay: i + 1, toplam: giderToplami(satirlar) })),
     tarihsiz,
     cariDisi: giderSayimi(cariDisi),
+    demirbas: giderSayimi(demirbas),
   };
 }

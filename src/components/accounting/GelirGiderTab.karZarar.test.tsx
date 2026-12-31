@@ -26,7 +26,7 @@ const kalem = (k: Partial<DonemKalemi> = {}): DonemKalemi => ({
   smm: 600, maliyetliSatisNeti: 1000, maliyetsizSatisNeti: 0, maliyetliSatir: 2, maliyetsizSatir: 0, netiBilinmeyenSatir: 0,
   maliyetsizSatisIadesi: 0, okunamayanSatir: 0, faturasiz: { maliyet: 0, satir: 0, maliyetsizSatir: 0 }, ...k,
 });
-interface Secenek { maliyet?: Partial<DonemKalemi>; gider?: Partial<MikroGideri['donem']>; tarihsiz?: number; cariDisi?: MikroGideri['cariDisi']; ayna?: Partial<KarZararYaniti['ayna']> }
+interface Secenek { maliyet?: Partial<DonemKalemi>; gider?: Partial<MikroGideri['donem']>; tarihsiz?: number; cariDisi?: MikroGideri['cariDisi']; demirbas?: MikroGideri['demirbas']; ayna?: Partial<KarZararYaniti['ayna']> }
 const veri = (s: Secenek = {}): SunucuDurumu => ({
   tur: 'veri',
   yanit: {
@@ -45,6 +45,7 @@ const veri = (s: Secenek = {}): SunucuDurumu => ({
       aylik: Array.from({ length: 12 }, (_, i) => ({ ay: i + 1, toplam: sifir() })),
       tarihsiz: 0, ...(s.tarihsiz === undefined ? {} : { tarihsiz: s.tarihsiz }),
       cariDisi: s.cariDisi ?? { adet: 0, tutar: sifir() },
+      demirbas: s.demirbas ?? { adet: 0, tutar: sifir() },
     },
     ayna: { stokHareketSayisi: 3, cariHareketSayisi: 2, ...s.ayna },
   },
@@ -219,6 +220,19 @@ describe('notlar (EK5) ve prop\'suz çizim (EK6)', () => {
     expect(notlar(ciz({ o, sunucu: veri({ maliyet: { faturasiz: { maliyet: 33, satir: 1, maliyetsizSatir: 0 } } }) }).c)).toEqual([
       ...KALICI, `Faturasız satışların maliyeti (${tl(33)}) kâra girmedi.`, '1 satış iadesi gelirden düşüldü; 1 alış iadesi gelire katılmadı.',
     ]);
+  });
+  it('demirbaş notu gri notlarda, seçili para biriminde; sarı neden listesine girmez; tutar bilinmiyorsa «—»', () => {
+    const demirbas = { adet: 13, tutar: tutar(1500, 13) };
+    const e = ciz({ sunucu: veri({ demirbas }) });
+    expect(notlar(e.c)).toEqual([...KALICI, `Demirbaş alımı, gidere girmez: 13 satır, ${tl(1500)} (KDV hariç).`]);
+    expect(e.nedenler()).toEqual([]);
+    cleanup();
+    const kurlar = { USD: 40 };
+    expect(notlar(ciz({ para: 'USD', kurlar, dil: 'en', sunucu: veri({ demirbas }) }).c)[2])
+      .toBe(`Fixed asset purchases, not an expense: 13 lines, ${formatInCurrency(1500, 'USD', kurlar)} (excl. VAT).`);
+    cleanup();
+    expect(notlar(ciz({ sunucu: veri({ demirbas: { adet: 2, tutar: tutar(1000, 1, 1) } }) }).c)[2])
+      .toBe('Demirbaş alımı, gidere girmez: 2 satır, — (KDV hariç).');
   });
   it('prop verilmezse üç kart, bugünkü alt yazı; not, neden ve yeni kart yok', () => {
     const e = ciz({ propsuz: true, o: ozet([satis(1000)], [giderFisi(50)]) });

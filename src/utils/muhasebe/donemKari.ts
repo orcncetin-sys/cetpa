@@ -14,7 +14,8 @@ import type { DonemKalemi, DonemMaliyeti, MikroGideri } from '../../server/rapor
 export interface KarZararYaniti {
   success: true;
   maliyet: DonemMaliyeti;
-  gider: MikroGideri;
+  /** `demirbas` yayın geçişinde (yeni ekran, eski sunucu) yanıtta olmayabilir. */
+  gider: Omit<MikroGideri, 'demirbas'> & Partial<Pick<MikroGideri, 'demirbas'>>;
   /** Aynadaki Mikro satır sayıları: boş ayna 0 maliyet / 0 gider sanılmasın. */
   ayna: { stokHareketSayisi: number; cariHareketSayisi: number };
 }
@@ -59,6 +60,8 @@ export interface DonemKari {
   nedenler: Neden[];
   faturasizMaliyet: number | null;
   iadeNotu: { satisIadesi: number; alisIadesi: number } | null;
+  /** Gidere girmeyen demirbaş alışları; biri bile doğrulanamıyorsa tutar NaN (kısmi toplam verilmez). */
+  demirbasNotu: { adet: number; tutar: number } | null;
 }
 
 /** `cha_kasa_hizmet`: 3 hizmet, 5 masraf kartı. */
@@ -130,6 +133,8 @@ export function donemKari(ozet: KarGirdisi, sunucu: SunucuDurumu): DonemKari {
     bilinenSatis = { tutar, marj: Math.round((tutar / k.maliyetliSatisNeti) * 1000) / 10 };
   }
 
+  const demirbas = yanit?.gider.demirbas;
+
   const aylik = ozet.aylik.map(a => {
     const mikro = yanit && cariVar ? yanit.gider.aylik.find(m => m.ay === a.ay) : undefined;
     return { ay: a.ay, gelir: a.gelir, gider: mikro ? tutarBirlestir(a.gider, mikro.toplam) : bilinmeyenGider() };
@@ -152,5 +157,6 @@ export function donemKari(ozet: KarGirdisi, sunucu: SunucuDurumu): DonemKari {
     iadeNotu: ozet.iadeDusulen > 0 || ozet.alisIadesiDisi > 0
       ? { satisIadesi: ozet.iadeDusulen, alisIadesi: ozet.alisIadesiDisi }
       : null,
+    demirbasNotu: demirbas && demirbas.adet > 0 ? { adet: demirbas.adet, tutar: tamTutar(demirbas.tutar) } : null,
   };
 }
