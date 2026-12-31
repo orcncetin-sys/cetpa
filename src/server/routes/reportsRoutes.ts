@@ -68,6 +68,21 @@ function kartSatirlari(kartlar: readonly KartKalemi[], stokKartlari: readonly Be
   });
 }
 
+/**
+ * Satış satırının müşterisi: satırın kendi cari kodu (cari cinsi 0 iken), yoksa fatura kimliğiyle bulunan TEK başlığın cari kodu,
+ * o da yoksa ''. Numarayla eşleme YAPILMAZ: iptal edilip aynı numarayla yeniden kesilen fatura yanlış müşteriye giderdi.
+ */
+function satirMusterisi(cariHareketler: readonly Belge[]): (h: Belge) => string {
+  const kimlikle = tekSatirlar(cariHareketler, h => kimlikAnahtari(h.cha_Guid));
+  return h => {
+    const kendi = metin(h.sth_cari_cinsi) === '0' ? metin(h.sth_cari_kodu) : '';
+    if (kendi) return kendi;
+    const kimlik = kimlikAnahtari(h.sth_fat_uid);
+    const baslik = kimlik ? kimlikle(kimlik) : undefined;
+    return baslik && cariSatiriMi(baslik) ? metin(baslik.cha_kod) : '';
+  };
+}
+
 /** server.ts'ten ihtiyac duyulan HER SEY - acik liste. */
 export interface ReportsRouteCtx {
   getAdminDb: () => AdminDbLike;
@@ -129,7 +144,7 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
    * hiçbir yere YAZILMAZ. Hesap saf çekirdekte: server/rapor/donemKarZarar.ts. `mikroFaturalar` başlıkları yalnız satır netinin hakemidir.
    * `ayna`: iki aynadaki Mikro satır sayısı — ekran boş aynayı 0 maliyet / 0 gider sanmasın.
    * `kart=1`: `maliyet`'e karta göre döküm eklenir (`kartlar`, `kartSayisi`, `kartlarKesildi`); ad / birim için çağıranın kiracısının
-   * stok kartları (`inventory`) yalnız bu istekte okunur.
+   * stok kartları (`inventory`) yalnız bu istekte okunur. Aynı istekte müşteri kırılımı da eklenir (`musteriler`; yalnız cari KODU döner).
    */
   app.get('/api/reports/donem-kar-zarar', C.requireAuth, C.requireCollectionAccess('mikroFaturalar', 'read'), C.requireCollectionAccess('mikroCariHareketler', 'read'), async (req: Request, res: Response) => {
     if (!C.getAdminDb()) return res.status(503).json({ success: false, error: 'Veritabanı kullanılamıyor.' });
@@ -159,6 +174,7 @@ export function reportsRoutes(app: Express, C: ReportsRouteCtx): void {
       const donem = { yil, ay, aralik };
       const maliyet = donemMaliyeti({
         hareketler, faturaToplamlari: faturaToplamlari(basliklar), faturaGunleri: faturaGunleriHaritasi(cariHareketler), donem, kartDokumu,
+        ...(kartDokumu ? { musteriKodu: satirMusterisi(cariHareketler) } : {}),
       });
       res.json({
         success: true,

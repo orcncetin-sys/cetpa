@@ -8,17 +8,18 @@ import { eslesir } from '../arama';
 import { kurCevir, type ExchangeRates } from '../currency';
 import { kurusaYuvarla, sayiSirala } from '../para';
 import type { AccountingT } from '../../i18n/accounting';
-import type { DonemKalemi, DonemMaliyeti, KartSatiri } from '../../server/rapor/donemKarZarar';
+import type { DonemKalemi, DonemMaliyeti, KartSatiri, MusteriKalemi } from '../../server/rapor/donemKarZarar';
 import type { KarZararYaniti } from './donemKari';
 
 /** Ucun `kart=1` isteğindeki başarılı yanıtı. */
 export type KartDokumuYaniti = Omit<KarZararYaniti, 'maliyet'> & {
+  /** `musteriler` yayın geçişinde (yeni ekran, eski sunucu) yanıtta olmayabilir. */
   maliyet: Omit<DonemMaliyeti, 'kartlar'> & { kartlar: KartSatiri[]; kartSayisi: number; kartlarKesildi: boolean };
 };
 export type KartDokumuDurumu =
   | { tur: 'yukleniyor' }
   | { tur: 'hata' }
-  | { tur: 'veri'; kartlar: KartSatiri[]; kartSayisi: number; kartlarKesildi: boolean; donem: DonemKalemi };
+  | { tur: 'veri'; kartlar: KartSatiri[]; kartSayisi: number; kartlarKesildi: boolean; donem: DonemKalemi; musteriler?: MusteriKalemi[] };
 export interface KartDokumuProp { acik: boolean; degistir(acik: boolean): void; durum: KartDokumuDurumu }
 
 export type KartNotu =
@@ -42,7 +43,7 @@ export interface KartGorunumu {
   notlar: KartNotu[];
 }
 export type SiralamaAnahtari = 'kod' | 'ad' | 'miktar' | 'net' | 'maliyet' | 'brut' | 'marj' | 'birimSatis' | 'birimMaliyet';
-export interface Siralama { anahtar: SiralamaAnahtari; azalan: boolean }
+export interface Siralama<A extends string = SiralamaAnahtari> { anahtar: A; azalan: boolean }
 
 /** Kuruşa yuvarlar; `+ 0` eksi sıfırı temizler. NaN kalır. */
 const kurus = (n: number): number => kurusaYuvarla(n) + 0;
@@ -70,16 +71,23 @@ export function kartSatirGorunumu(kart: KartSatiri): KartGorunumu {
   };
 }
 
-/** Aramaya uyan satırlar, istenen sırada; `siralama` yoksa sunucu sırası (eşitlikte de o sıra korunur). */
-export function satirlariSec(satirlar: readonly KartGorunumu[], arama: string, siralama: Siralama | null): KartGorunumu[] {
-  const uyan = satirlar.filter(s => eslesir(arama, s.kod, s.ad));
+/** Aramaya uyan satırlar, istenen sırada; `siralama` yoksa sunucu sırası (eşitlikte de o sıra korunur). `kod` ve `ad` metin, öbür anahtarlar sayıdır. */
+export function satirlariSec<A extends string = never, S extends { kod: string; ad: string; aramaMetni?: string } & Record<Exclude<A, 'kod' | 'ad'>, number>
+  = { kod: string; ad: string; aramaMetni?: string } & Record<Exclude<A, 'kod' | 'ad'>, number>>(
+  satirlar: readonly S[], arama: string, siralama: Siralama<A> | null,
+): S[] {
+  const uyan = satirlar.filter(s => eslesir(arama, s.kod, s.ad, s.aramaMetni));
   if (!siralama) return uyan;
   const { anahtar, azalan } = siralama;
   const yon = azalan ? -1 : 1;
   return uyan.sort((a, b) => {
-    if (anahtar !== 'kod' && anahtar !== 'ad') return sayiSirala(a[anahtar], b[anahtar], azalan);
-    const x = a[anahtar], y = b[anahtar];
-    // Adsız kart iki yönde de sonda.
+    if (anahtar !== 'kod' && anahtar !== 'ad') {
+      const sayisal = anahtar as string as Exclude<A, 'kod' | 'ad'>;
+      return sayiSirala(a[sayisal], b[sayisal], azalan);
+    }
+    const metin = anahtar as 'kod' | 'ad';
+    const x = a[metin], y = b[metin];
+    // Adsız satır iki yönde de sonda.
     if (!x || !y) return Number(!x) - Number(!y);
     return yon * x.localeCompare(y, 'tr');
   });
@@ -128,5 +136,45 @@ export function kartKatmanlariCsv(satirlar: readonly KartGorunumu[], b: CsvBirim
       // Kod ve ad dolu: dosya stok koduna göre süzülünce kalan maliyet kaybolmaz.
       ...(kart.digerKatman ? [[kod, ad, k.kd_tur_diger(kart.digerKatman.adet), '', '', '', '', '', '', para(kart.digerKatman.maliyet)]] : []),
     ]),
+  };
+}
+
+/** «Müşteriye göre» satırı. Sayılar maliyeti bilinen satışlardandır; bilinmiyorsa NaN. */
+export interface MusteriGorunumu {
+  musteri: MusteriKalemi;
+  kod: string;
+  /** Sıralama adı; kodu boş satırda boş (iki yönde de sonda). */
+  ad: string;
+  /** Müşteri hücresinin metni; aramada da taranır. */
+  aramaMetni: string;
+  fatura: number;
+  net: number;
+  maliyet: number;
+  brut: number;
+  marj: number;
+}
+export type MusteriAnahtari = 'ad' | 'fatura' | 'net' | 'maliyet' | 'brut' | 'marj';
+
+export function musteriSatirGorunumu(m: MusteriKalemi, adlar: ReadonlyMap<string, string> | undefined, adsiz: string): MusteriGorunumu {
+  const maliyetli = m.maliyetliSatir > 0 || m.smm !== 0 || m.maliyetliSatisNeti !== 0;
+  const net = maliyetli ? m.maliyetliSatisNeti : NaN;
+  const maliyet = maliyetli ? m.smm : NaN;
+  const brut = brutKar(net, maliyet);
+  const ad = m.kod ? adlar?.get(m.kod) ?? m.kod : '';
+  return {
+    musteri: m, kod: m.kod, ad, aramaMetni: ad || adsiz, fatura: m.faturaSayisi, net, maliyet, brut,
+    marj: net > 0 ? Math.round((brut / net) * 1000) / 10 : NaN,
+  };
+}
+
+/** Maliyetsiz pay marja katılmaz; yalnız son iki sütundadır. */
+export function musteriDokumuCsv(satirlar: readonly MusteriGorunumu[], b: CsvBirimi, k: AccountingT): CsvTablosu {
+  const para = paraHucresi(b);
+  const birimli = (ad: string) => `${ad} (${b.birim})`;
+  return {
+    basliklar: [k.kd_cari_kodu, k.kd_musteri, k.kd_fatura, birimli(k.kd_satis_neti), birimli(k.kd_maliyet), birimli(k.kd_brut_kar),
+      k.kd_marj, k.kd_maliyetsiz_satir_adedi, birimli(k.kd_maliyetsiz_satis_tutari)],
+    satirlar: satirlar.map(s => [s.kod, s.aramaMetni, s.fatura, para(s.net), para(s.maliyet), para(s.brut), sayiHucresi(s.marj),
+      s.musteri.maliyetsizSatir, para(s.musteri.maliyetsizSatisNeti)]),
   };
 }

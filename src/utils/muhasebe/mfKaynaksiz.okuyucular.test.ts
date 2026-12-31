@@ -1,7 +1,7 @@
 /**
  * mfKaynaksiz.okuyucular.test.ts: kaynaksız MF (Mikro'da aynı numarada satış faturası olmayan MF siparişi; sunucu işareti
  * `mfKaynaksiz`) ciro ve KDV okuyucularında SİPARİŞ TARAFINDAN sayılmaz (şartname «Mikro bağlantı B» B2 § 4.3, BH8 / BH13 / BH15 /
- * BH16; T-B2-5a … T-B2-5l, T-B2-6; MB1 hakem bulguları 0–2 ve okuyucu sayımı (4): T-B2-5m Bütçe, T-B2-5n P557, T-B2-5o pano; MB2 hakem
+ * BH16; T-B2-5a … T-B2-5k, T-B2-6; MB1 hakem bulguları 0–2 ve okuyucu sayımı (4): T-B2-5m Bütçe, T-B2-5n P557, T-B2-5o pano; MB2 hakem
  * bulguları 0 ve 2: T-B2-5p Pano P130 / P42, T-B2-5o pencere sayaçları). Her okuyucu kendi testini alır; girdide bir İŞARETLİ MF (325) ve bir İŞARETSİZ ikizsiz MF (400)
  * vardır: işaretli toplamda yok, not / sayaç adedi 1; işaretsiz bugünkü gibi sayılır (QH2-1 korunur).
  *
@@ -16,7 +16,7 @@ import { finansSiparisSayaclari } from './mikroCiro';
 import { ayKdvOnerisi } from './vergiTakvimiKdv';
 import { kdvBorcu } from './nakitBilanco';
 import { kdvAylikOzet } from './kdvAylik';
-import { satisTahmini, karMerkezleri, karMerkeziKaynaksizDisi } from './faturaTakipTahmin';
+import { satisTahmini } from './faturaTakipTahmin';
 import { mfKaynaksizNotu, mfKaynaksizSay, mfKaynaksizBirlestir } from './faturasizDisi';
 import { mikroFaturaDurumMetni, faturaKesilebilir, mikroyaFaturaGonderilebilir, siparisFaturaVar, faturaTakipFaturaVar } from '../siparisler/faturaDurumu';
 import { faturaTakipSiparisleri } from './faturalar';
@@ -155,15 +155,6 @@ describe('T-B2-5k · Satış tahmini (faturaTakipTahmin.satisTahmini, #11 / BH15
     const t = satisTahmini(GIRDI, BU_AY);
     expect(t.gecmis[t.gecmis.length - 1].toplam).toBe(1800);
     expect(t.kaynaksizDisi.adet).toBe(1);
-  });
-});
-
-describe('T-B2-5l · Kâr merkezi (faturaTakipTahmin.karMerkezleri, #12 / BH15)', () => {
-  it('işaretli MF gelire girmez; sayaç `karMerkeziKaynaksizDisi` 1', () => {
-    const k = karMerkezleri(GIRDI);
-    expect(k.map(x => [x.ad, x.adet, x.gelir.toplam])).toEqual([['B2B', 2, 1800]]);
-    expect(karMerkeziKaynaksizDisi(GIRDI).adet).toBe(1);
-    expect(karMerkeziKaynaksizDisi([{ ...ISARETLI, status: 'Cancelled' }]).adet).toBe(0);
   });
 });
 

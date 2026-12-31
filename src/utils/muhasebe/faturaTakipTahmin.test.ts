@@ -1,14 +1,12 @@
 /**
  * faturaTakipTahmin.test.ts — MuhasebePage Phase 564 (e-Fatura Takip) + 630 (Fatura Yaşlandırma) +
- * 565 (Satış Tahmini) + 566 (Kar Merkezi) hesap sözleşmesi. ÖNCE YAZILDI (Faz 3 1/n, 2026-09-13).
+ * 565 (Satış Tahmini) hesap sözleşmesi. ÖNCE YAZILDI (Faz 3 1/n, 2026-09-13).
  *
  * Sahte kesinlik siteleri (sayfa, yaklaşık satır):
  *   2776  `(li.price||0)*(li.quantity||1)`      → fiyatı/miktarı bilinmeyen kalem ₺0 / ×1 basılıyordu
  *   2819  `s+(o.totalPrice||0)` (totalUnpaid)    → tutarı bilinmeyen açık sipariş ₺0 "bekleyen" sayılıyordu
  *   2836  kova reduce `(o.totalPrice||0)`        → aynı, kova başına
  *   2857  ay cirosu `s+(o.totalPrice||0)`        → tahmin girdisi eksik ciroyla besleniyordu
- *   2946  `revenue += o.totalPrice || 0`          → kar merkezi geliri eksik
- *   2947  `(li.costPrice??0)*li.quantity`         → maliyeti bilinmeyen kalem ₺0 maliyet = %100 marj
  * Kural (CLAUDE.md): bilinmeyen tutar toplama GİRMEZ, SAYILIR; ekranda '—' + "N kayıt tutarsız".
  */
 import { describe, it, expect } from 'vitest';
@@ -17,8 +15,8 @@ import { satirTutari, ekranTutari } from '../para';
 import { siparisTutari } from '../siparis';
 import { kovaTutari } from './arYaslandirma';
 import {
-  faturaYaslandirma, satisTahmini, karMerkezleri, karMerkeziToplami, tahminTutari,
-  type YaslandirmaGirdisi, type TahminSiparisi, type KarSiparisi,
+  faturaYaslandirma, satisTahmini, tahminTutari,
+  type YaslandirmaGirdisi, type TahminSiparisi,
 } from './faturaTakipTahmin';
 
 // 13 Eylül 2026 08:00, yerel. Gün aritmetiği `new Date(y, m, d - n)` ile — DST/UTC kayması yok.
@@ -227,103 +225,6 @@ describe('satisTahmini — Phase 565 ağırlıklı hareketli ortalama + eğim', 
     expect(r.bilinen).toBe(0);
     expect(r.tahmin.map(t => t.deger)).toEqual([0, 0, 0]);
     expect(Number.isFinite(r.wma) && Number.isFinite(r.egim)).toBe(true);
-  });
-});
-
-// ── Phase 566: Kar Merkezi ──────────────────────────────────────────────────────────────────────
-const kar = (p: Partial<KarSiparisi>): KarSiparisi => ({ status: 'Confirmed', customerType: 'B2B', totalPrice: 1000, ...p });
-
-describe('karMerkezleri — Phase 566 kanal bazlı gelir/maliyet/marj', () => {
-  it('kanala göre gruplar; gelir, COGS (maliyet×miktar), brüt kar, marj; gelire göre azalan', () => {
-    const r = karMerkezleri([
-      kar({ customerType: 'B2B', totalPrice: 1000, lineItems: [{ name: 'Çimento 50kg', costPrice: 100, quantity: 5 }, { name: 'Demir Ø12', costPrice: 50, quantity: 4 }] }),
-      kar({ customerType: 'B2B', totalPrice: 500, lineItems: [{ name: 'Kireç', costPrice: 25, quantity: 2 }] }),
-      kar({ customerType: 'Perakende', totalPrice: 2000, lineItems: [{ name: 'Alçı', costPrice: 400, quantity: 1 }] }),
-    ]);
-    expect(r.map(m => m.ad)).toEqual(['Perakende', 'B2B']);
-    const b2b = r[1];
-    expect(b2b?.adet).toBe(2);
-    expect(b2b?.gelir).toEqual({ toplam: 1500, bilinen: 2, bilinmeyen: 0 });
-    expect(b2b?.maliyet).toEqual({ toplam: 750, bilinen: 3, bilinmeyen: 0 });
-    expect(b2b?.brutKar).toBe(750);
-    expect(b2b?.marj).toBeCloseTo(50, 6);
-    expect(r[0]?.marj).toBeCloseTo(80, 6);
-  });
-
-  it("customerType yoksa 'Diğer' (çağıran dil etiketini verir); iptal dışlanır; kalemsiz sipariş maliyet 0", () => {
-    const r = karMerkezleri([kar({ customerType: undefined }), kar({ customerType: '', totalPrice: 200 }), kar({ status: 'Cancelled', totalPrice: 9999 })], 'Diğer');
-    expect(r).toHaveLength(1);
-    expect(r[0]?.ad).toBe('Diğer');
-    expect(r[0]?.adet).toBe(2);
-    expect(r[0]?.gelir.toplam).toBe(1200);
-    expect(r[0]?.maliyet).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 0 });
-  });
-
-  it("geliri bilinmeyen sipariş: adete girer, gelire GİRMEZ, bilinmeyen sayılır; ekranTutari kısmi toplam basar (+ sayfa notu); brüt kâr/marj TÜRETİLMEZ", () => {
-    const r = karMerkezleri([kar({ totalPrice: 400 }), kar({ totalPrice: undefined }), kar({ totalPrice: null }), kar({ totalPrice: 'abc' })]);
-    expect(r[0]?.adet).toBe(4);
-    expect(r[0]?.gelir).toEqual({ toplam: 400, bilinen: 1, bilinmeyen: 3 });
-    expect(ekranTutari(r[0]?.gelir ?? { toplam: NaN, bilinen: 0, bilinmeyen: 0 })).toBe(400);
-    expect(r[0]?.brutKar).toBeNaN();     // 3 siparişin tutarı eksikken "₺400 brüt kâr" yanlış bir sayı olurdu
-    expect(r[0]?.marj).toBeNull();
-  });
-
-  it('maliyeti bilinmeyen kalem (costPrice yok / miktar yok): COGS\'a ₺0 girmez (eskiden %100 marj), maliyetBilinmeyen sayılır', () => {
-    const r = karMerkezleri([kar({ totalPrice: 1000, lineItems: [
-      { name: 'Çimento', costPrice: 100, quantity: 2 },
-      { name: 'Tuğla', quantity: 100 },
-      { name: 'Kum', costPrice: 30, quantity: undefined },
-      { name: 'Çakıl', costPrice: '', quantity: 3 },
-    ] })]);
-    expect(r[0]?.maliyet).toEqual({ toplam: 200, bilinen: 1, bilinmeyen: 3 });
-    expect(ekranTutari(r[0]?.maliyet ?? { toplam: NaN, bilinen: 0, bilinmeyen: 0 })).toBe(200);   // COGS hücresi kısmi + "3 kalem maliyetsiz"
-    expect(r[0]?.brutKar).toBeNaN();      // eksik maliyet = şişkin marj: %80 basılmaz (2026-09-14 hakem turu), '—'
-    expect(r[0]?.marj).toBeNull();
-  });
-
-  it("kalemlerin HİÇBİRİNİN maliyeti bilinmiyorsa COGS '—' (ekranTutari NaN), brüt kâr NaN, marj null", () => {
-    const r = karMerkezleri([kar({ totalPrice: 1000, lineItems: [{ name: 'Tuğla', quantity: 100 }, { name: 'Kum', costPrice: 30 }] })]);
-    expect(r[0]?.maliyet).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 2 });
-    expect(ekranTutari(r[0]?.maliyet ?? { toplam: NaN, bilinen: 0, bilinmeyen: 0 })).toBeNaN();
-    expect(r[0]?.brutKar).toBeNaN();
-    expect(r[0]?.marj).toBeNull();
-  });
-
-  it('bilinen geliri 0 ya da tamamı bilinmeyen kanal: marj null (eskiden %0,0 kırmızı); tamamı bilinmeyen gelir ekranda NaN', () => {
-    const r = karMerkezleri([kar({ totalPrice: undefined, customerType: 'Bayi' }), kar({ totalPrice: 0, customerType: 'Perakende' })]);
-    const bayi = r.find(m => m.ad === 'Bayi');
-    expect(bayi?.marj).toBeNull();
-    expect(bayi?.gelir).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 1 });
-    expect(ekranTutari(bayi?.gelir ?? { toplam: NaN, bilinen: 0, bilinmeyen: 0 })).toBeNaN();
-    expect(bayi?.brutKar).toBeNaN();
-    expect(r.find(m => m.ad === 'Perakende')?.marj).toBeNull();
-  });
-
-  it('boş liste → []', () => {
-    expect(karMerkezleri([])).toEqual([]);
-  });
-});
-
-describe('karMerkeziToplami — Phase 610 toplam satırı, kanal satırlarıyla aynı kural', () => {
-  const kanallar = karMerkezleri([
-    kar({ customerType: 'B2B', totalPrice: 1000, lineItems: [{ name: 'Çimento', costPrice: 100, quantity: 5 }] }),
-    kar({ customerType: 'Perakende', totalPrice: 500, lineItems: [{ name: 'Alçı', costPrice: 50, quantity: 2 }] }),
-  ]);
-  it('gelir/maliyet sayaçları birleşir, adet toplanır, brüt kâr ve marj toplamdan', () => {
-    const t = karMerkeziToplami(kanallar, 'Toplam');
-    expect(t).toMatchObject({ ad: 'Toplam', adet: 2, gelir: { toplam: 1500, bilinen: 2, bilinmeyen: 0 }, maliyet: { toplam: 600, bilinen: 2, bilinmeyen: 0 }, brutKar: 900 });
-    expect(t.marj).toBeCloseTo(60, 6);
-  });
-  it("bir kanalda tutarı bilinmeyen sipariş varsa toplam gelir kısmi (+ not), toplam brüt kâr/marj '—' (eskiden `totalRev>0 ? … : '0'`)", () => {
-    const t = karMerkeziToplami([...kanallar, ...karMerkezleri([kar({ customerType: 'Bayi', totalPrice: undefined })])]);
-    expect(t.gelir).toEqual({ toplam: 1500, bilinen: 2, bilinmeyen: 1 });
-    expect(ekranTutari(t.gelir)).toBe(1500);
-    expect(t.brutKar).toBeNaN();
-    expect(t.marj).toBeNull();
-    expect(t.adet).toBe(3);
-  });
-  it('kanal yoksa sıfır satır: gelir 0 gerçek 0, marj null (sıfıra bölme yok)', () => {
-    expect(karMerkeziToplami([])).toEqual({ ad: 'Toplam', adet: 0, gelir: { toplam: 0, bilinen: 0, bilinmeyen: 0 }, maliyet: { toplam: 0, bilinen: 0, bilinmeyen: 0 }, brutKar: 0, marj: null });
   });
 });
 

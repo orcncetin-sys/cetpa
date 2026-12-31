@@ -1,10 +1,14 @@
+import { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { TrendingUp, TrendingDown } from 'lucide-react';
 import { formatInCurrency, paraYaz } from '../../utils/currency';
 import { ekranTutari, sayiSirala } from '../../utils/para';
 import { cubukYuzdesi } from '../../utils/muhasebe/gelirGider';
 import { gunBasi } from '../../utils/zaman';
-import type { DonemKari, GiderSatiri, Neden } from '../../utils/muhasebe/donemKari';
+import type { DonemKari, GiderSatiri, Neden, SunucuDurumu } from '../../utils/muhasebe/donemKari';
+import { aylikKarlar, basabasNoktasi, gelirTahmini, marjYuzdesi, type KarSatiri } from '../../utils/muhasebe/karAnalizi';
+import { tahminTutari } from '../../utils/muhasebe/faturaTakipTahmin';
+import type { GgFis, GgMikroFatura } from '../../utils/muhasebe/gelirGider';
 import { formatTRY, type AccountingT } from './shared';
 import { dokumDonemAdi, type KartDokumuProp } from '../../utils/muhasebe/kartDokumu';
 import KartDokumuBolumu from './KartDokumuBolumu';
@@ -62,6 +66,190 @@ const giderSatiriAdi = (s: GiderSatiri, k: AccountingT): string =>
 type DrillDown = { title: string; rows: { label: string; value: string; sub?: string; badge?: string; badgeColor?: string }[]; total?: string };
 type MonthlyDatum = { month: string; gelir: number; gider: number };
 
+/** Kâr analizi bölümlerinin (ay ay tablo, başabaş, gelir tahmini) girdisi. */
+export interface KarAnaliziGirdisi {
+  fisler: readonly GgFis[];
+  faturalar: readonly GgMikroFatura[];
+  /** Seçili dönemin sunucu durumu. */
+  sunucu: SunucuDurumu;
+  /** Tablonun durumu: yeni istek sürerken aynı yılın son başarılı yanıtı. */
+  tabloSunucu: SunucuDurumu;
+  /** `ortalamaSatisFaturasi` (seçili dönem). */
+  ortalamaFatura: number;
+}
+
+/** Yüzde, bir hane; bilinmiyorsa «—». */
+const yuzdeYaz = (n: number, dil: string): string => {
+  if (!Number.isFinite(n)) return '—';
+  const yazi = n.toLocaleString(dil === 'en' ? 'en-US' : 'tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return dil === 'en' ? `${yazi}%` : `%${yazi}`;
+};
+
+interface BolumProps {
+  k: AccountingT;
+  currentLanguage: string;
+  para: (n: number) => string;
+}
+
+function AyAyTablosu({ analiz, yil, gun, MONTHS, seciliAy, aySec, k, currentLanguage, para }: BolumProps & {
+  analiz: KarAnaliziGirdisi; yil: number; gun: string; MONTHS: string[]; seciliAy: number | null; aySec: (ay: number) => void;
+}) {
+  const { fisler, faturalar, tabloSunucu } = analiz;
+  const { aylar, toplam } = useMemo(() => aylikKarlar(fisler, faturalar, tabloSunucu, yil, new Date(gun)), [fisler, faturalar, tabloSunucu, yil, gun]);
+  if (aylar.length === 0) return null;
+  /** Sunucuya bağlı hücre: yüklenirken «…», alınamadıysa «—». */
+  const bagli = (metin: string) => (tabloSunucu.tur === 'veri' ? metin : tabloSunucu.tur === 'yukleniyor' ? '…' : '—');
+  const sag = 'px-2 py-2 text-right whitespace-nowrap';
+  const hucreler = (s: KarSatiri) => (
+    <>
+      <td className={sag}>{para(s.gelir)}</td>
+      <td className={sag}>{bagli(para(s.maliyet))}</td>
+      <td className={`${sag} ${isaretRengi(s.brut)}`}>{bagli(para(s.brut))}</td>
+      <td className={sag}>{bagli(yuzdeYaz(s.marj, currentLanguage))}</td>
+      <td className={sag}>{bagli(para(s.gider))}</td>
+      <td className={`${sag} font-semibold ${isaretRengi(s.net)}`}>{bagli(para(s.net))}</td>
+      <td className={sag}>{bagli(yuzdeYaz(s.netMarj, currentLanguage))}</td>
+    </>
+  );
+  const sutunlar = [k.ka_ay, k.ka_gelir, k.ka_maliyet, k.ka_brut_kar, k.ka_brut_marj, k.ka_gider, k.ka_net, k.ka_net_marj];
+  return (
+    <div data-ay-ay className="apple-card p-4 space-y-2">
+      <h3 className="font-semibold text-gray-800 text-sm">{k.ka_ay_ay_baslik(yil)}</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead><tr>{sutunlar.map((b, i) => <th key={b} scope="col" className={`px-2 py-2 text-[10px] font-bold text-gray-500 ${i === 0 ? 'text-left' : 'text-right'}`}>{b}</th>)}</tr></thead>
+          <tbody>
+            {aylar.map(a => (
+              <tr key={a.ay} data-ay={a.ay} className="border-t border-gray-100">
+                <td className="px-2 py-2 text-left whitespace-nowrap">
+                  <button type="button" aria-current={seciliAy === a.ay ? 'true' : undefined} onClick={() => aySec(a.ay)}
+                    className={`hover:underline ${seciliAy === a.ay ? 'font-bold text-brand' : 'text-gray-700'}`}>{MONTHS[a.ay - 1]}</button>
+                  {a.kismi && <span className="text-amber-600">*</span>}
+                </td>
+                {hucreler(a)}
+              </tr>
+            ))}
+            <tr data-ay-toplam className="border-t-2 border-gray-200 font-semibold">
+              <th scope="row" className="px-2 py-2 text-left">{k.ka_toplam}{toplam.kismi && <span className="text-amber-600">*</span>}</th>
+              {hucreler(toplam)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {toplam.kismi && <p className="text-[10px] text-amber-600">{k.ka_eksik_notu}</p>}
+    </div>
+  );
+}
+
+function BasabasBolumu({ kar, ortalamaFatura, k, currentLanguage, para }: BolumProps & { kar: DonemKari; ortalamaFatura: number }) {
+  const b = basabasNoktasi(kar, ortalamaFatura);
+  const yukleniyor = kar.durum === 'yukleniyor';
+  const veri = !yukleniyor && b.tur === 'veri' ? b : null;
+  const kutular: [string, string, string][] = [
+    [k.ka_brut_marj, veri ? yuzdeYaz(veri.marj, currentLanguage) : '…', 'text-blue-600'],
+    [k.ka_gider, veri ? para(veri.gider) : '…', 'text-red-500'],
+    [k.ka_basabas_cirosu, veri ? para(veri.ciro) : '…', 'text-amber-600'],
+    [k.ka_guvenlik_marji, veri ? yuzdeYaz(veri.guvenlik, currentLanguage) : '…', veri && veri.guvenlik < 20 ? 'text-red-500' : 'text-emerald-600'],
+  ];
+  /** Çubuk ölçeği: başabaşın 1,5 katı ya da gerçekleşen gelir (büyük olan). `veri` iken ikisi de pozitif sayıdır. */
+  const olcek = veri ? Math.max(veri.ciro * 1.5, kar.gelir) : NaN;
+  const karBolgesi = veri !== null && kar.gelir >= veri.ciro;
+  const tekCumle = yukleniyor || b.tur === 'veri' ? null
+    : b.tur === 'bilinmiyor' ? k.ka_basabas_bilinmiyor : b.tur === 'marjYok' ? k.ka_basabas_marj_yok : k.ka_basabas_gider_yok;
+  return (
+    <div data-basabas className="apple-card p-4 space-y-3">
+      <h3 className="font-semibold text-gray-800 text-sm">{k.ka_basabas_baslik}</h3>
+      {tekCumle !== null ? <p className="text-xs text-gray-500">{tekCumle}</p> : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {kutular.map(([ad, deger, renk]) => (
+            <div key={ad} className="bg-gray-50 rounded-xl p-3 text-center">
+              <p className={`text-xl font-bold ${yukleniyor ? 'text-gray-400' : renk}`}>{deger}</p>
+              <p className="text-[10px] text-gray-500 mt-0.5 leading-tight">{ad}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      {veri && (
+        <div data-basabas-cubugu>
+          <div className="flex items-center justify-between text-xs mb-1.5">
+            <span className="text-gray-600">{k.ka_gerceklesen_basabas}</span>
+            <span className={`font-semibold ${karBolgesi ? 'text-emerald-600' : 'text-red-500'}`}>{karBolgesi ? k.ka_kar_bolgesinde : k.ka_zarar_bolgesinde}</span>
+          </div>
+          <div className="h-4 bg-gray-100 rounded-full overflow-hidden relative">
+            <div className="h-full bg-emerald-400 rounded-full transition-all" style={{ width: `${Math.min((kar.gelir / olcek) * 100, 100)}%` }} />
+            <div className="absolute top-0 bottom-0 w-0.5 bg-red-500" style={{ left: `${Math.min((veri.ciro / olcek) * 100, 100)}%` }} />
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-gray-500 mt-1">
+            <span>{para(0)}</span>
+            <span className="text-red-500">▲ {k.ka_basabas} {para(veri.ciro)}</span>
+            <span>{para(olcek)}</span>
+          </div>
+        </div>
+      )}
+      {veri && veri.adet !== null && <p className="text-xs text-gray-600">{k.ka_basabas_adet(veri.adet.toLocaleString(currentLanguage === 'en' ? 'en-US' : 'tr-TR'))}</p>}
+      <p className="text-[10px] text-gray-500">{k.ka_sabit_notu}</p>
+    </div>
+  );
+}
+
+function TahminBolumu({ analiz, gun, k, currentLanguage, para }: BolumProps & { analiz: KarAnaliziGirdisi; gun: string }) {
+  const { fisler, faturalar } = analiz;
+  const t = useMemo(() => gelirTahmini(fisler, faturalar, new Date(gun)), [fisler, faturalar, gun]);
+  const baslik = <h3 className="font-semibold text-gray-800 text-sm">{k.ka_tahmin_baslik}</h3>;
+  if (t.bilinen + t.bilinmeyen === 0) {
+    return <div data-tahmin className="apple-card p-4 space-y-2">{baslik}<p className="text-xs text-gray-500">{k.ka_tahmin_bos}</p></div>;
+  }
+  const ayEtiketi = (d: Date) => d.toLocaleString(currentLanguage === 'en' ? 'en-US' : 'tr-TR', { month: 'short', year: '2-digit' });
+  const enBuyuk = Math.max(1, ...t.gecmis.map(a => a.toplam), ...t.tahmin.map(f => f.ust));
+  /** Çubuk yüksekliği (piksel); eksi ay 0 yüksekliktedir, tutarı altında yazılır. */
+  const boy = (v: number) => `${Math.max(0, (v / enBuyuk) * 90)}px`;
+  const deger = (v: number) => para(tahminTutari(t, v));
+  return (
+    <div data-tahmin className="apple-card p-4 space-y-3">
+      {baslik}
+      <div className="flex items-end gap-1">
+        {t.gecmis.map(a => (
+          <div key={a.anahtar} data-gecmis={a.anahtar} className="flex-1 flex flex-col items-center gap-0.5">
+            <div data-cubuk className="w-full bg-blue-100 rounded-t" style={{ height: boy(a.toplam), minHeight: a.toplam > 0 ? 2 : 0 }} />
+            {a.toplam < 0 && <span className="text-[9px] text-red-500">{para(a.toplam)}</span>}
+            <span className="text-[8px] text-gray-400 whitespace-nowrap">{ayEtiketi(a.ay)}</span>
+          </div>
+        ))}
+        <div className="w-px bg-gray-300 self-stretch mx-1" />
+        {t.tahmin.map(f => (
+          <div key={f.anahtar} data-tahmin-cubugu={f.anahtar} className="flex-1 flex flex-col items-center gap-0.5">
+            <div className="w-full bg-emerald-100 rounded-t relative" style={{ height: boy(f.ust) }}>
+              <div data-cubuk className="absolute bottom-0 left-0 right-0 bg-emerald-400 rounded-t" style={{ height: f.ust > 0 ? `${(f.deger / f.ust) * 100}%` : '0%' }} />
+            </div>
+            <span className="text-[8px] text-emerald-600 font-bold whitespace-nowrap">{ayEtiketi(f.ay)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center gap-4 text-xs text-gray-500">
+        <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-blue-100 inline-block" />{k.ka_gerceklesen}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-emerald-400 inline-block" />{k.ka_tahmin}</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-emerald-100 inline-block" />{k.ka_aralik}</span>
+      </div>
+      <div className="space-y-2">
+        {t.tahmin.map(f => (
+          <div key={f.anahtar} data-tahmin-satiri={f.anahtar} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
+            <span className="text-sm font-semibold text-gray-700">{ayEtiketi(f.ay)}</span>
+            <div className="flex items-center gap-4 text-xs">
+              <span className="text-gray-400">{deger(f.alt)} – {deger(f.ust)}</span>
+              <span className="font-bold text-emerald-700">{deger(f.deger)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10px] text-gray-500">
+        {k.ka_tahmin_notu}
+        {t.bilinmeyen > 0 && ` ${t.bilinen > 0 ? k.ka_tahmin_eksik(t.bilinmeyen) : k.ka_tahmin_yapilamadi(t.bilinmeyen)}`}
+        {t.tarihsiz > 0 && ` ${k.ka_tahmin_tarihsiz(t.tarihsiz)}`}
+      </p>
+    </div>
+  );
+}
+
 interface GelirGiderTabProps {
   t: AccountingT;
   currentLanguage: string;
@@ -100,6 +288,10 @@ interface GelirGiderTabProps {
   dokum?: KartDokumuProp;
   /** Döküm ayrıntısındaki evrak numarasından fatura penceresi. */
   onEvrakAc?: EvrakAc;
+  /** Ay ay tablo, başabaş ve gelir tahmini. Verilmezse bölümler çizilmez. */
+  analiz?: KarAnaliziGirdisi;
+  /** «Müşteriye göre» dökümünün cari adları. */
+  cariAdMap?: ReadonlyMap<string, string>;
 }
 
 export default function GelirGiderTab({
@@ -107,12 +299,17 @@ export default function GelirGiderTab({
   gelirDateFrom, setGelirDateFrom, gelirDateTo, setGelirDateTo, gelirUseRange, setGelirUseRange,
   gelirCurrency, setGelirCurrency, exchangeRates, setDrillDown,
   gelirBreakdown, giderBreakdown, toplamGelir, toplamGider, netKar, monthlyData, maxChartVal,
-  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar, dokum, onEvrakAc,
+  gelirTutarsiz, giderTutarsiz, tarihsiz, faturasizNotu, kar, dokum, onEvrakAc, analiz, cariAdMap,
 }: GelirGiderTabProps) {
   const k = ac(currentLanguage);
   const para = (n: number): string => formatInCurrency(n, gelirCurrency, exchangeRates);
   /** Sunucuya bağlı kartın metni: yüklenirken «…». */
   const bagli = (n: number): string => (kar?.durum === 'yukleniyor' ? '…' : para(n));
+  /** Seçili dönemin marjı (ay ya da aralık); bilinmiyorsa satır çizilmez. */
+  const marjSatiri = (ad: string, tutar: number) => {
+    const marj = kar ? marjYuzdesi(tutar, kar.gelir) : NaN;
+    return Number.isFinite(marj) && <p data-marj className="text-[10px] text-gray-500">{ad} {yuzdeYaz(marj, currentLanguage)}</p>;
+  };
   const giderDegeri = kar ? kar.gider : toplamGider;
   const netDegeri = kar ? kar.net : netKar;
   const giderNotAdedi = kar ? kar.giderTutarsiz : giderTutarsiz;
@@ -124,6 +321,14 @@ export default function GelirGiderTab({
   const giderDurumu = kar?.giderKirilimiDurumu ?? null;
   const giderDurumMetni = giderDurumu === null ? null
     : giderDurumu === 'yukleniyor' ? k.kz_tablo_yukleniyor : giderDurumu === 'cariYok' ? k.kz_cari_aynasi_bos : k.kz_tablo_alinamadi;
+  // Kâr analizi: yetki yokken hiçbiri, geçersiz yılda ay ay tablo ve başabaş çizilmez; tahmin sunucuya bağlı değildir.
+  const sebep = analiz?.sunucu.tur === 'yok' ? analiz.sunucu.sebep : null;
+  const analizGirdisi = sebep === 'yetki' ? undefined : analiz;
+  const donemliGirdi = sebep === 'yil' ? undefined : analizGirdisi;
+  const gun = new Date().toDateString();
+  const aralikModu = gelirUseRange && !!gelirDateFrom && !!gelirDateTo;
+  /** Dönem seçicisiyle aynı yol. */
+  const aySec = (ay: number) => { setGelirMonth(ay); setGelirUseRange(false); };
   // NaN net ("bir kayıt bile bilinmiyor") `netKar >= 0` kıyasında false döner ve eskiden
   // sessizce 'Zarar' rozeti + kırmızı basardı; nötr gri + '—' + not için ayrı bayrak.
   const netBilinmiyor = !Number.isFinite(netDegeri);
@@ -227,6 +432,7 @@ export default function GelirGiderTab({
           <div data-kart="brut" className="apple-card p-4">
             <span className="block text-xs text-gray-500 font-medium mb-1">{k.kz_brut_kar}</span>
             <div data-deger className={`text-2xl font-bold ${isaretRengi(kar.brut)}`}>{bagli(kar.brut)}</div>
+            {marjSatiri(k.ka_brut_marj, kar.brut)}
             {kar.bilinenSatis && (
               <p className="text-[10px] text-gray-500">{k.kz_bilinen_satis(para(kar.bilinenSatis.tutar),
                 kar.bilinenSatis.marj.toLocaleString(currentLanguage === 'en' ? 'en-US' : 'tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}</p>
@@ -254,6 +460,7 @@ export default function GelirGiderTab({
           <div data-deger className={`text-2xl font-bold ${isaretRengi(netDegeri)}`}>
             {bagli(netDegeri)}
           </div>
+          {marjSatiri(k.ka_net_marj, netDegeri)}
           {!kar && netBilinmiyor && <p className="text-[10px] text-amber-600">{k.net_hesaplanamadi_tutarsiz_kayit_var}</p>}
           <div className="text-[10px] text-gray-300 mt-1 group-hover:text-gray-400 transition-colors">{oc(currentLanguage).detay_icin_tikla}</div>
         </button>
@@ -274,7 +481,7 @@ export default function GelirGiderTab({
       )}
       {dokum && (
         <KartDokumuBolumu dokum={dokum} currentLanguage={currentLanguage} paraBirimi={gelirCurrency} exchangeRates={exchangeRates}
-          onEvrakAc={onEvrakAc} donemAdi={dokumDonemAdi(gelirYear, gelirMonth, gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null)} />
+          onEvrakAc={onEvrakAc} cariAdMap={cariAdMap} donemAdi={dokumDonemAdi(gelirYear, gelirMonth, gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null)} />
       )}
       {/* Bar Chart */}
       <div className="apple-card p-4">
@@ -317,6 +524,10 @@ export default function GelirGiderTab({
           </div>
         </div>
       </div>
+      {donemliGirdi && (
+        <AyAyTablosu analiz={donemliGirdi} yil={gelirYear} gun={gun} MONTHS={MONTHS} seciliAy={aralikModu ? null : gelirMonth} aySec={aySec}
+          k={k} currentLanguage={currentLanguage} para={para} />
+      )}
       {/* Breakdown Tables */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
@@ -349,6 +560,8 @@ export default function GelirGiderTab({
           </div>
         </div>
       </div>
+      {donemliGirdi && kar && <BasabasBolumu kar={kar} ortalamaFatura={donemliGirdi.ortalamaFatura} k={k} currentLanguage={currentLanguage} para={para} />}
+      {analizGirdisi && <TahminBolumu analiz={analizGirdisi} gun={gun} k={k} currentLanguage={currentLanguage} para={para} />}
     </motion.div>
   );
 }

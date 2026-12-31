@@ -65,7 +65,8 @@ export function ekranTutari(t: Tutar): number {
  * TÜRETME kapısı — ekran sözleşmesi DEĞİL: fark/net/oran/marj/özkaynak gibi BAŞKA bir sayıya girecek toplam.
  * Bir kayıt bile bilinmiyorsa NaN: "kısmi giriş − tam çıkış" bir net değil, bilinmeyen kadar yanlış bir sayıdır;
  * ekran '—' basar, not "N kayıt tutarsız" der. Boş liste gerçek 0 (hareketsiz ay). 2026-09-14 hakem turu:
- * karMerkezleri/nakitBilanco/babsKdvAnaliz/bankaMutabakat kısmi toplamdan türetiyordu — dördü buna bağlandı.
+ * kâr merkezi hesabı (31.12.2026'da kalktı), nakitBilanco, babsKdvAnaliz ve bankaMutabakat kısmi toplamdan
+ * türetiyordu — dördü buna bağlandı.
  */
 export function tamTutar(t: Tutar): number {
   return t.bilinmeyen === 0 ? t.toplam : NaN;
@@ -125,8 +126,8 @@ export interface MaliyetliSatir { costPrice?: unknown; quantity?: unknown }
 export interface MaliyetliSiparis { lineItems?: readonly MaliyetliSatir[] | null }
 
 /**
- * Siparişin satır maliyeti (Σ costPrice × quantity) — COGS'un TEK KAYNAĞI (finansalOranlar Phase 132,
- * karZarar Phase 143 + Başabaş aynı siparişe aynı cevabı verir). Herhangi bir satır bilinmiyorsa ya da
+ * Siparişin satır maliyeti (Σ costPrice × quantity) — COGS'un TEK KAYNAĞI (finansalOranlar Phase 132
+ * ile karZarar `ayKarZarar` aynı siparişe aynı cevabı verir). Herhangi bir satır bilinmiyorsa ya da
  * satır hiç yoksa NaN: "satırsız sipariş 0 maliyetli" demek gelirin tamamını kâr saymaktır (Mikro
  * türetmesi %100 brüt marj basıyordu); kısmi toplam da sahte kesinliktir.
  * Kullanım: `toplaBilinen(siparisler, siparisMaliyeti)` → sipariş SAYILIR (kalem değil).

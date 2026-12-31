@@ -16,7 +16,8 @@
  *
  * ── KARTA GÖRE DÖKÜM (KD1–KD5; `kartDokumu`) ──
  * Aynı hesap stok kartı bazında da verilir: kartın kovası dönem kovasıyla aynı yazıcıdan (`satisYaz`) beslenir; kart, tükettiği giriş
- * katmanlarını ve en düşük kârlı satışlarını taşır. Faturasız satış dökümde yer almaz.
+ * katmanlarını ve en düşük kârlı satışlarını taşır. Faturasız satış dökümde yer almaz. `musteriKodu` de verilirse aynı olaylar müşteri
+ * kovasına da yazılır (`musteriler`).
  *
  * ── MİKRO GİDERİ (GD1–GD5) ──
  * Masraf / hizmet alış faturaları (cari hareket, evrak tipi 0 + cinsi 8), KDV hariç. Mal alışı (cinsi 6) ve ödemeler gider değildir.
@@ -71,6 +72,8 @@ export interface DonemMaliyetiGirdisi {
   donem: GgDonem;
   /** `true` ise çıktıya karta göre döküm (`kartlar`, `kartSayisi`, `kartlarKesildi`) eklenir. */
   kartDokumu?: boolean;
+  /** Satış / satış iadesi satırının müşteri kodu (bulunamazsa ''). `kartDokumu` ile birlikte verilince `musteriler` eklenir. */
+  musteriKodu?: (satir: Record<string, unknown>) => string;
 }
 export interface DonemMaliyeti {
   donem: DonemKalemi;
@@ -81,6 +84,22 @@ export interface DonemMaliyeti {
   /** Kesilmeden önceki kart sayısı. */
   kartSayisi?: number;
   kartlarKesildi?: boolean;
+  /** Yalnız `kartDokumu` + `musteriKodu` istenince; KESİLMEZ (toplamı `donem`dir). */
+  musteriler?: MusteriKalemi[];
+}
+
+export interface MusteriKalemi {
+  /** Cari kodu; müşterisi bulunamayan satışlarda boş. */
+  kod: string;
+  /** Farklı satış evrakı (yıl + seri + sıra); iade ve sırası boş satır sayılmaz. */
+  faturaSayisi: number;
+  smm: number;
+  maliyetliSatisNeti: number;
+  maliyetsizSatisNeti: number;
+  maliyetliSatir: number;
+  maliyetsizSatir: number;
+  netiBilinmeyenSatir: number;
+  maliyetsizSatisIadesi: number;
 }
 
 /** Maliyeti yazılan satışların bir giriş evrakından tükettiği toplam. */
@@ -407,15 +426,42 @@ function kartKalemi(kod: string, kapali: boolean, kova: KartKovasi): KartKalemi 
   };
 }
 
-/** Önce maliyeti bilinen satışı olan kartlar (brüt kâr artan), sonra kalanlar (maliyetsiz satış neti azalan); eşitlikte kod. */
-function kartSirasi(a: KartKalemi, b: KartKalemi): number {
-  const maliyetli = (k: KartKalemi): boolean => k.maliyetliSatir > 0 || k.smm !== 0 || k.maliyetliSatisNeti !== 0 || k.maliyetliMiktar !== 0;
+/** Sıranın okuduğu alanlar: kart ve müşteri dökümünde ortak (müşteride miktar yoktur). */
+type SiraKalemi = Pick<KartKalemi, 'kod' | 'smm' | 'maliyetliSatisNeti' | 'maliyetsizSatisNeti' | 'maliyetliSatir'>
+  & Partial<Pick<KartKalemi, 'maliyetliMiktar'>>;
+
+/** Önce maliyeti bilinen satışı olan kalemler (brüt kâr artan), sonra kalanlar (maliyetsiz satış neti azalan); eşitlikte kod. */
+function kartSirasi(a: SiraKalemi, b: SiraKalemi): number {
+  const maliyetli = (k: SiraKalemi): boolean =>
+    k.maliyetliSatir > 0 || k.smm !== 0 || k.maliyetliSatisNeti !== 0 || (k.maliyetliMiktar !== undefined && k.maliyetliMiktar !== 0);
   const x = maliyetli(a);
   if (x !== maliyetli(b)) return x ? -1 : 1;
   const fark = x
     ? para(a.maliyetliSatisNeti - a.smm) - para(b.maliyetliSatisNeti - b.smm)
     : b.maliyetsizSatisNeti - a.maliyetsizSatisNeti;
   return fark || kodSirasi(a.kod, b.kod);
+}
+
+// ── Müşteriye göre döküm (menü grup 3, MG5) ──
+
+interface MusteriKovasi { kalem: DonemKalemi; evraklar: Set<string> }
+
+/** Kartın kovasına giren olayı müşterinin kovasına da yazar (aynı yazıcı: `satisYaz`). */
+function musteriyeYaz(kovalar: Map<string, MusteriKovasi>, kod: string, o: Olay, maliyet: number | null): void {
+  const kova = kovalar.get(kod) ?? { kalem: bosKalem(), evraklar: new Set<string>() };
+  kovalar.set(kod, kova);
+  satisYaz(kova.kalem, o, maliyet);
+  if (o.sinif === 'satis' && o.sira) kova.evraklar.add(JSON.stringify([o.gun.slice(0, 4), o.seri, o.sira]));
+}
+
+function musteriKalemi(kod: string, kova: MusteriKovasi): MusteriKalemi {
+  const k = yuvarlanmis(kova.kalem);
+  return {
+    kod, faturaSayisi: kova.evraklar.size,
+    smm: k.smm, maliyetliSatisNeti: k.maliyetliSatisNeti, maliyetsizSatisNeti: k.maliyetsizSatisNeti,
+    maliyetliSatir: k.maliyetliSatir, maliyetsizSatir: k.maliyetsizSatir, netiBilinmeyenSatir: k.netiBilinmeyenSatir,
+    maliyetsizSatisIadesi: k.maliyetsizSatisIadesi,
+  };
 }
 
 /** Seçili dönemin ve seçili YILIN 12 ayının satılan mal maliyeti (FIFO). Girdi değiştirilmez. */
@@ -437,6 +483,8 @@ export function donemMaliyeti(g: DonemMaliyetiGirdisi): DonemMaliyeti {
   const cozum = netCozumleri(g.hareketler, g.faturaToplamlari ? { faturaToplamlari: g.faturaToplamlari } : undefined);
   const kartlar = kartlaraAyir(g.hareketler, cozum, sayaclar, kalemleri, g.faturaGunleri);
   const dokum: KartKalemi[] = [];
+  const musteriKodu = g.kartDokumu ? g.musteriKodu : undefined;
+  const musteriKovalari = new Map<string, MusteriKovasi>();
   // Kartlar sabit sırayla işlenir: kesirli toplamlar girdi sırasına bağlı kalmaz.
   for (const [kod, kart] of [...kartlar].sort((a, b) => kodSirasi(a[0], b[0]))) {
     if (kart.kapali) sayaclar.kapaliKart++;
@@ -444,7 +492,10 @@ export function donemMaliyeti(g: DonemMaliyetiGirdisi): DonemMaliyeti {
     kartiIsle(kart, sayaclar, (o, maliyet, parcalar) => {
       for (const k of kalemleri(o.gun)) satisYaz(k, o, maliyet);
       // Kart dökümü yalnız SEÇİLİ DÖNEMİ alır (`kalemleri` yılın ayını da döndürür); faturasız satış girmez.
-      if (g.kartDokumu && donemde(o.gun) && !faturasizSeriMi(o.seri)) kartaYaz(kova ??= bosKova(), o, maliyet, parcalar);
+      if (g.kartDokumu && donemde(o.gun) && !faturasizSeriMi(o.seri)) {
+        kartaYaz(kova ??= bosKova(), o, maliyet, parcalar);
+        if (musteriKodu) musteriyeYaz(musteriKovalari, musteriKodu(o.satir), o, maliyet);
+      }
     });
     if (kova) dokum.push(kartKalemi(kod, kart.kapali, kova));
   }
@@ -453,6 +504,7 @@ export function donemMaliyeti(g: DonemMaliyetiGirdisi): DonemMaliyeti {
     ...(g.kartDokumu
       ? { kartlar: dokum.sort(kartSirasi).slice(0, KART_SINIRI), kartSayisi: dokum.length, kartlarKesildi: dokum.length > KART_SINIRI }
       : {}),
+    ...(musteriKodu ? { musteriler: [...musteriKovalari].map(([kod, kova]) => musteriKalemi(kod, kova)).sort(kartSirasi) } : {}),
   };
 }
 

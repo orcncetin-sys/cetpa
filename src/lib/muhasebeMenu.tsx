@@ -19,7 +19,7 @@ import {
   FileText, Link as LinkIcon, Palette, Building2, BookOpen, ArrowUpDown,
   Landmark, CreditCard, Wallet, Calculator, BarChart3, ShoppingCart, Users,
   Truck, Package, Home, ArrowRightLeft, FileUp, FileDown, Layers, Briefcase,
-  Scale, TrendingUp, Activity, Receipt, PieChart, RefreshCw, Percent, Bell,
+  Scale, Activity, Receipt, PieChart, RefreshCw, Percent, Bell,
   Building, CalendarDays, GitCompare, Repeat, Network, LineChart, FileCheck2, Coins,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -76,7 +76,6 @@ export const MUHASEBE_MENU: MuhasebeMenuItem[] = [
 
   // ── Rapor / analiz ekranları (MuhasebePage muhasebeTab) ─────────────────────
   { id: 'bilanco',          tr: 'Bilanço',             en: 'Balance Sheet',   icon: Scale,         target: M('bilanco') },
-  { id: 'pnl',              tr: 'P & L',               en: 'P & L',           icon: TrendingUp,    target: M('pnl') },
   { id: 'nakit-akis',       tr: 'Nakit Akışı',         en: 'Cash Flow',       icon: Wallet,        target: M('nakit-akis') },
   { id: 'cari',             tr: 'Cari Hesap',          en: 'Acct Statement',  icon: FileText,      target: M('cari') },
   { id: 'ar-aging',         tr: 'AR Yaşlandırma',      en: 'AR Aging',        icon: Users,         target: M('ar-aging') },

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { mutabakatSatirlari, mutabakatDurumu, mutabakatOzeti, masrafOzeti } from '../utils/muhasebe/mutabakatMasraf';
 import { finansalOranlar, cariBakiyeToplamlari } from '../utils/muhasebe/finansalOranlar';
 import { arYaslandirma, toplamAlacak, kovaTutari, gecikmisSiparisler, KOVA_ADLARI, type KovaAdi } from '../utils/muhasebe/arYaslandirma';
-import { faturaYaslandirma, satisTahmini, karMerkezleri, karMerkeziToplami, karMerkeziKaynaksizDisi, tahminTutari } from '../utils/muhasebe/faturaTakipTahmin';
+import { faturaYaslandirma } from '../utils/muhasebe/faturaTakipTahmin';
 import { bankaMutabakati, bankaBakiyesiOku, odemeEslestir, odenmemisFaturalar, eslestirmeOzeti, tutariBilinmeyenFaturaSayisi } from '../utils/muhasebe/bankaMutabakat';
 import { kdvKaydiMi, kdvAylikOzet } from '../utils/muhasebe/kdvAylik';
 import { motion } from 'motion/react';
@@ -11,7 +11,7 @@ import BankBalanceReport from '../components/BankBalanceReport';
 import {
   Calculator, Building2, BarChart3, CreditCard, Users, Activity, TrendingUp, Wallet, FileText, Receipt,
   CheckCircle2, RefreshCw, Plus, AlertCircle, AlertTriangle,
-  TrendingDown, X, Edit2, Trash2, Upload, Calendar, Scale, Globe, Tag,
+  TrendingDown, X, Edit2, Trash2, Upload, Calendar, Scale, Tag,
 } from 'lucide-react';
 import { db } from '../firebase';
 import { doc, setDoc, addDoc, collection, updateDoc, deleteDoc, serverTimestamp, onSnapshot } from '../lib/dbClient';
@@ -24,7 +24,6 @@ import { bilinenSayi, satirTutari, ekranTutari } from '../utils/para';
 import { nakitAkisi, dovizTopla, ticariAlacak, stokDegeri, duranVarlik, ticariBorc, kdvBorcu, bilanco } from '../utils/muhasebe/nakitBilanco';
 import { paraYaz, tlYaz, kisaTutar, kurFarki } from '../utils/currency';
 import { babsFormu, ciroTemeli, senaryoProjeksiyonu, kdvAnalizi, type BabsFormu } from '../utils/muhasebe/babsKdvAnaliz';
-import { sonAylarKarZarar, karZararOzeti, cubukYuzdeleri, basabas, kurEtiketi } from '../utils/muhasebe/karZarar';
 import { MUHASEBE_MENU } from '../lib/muhasebeMenu';
 import { APP_ROLES, isAllowed } from '../lib/rbac';
 import TahsilatHatirlatmaKutusu from '../components/muhasebe/TahsilatHatirlatmaKutusu';
@@ -36,7 +35,7 @@ import { faturaTipiEtiketi, satinAlmaDurumMetni, SATIN_ALMA_DURUM_RENGI } from '
 import { acikTaahhut, gorunenDurum } from '../lib/satinAlmaDurumu';
 import { teslimatAdresiMetni } from '../utils/siparisler/teslimatAdresi';
 import { faturaTakipFaturaVar, mikroFaturaDurumMetni } from '../utils/siparisler/faturaDurumu';
-import { zamanDate, zamanMs, gunAnahtari, gunBasi, bugunAnahtari, tarihYaz, sonGuncellemeMs } from '../utils/zaman';
+import { zamanMs, gunAnahtari, gunBasi, bugunAnahtari, tarihYaz, sonGuncellemeMs } from '../utils/zaman';
 import BakiyeDamgasi from '../components/ortak/BakiyeDamgasi';
 import { cariHareketleri, cariOzet, krediLimiti, krediKullanimi, onayBekleyenler } from '../utils/muhasebe/cariEkstreOnay';
 import { butceGercekOzeti } from '../utils/muhasebe/butceGercek';
@@ -72,7 +71,7 @@ const FxInput = ({ value, onChange, w = 'w-28' }: { value: number; onChange: (v:
 
 type BudgetEntry = { dept: string; budgetTRY: number };
 
-type MuhasebeTab = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+type MuhasebeTab = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
 
 interface Props {
   currentLanguage: 'tr' | 'en';
@@ -161,8 +160,6 @@ interface Props {
   p560ApprovalThreshold: number;
   setP560ApprovalThreshold: (limit: number) => void;
 
-  p563PnlCurrency: 'TRY' | 'USD' | 'EUR';
-  setP563PnlCurrency: React.Dispatch<React.SetStateAction<'TRY' | 'USD' | 'EUR'>>;
   p564FaturaFilter: 'all' | 'missing' | 'synced' | 'pending';
   setP564FaturaFilter: React.Dispatch<React.SetStateAction<'all' | 'missing' | 'synced' | 'pending'>>;
 
@@ -193,9 +190,6 @@ interface Props {
   setP597ShowForm: React.Dispatch<React.SetStateAction<boolean>>;
   p597Draft: { customerName: string; totalValue: string; startDate: string; endDate: string; recognized: string };
   setP597Draft: React.Dispatch<React.SetStateAction<{ customerName: string; totalValue: string; startDate: string; endDate: string; recognized: string }>>;
-
-  p610Period: 'this_month' | 'last_month' | 'ytd';
-  setP610Period: React.Dispatch<React.SetStateAction<'this_month' | 'last_month' | 'ytd'>>;
 
   p617Month: string;
   setP617Month: React.Dispatch<React.SetStateAction<string>>;
@@ -259,12 +253,11 @@ export default function MuhasebePage(props: Props) {
     p547BankAccounts, setP547BankAccounts, p547FixedAssets, setP547FixedAssets,
     p548Masraflar, setP548Masraflar, p548Form, setP548Form, p548Draft, setP548Draft,
     p555Period, setP555Period, p559Customer, setP559Customer, p560ApprovalThreshold, setP560ApprovalThreshold,
-    p563PnlCurrency, setP563PnlCurrency, p564FaturaFilter, setP564FaturaFilter,
+    p564FaturaFilter, setP564FaturaFilter,
     p573Rules, setP573Rules, p573Draft, setP573Draft, p573ShowForm, setP573ShowForm,
     p557Scenario, setP557Scenario, p558Year, setP558Year, p580Year, setP580Year,
     p591Schedules, setP591Schedules, p591ShowForm, setP591ShowForm, p591Draft, setP591Draft,
     p597Contracts, setP597Contracts, p597ShowForm, setP597ShowForm, p597Draft, setP597Draft,
-    p610Period, setP610Period,
     p617Month, setP617Month,
     p623LCs, setP623LCs, p623ShowForm, setP623ShowForm, p623Draft, setP623Draft,
     p625BudgetYear, setP625BudgetYear, p625BudgetData, setP625BudgetData, p625EditMonth, setP625EditMonth,
@@ -1193,205 +1186,6 @@ export default function MuhasebePage(props: Props) {
                   )}
 
                   {/* ── Fiyat Karşılaştırma (2026-08-13) ── */}
-
-                  {/* ── Phase 143: Profit & Loss Statement ── */}
-                  {muhasebeTab === 'pnl' && (() => {
-                    // ── Shared currency setup (used by entire PnL tab) ──────────
-                    const pnlSym  = p563PnlCurrency === 'USD' ? '$' : p563PnlCurrency === 'EUR' ? '€' : '₺';
-                    // Kur ETIKETI ("₺1 = $x") — ₺1'in birim karşılığı (kurEtiketi); kur yoksa null ve rakam BASMIYORUZ.
-                    const pnlKur = kurEtiketi(p563PnlCurrency, exchangeRates);
-                    const fmtPnl  = (v: unknown) => tlYaz(v, { birim: p563PnlCurrency, rates: exchangeRates, ondalik: 0 });
-
-                    // Gelir = native (faturasız, Mikro türetmesi olmayan) siparişler + Mikro 'giden' faturalar;
-                    // maliyet TÜM ay siparişlerinden. Bilinmeyen tutar 0 DEĞİL — sayılır, etkilenen toplam '—' basılır.
-                    const dil143 = currentLanguage === 'tr' ? 'tr' : 'en';
-                    const months143 = sonAylarKarZarar(orders, mikroFaturalar, { simdi: new Date(), aySayisi: 6 })
-                      .map(a => ({ ...a, label: tarihYaz(a.ay, { month: 'short', year: '2-digit' }, dil143) }));
-                    const ozet = karZararOzeti(months143);
-                    const yuzdeler143 = cubukYuzdeleri(months143);
-                    const pnlRows = [
-                      { label: mc(currentLanguage).gelir_satislar, value: ekranTutari(ozet.gelir), bold: true, indent: false, positive: true },
-                      { label: mc(currentLanguage).satilan_malin_maliyeti_cogs, value: -ekranTutari(ozet.maliyet), bold: false, indent: true, positive: false },
-                      { label: mc(currentLanguage).brut_kar, value: ozet.brutKar ?? NaN, bold: true, indent: false, positive: !(ozet.brutKar !== null && ozet.brutKar < 0) },
-                      { label: mc(currentLanguage).isletme_giderleri_sg_a_12, value: -(ozet.isletmeGideri ?? NaN), bold: false, indent: true, positive: false },
-                      { label: mc(currentLanguage).faaliyet_kari_ebit, value: ozet.ebit ?? NaN, bold: true, indent: false, positive: !(ozet.ebit !== null && ozet.ebit < 0) },
-                    ];
-                    return (
-                      <motion.div key="muhasebe-pnl" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
-                        {/* Header + currency toggle in one row */}
-                        <div className="flex items-start justify-between gap-4 flex-wrap">
-                          <ModuleHeader
-                            title={mc(currentLanguage).gelir_tablosu_p_l}
-                            subtitle={mc(currentLanguage).son_6_ay_ozeti}
-                            icon={TrendingUp}
-                          />
-                          {/* Currency toggle — controls ALL numbers on this tab */}
-                          <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1 self-start mt-1">
-                            {(['TRY','USD','EUR'] as const).map(c => (
-                              <button key={c} onClick={() => setP563PnlCurrency(c)}
-                                className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all ${p563PnlCurrency === c ? 'bg-white shadow text-gray-900' : 'text-gray-400 hover:text-gray-700'}`}>
-                                {c === 'TRY' ? '₺ TRY' : c === 'USD' ? '$ USD' : '€ EUR'}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Live rate notice when converted */}
-                        {p563PnlCurrency !== 'TRY' && (
-                          <div className="flex items-center gap-2 px-3 py-2 bg-indigo-50 border border-indigo-100 rounded-xl text-xs text-indigo-700">
-                            <Globe className="w-3.5 h-3.5 flex-shrink-0" />
-                            <span>
-                              {pnlKur === null
-                                ? (mc(currentLanguage).kur_alinamadi_tutarlar_gosterilemiyor)
-                                : currentLanguage === 'tr'
-                                  ? `Kur: ₺1 = ${pnlSym}${pnlKur.toFixed(4)} — Frankfurter API (TCMB referans)`
-                                  : `Rate: ₺1 = ${pnlSym}${pnlKur.toFixed(4)} — Frankfurter API`}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Summary KPIs */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          {[
-                            { label: oc(currentLanguage).toplam_gelir, value: fmtPnl(ekranTutari(ozet.gelir)), color: 'text-blue-600', bg: 'bg-blue-50' },
-                            { label: oc(currentLanguage).brut_marj, value: ozet.brutMarj === null ? '—' : `%${ozet.brutMarj.toFixed(1)}`, color: ozet.brutMarj === null ? 'text-gray-400' : ozet.brutMarj >= 30 ? 'text-emerald-600' : 'text-amber-600', bg: ozet.brutMarj === null ? 'bg-gray-50' : ozet.brutMarj >= 30 ? 'bg-emerald-50' : 'bg-amber-50' },
-                            { label: mc(currentLanguage).net_marj, value: ozet.netMarj === null ? '—' : `%${ozet.netMarj.toFixed(1)}`, color: ozet.netMarj === null ? 'text-gray-400' : ozet.netMarj >= 10 ? 'text-emerald-600' : 'text-amber-600', bg: ozet.netMarj === null ? 'bg-gray-50' : ozet.netMarj >= 10 ? 'bg-emerald-50' : 'bg-amber-50' },
-                          ].map(k => (
-                            <div key={k.label} className={`apple-card p-4 ${k.bg}`}>
-                              <p className="text-xs text-gray-600 mb-1">{k.label}</p>
-                              <p className={`text-2xl font-bold ${k.color}`}>{k.value}</p>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* P&L table */}
-                        <div className="apple-card p-6">
-                          <h3 className="font-bold text-gray-800 mb-4">
-                            {mc(currentLanguage).gelir_gider_ozeti_6_ay}
-                          </h3>
-                          <div className="space-y-0 divide-y divide-gray-100">
-                            {pnlRows.map(row => (
-                              <div key={row.label} className={`flex items-center justify-between py-3 ${row.bold ? 'bg-gray-50 -mx-2 px-2 rounded-xl' : ''}`}>
-                                <span className={`text-sm ${row.indent ? 'pl-4 text-gray-500' : 'font-semibold text-gray-900'}`}>{row.label}</span>
-                                <div className="flex items-center gap-3">
-                                  {/* Show TRY reference when not in TRY mode */}
-                                  {p563PnlCurrency !== 'TRY' && (
-                                    <span className="text-xs text-gray-400 font-mono tabular-nums">
-                                      {paraYaz(Math.abs(row.value), { ondalik: 0 })}
-                                    </span>
-                                  )}
-                                  <span className={`text-sm font-bold tabular-nums ${Number.isNaN(row.value) ? 'text-gray-400' : row.positive ? 'text-emerald-600' : 'text-red-500'}`}>
-                                    {row.value < 0 ? '– ' : ''}{fmtPnl(Math.abs(row.value))}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                          {(ozet.gelir.bilinmeyen > 0 || ozet.maliyet.bilinmeyen > 0) && (
-                            <p className="text-[10px] text-amber-600 mt-3">{currentLanguage === 'tr'
-                              ? `${ozet.gelir.bilinmeyen} kaydın tutarı, ${ozet.maliyet.bilinmeyen} siparişin maliyeti bilinmiyor — etkilenen toplamlar '—' gösterildi.`
-                              : `${ozet.gelir.bilinmeyen} records without amount, ${ozet.maliyet.bilinmeyen} orders without cost — affected totals shown as '—'.`}</p>
-                          )}
-                          <p className="text-[10px] text-gray-400 mt-4">
-                            * {currentLanguage === 'tr' ? 'İşletme giderleri %12 SG&A tahminidir. Gerçek giderler için muhasebe entegrasyonu gereklidir.' : 'Operating expenses estimated at 12% SG&A. Real-time opex requires accounting integration.'}
-                          </p>
-                        </div>
-
-                        {/* Monthly chart */}
-                        <div className="apple-card p-6">
-                          <h3 className="font-semibold text-gray-800 mb-4 text-sm">
-                            {mc(currentLanguage).aylik_gelir_brut_kar}
-                          </h3>
-                          <div className="space-y-3">
-                            {months143.map((m, i) => {
-                              const y = yuzdeler143[i];
-                              return (
-                                <div key={m.label} className="flex items-center gap-3">
-                                  <span className="text-xs text-gray-500 w-12 shrink-0 text-right">{m.label}</span>
-                                  <div className="flex-1 space-y-0.5">
-                                    <div className="h-2 bg-blue-100 rounded-full overflow-hidden">
-                                      <div className="h-full bg-blue-400 rounded-full" style={{ width: y.gelirYuzde === null ? '0%' : `${y.gelirYuzde}%` }} />
-                                    </div>
-                                    <div className="h-2 bg-emerald-100 rounded-full overflow-hidden">
-                                      <div className="h-full bg-emerald-400 rounded-full" style={{ width: y.brutKarYuzde === null ? '0%' : `${y.brutKarYuzde}%` }} />
-                                    </div>
-                                  </div>
-                                  <span className="text-xs text-gray-600 w-28 shrink-0 tabular-nums" title={m.gelirBilinmeyen > 0 ? `${m.gelirBilinmeyen} ${mc(currentLanguage).kayit_tutarsiz}` : undefined}>{fmtPnl(m.gelirBilinmeyen > 0 ? NaN : m.gelir)}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          <div className="flex items-center gap-4 mt-3">
-                            <span className="flex items-center gap-1.5 text-xs text-gray-500"><span className="w-3 h-2 bg-blue-400 rounded-sm inline-block" />{oc(currentLanguage).gelir}</span>
-                            <span className="flex items-center gap-1.5 text-xs text-gray-500"><span className="w-3 h-2 bg-emerald-400 rounded-sm inline-block" />{oc(currentLanguage).brut_kar}</span>
-                          </div>
-                        </div>
-                      </motion.div>
-                    );
-                  })()}
-
-                  {/* ── Break-Even Calculator ── */}
-                  {muhasebeTab === 'pnl' && (() => {
-                    // Tüm iptal-dışı siparişler (faturalı dahil; burada Mikro faturası eklenmediğinden çift sayım yok).
-                    // Bilinmeyen tutar/maliyet 0 DEĞİL — marj/başabaş null, ekranda '—'.
-                    const be = basabas(orders, inventory);
-                    const beCiro = be.basabasCiro, ciroBE = ekranTutari(be.gelir);
-                    const karBolgesi = beCiro !== null && Number.isFinite(ciroBE) ? ciroBE >= beCiro : null;
-                    // Çubuk ölçeği: başabaşın 1,5 katı ya da gerçekleşen ciro (büyük olan); başabaş yoksa çubuk çizilmez.
-                    const olcekBE = beCiro !== null && Number.isFinite(ciroBE) ? Math.max(beCiro * 1.5, ciroBE) : null;
-                    const gerceklesenYuzde = olcekBE !== null && olcekBE > 0 ? Math.min((ciroBE / olcekBE) * 100, 100) : null;
-                    const basabasYuzde = olcekBE !== null && olcekBE > 0 && beCiro !== null ? Math.min((beCiro / olcekBE) * 100, 100) : null;
-                    return (
-                      <div className="apple-card p-6 mt-4">
-                        <h3 className="font-bold text-gray-800 mb-1">{mc(currentLanguage).basabas_noktasi_analizi}</h3>
-                        <p className="text-xs text-gray-400 mb-5">{mc(currentLanguage).sabit_maliyet_tahmini_12_sg_a_uzerinden}</p>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-                          {[
-                            { label: oc(currentLanguage).brut_marj, value: be.brutMarj === null ? '—' : `%${be.brutMarj.toFixed(1)}`, color: be.brutMarj === null ? 'text-gray-400' : 'text-blue-600' },
-                            { label: mc(currentLanguage).tahmini_sabit_gider, value: paraYaz(be.sabitGider, { ondalik: 0 }), color: be.sabitGider === null ? 'text-gray-400' : 'text-red-500' },
-                            { label: mc(currentLanguage).basabas_cirosu, value: paraYaz(beCiro, { ondalik: 0 }), color: beCiro === null ? 'text-gray-400' : 'text-amber-600' },
-                            { label: mc(currentLanguage).guvenlik_marji, value: be.guvenlikMarji === null ? '—' : `%${be.guvenlikMarji}`, color: be.guvenlikMarji === null ? 'text-gray-400' : be.guvenlikMarji >= 20 ? 'text-emerald-600' : 'text-red-500' },
-                          ].map(k => (
-                            <div key={k.label} className="bg-gray-50 rounded-xl p-3 text-center">
-                              <p className={`text-xl font-bold ${k.color}`}>{k.value}</p>
-                              <p className="text-[10px] text-gray-400 mt-0.5 leading-tight">{k.label}</p>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="mb-3">
-                          <div className="flex items-center justify-between text-xs mb-1.5">
-                            <span className="text-gray-600">{mc(currentLanguage).gerceklesen_basabas}</span>
-                            <span className={`font-semibold ${karBolgesi === null ? 'text-gray-400' : karBolgesi ? 'text-emerald-600' : 'text-red-500'}`}>
-                              {karBolgesi === null
-                                ? (mc(currentLanguage).basabas_hesaplanamadi)
-                                : karBolgesi ? (mc(currentLanguage).kar_bolgesinde) : (mc(currentLanguage).zarar_bolgesinde)}
-                            </span>
-                          </div>
-                          <div className="h-4 bg-gray-100 rounded-full overflow-hidden relative">
-                            <div className="h-full bg-emerald-400 rounded-full transition-all" style={{ width: gerceklesenYuzde === null ? '0%' : `${gerceklesenYuzde}%` }} />
-                            {basabasYuzde !== null && (
-                              <div className="absolute top-0 bottom-0 w-0.5 bg-red-500"
-                                style={{ left: `${basabasYuzde}%` }} />
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between text-[10px] text-gray-400 mt-1">
-                            <span>₺0</span>
-                            <span className="text-red-500">▲ {mc(currentLanguage).basabas} {beCiro === null ? '—' : fmtKpi(beCiro,'K',0)}</span>
-                            <span>{olcekBE === null ? '—' : fmtKpi(olcekBE,'K',0)}</span>
-                          </div>
-                        </div>
-                        {be.basabasAdet !== null && (
-                          <p className="text-xs text-gray-500 mt-2">{mc(currentLanguage).tahmini_basabas_siparis_adedi} <span className="font-bold text-gray-800">{be.basabasAdet.toLocaleString()}</span></p>
-                        )}
-                        {(be.gelir.bilinmeyen > 0 || be.maliyet.bilinmeyen > 0) && (
-                          <p className="text-[10px] text-amber-600 mt-2">{currentLanguage === 'tr'
-                            ? `${be.gelir.bilinmeyen} siparişin tutarı, ${be.maliyet.bilinmeyen} siparişin maliyeti bilinmiyor — etkilenen değerler '—' gösterildi.`
-                            : `${be.gelir.bilinmeyen} orders without amount, ${be.maliyet.bilinmeyen} orders without cost — affected values shown as '—'.`}</p>
-                        )}
-                      </div>
-                    );
-                  })()}
-
 
                   {/* ── Nakit Akışı (Cash Flow) ── */}
                   {muhasebeTab === 'nakit-akis' && (() => {
@@ -2783,139 +2577,6 @@ export default function MuhasebePage(props: Props) {
                     );
                   })()}
 
-                  {/* ── Phase 565: Satış Tahmini (Sales Forecast) ─────────────────────── */}
-                  {muhasebeTab === 'pnl' && (() => {
-                    const tr565 = currentLanguage === 'tr';
-                    // 6 ay geçmiş + ağırlıklı hareketli ortalama + eğim + ±%15 bant tek kaynakta
-                    // (faturaTakipTahmin.satisTahmini). Tarih createdAt ?? syncedAt (Phase 131/630 ile aynı);
-                    // tarihi çözülemeyen sipariş t565.tarihsiz, tutarı bilinmeyen t565.bilinmeyen — 0 sayılmaz.
-                    // Çubuklar bilinen toplamla çizilir (alt sınır); tahmin rakamı tahminTutari → para.ts ekranTutari
-                    // sözleşmesi: pencerede hiç bilinen ciro yokken '—', kısmi bilinmeyen tahmin + not (aşağıda).
-                    const t565 = satisTahmini(orders);
-                    const ayEtiketi = (d: Date) => d.toLocaleString(tr565?'tr-TR':'en-US', {month:'short', year:'2-digit'});
-                    const hist = t565.gecmis.map(a => a.toplam);
-                    const histLabels = t565.gecmis.map(a => ayEtiketi(a.ay));
-                    const forecast = t565.tahmin.map(f => ({ label: ayEtiketi(f.ay), value: f.deger, low: f.alt, high: f.ust }));
-                    const allValues = [...hist, ...forecast.map(f => f.high)].filter(v => v > 0);
-                    const maxV = Math.max(...allValues, 1);
-
-                    return (
-                      <div className="apple-card p-5 mt-4">
-                        <div className="flex items-center gap-2 mb-4">
-                          <TrendingUp className="w-4 h-4 text-emerald-500" />
-                          <h4 className="font-bold text-gray-800 text-sm">{mc(tr565).satis_tahmini_agirlikli_hareketli_ortalama}</h4>
-                        </div>
-                        {/* Kaynaksız MF tahmine girmedi (şartname «Mikro bağlantı B» BH15; sayaç işlevin kendisinden). */}
-                        {mfKaynaksizNotu(t565.kaynaksizDisi, currentLanguage) && (
-                          <p data-mf-kaynaksiz-notu="p565" className="-mt-2 mb-3 text-[11px] text-amber-700">{mfKaynaksizNotu(t565.kaynaksizDisi, currentLanguage)}</p>
-                        )}
-
-                        {/* Combined chart: history + forecast */}
-                        <div className="flex items-end gap-1" style={{height:'100px'}}>
-                          {hist.map((v, i) => (
-                            <div key={`h${i}`} className="flex-1 flex flex-col items-center gap-0.5">
-                              <div className="w-full bg-blue-100 rounded-t" style={{height:`${(v/maxV)*90}px`, minHeight: v>0?'2px':'0'}} />
-                              <span className="text-[8px] text-gray-400 rotate-0 whitespace-nowrap">{histLabels[i]}</span>
-                            </div>
-                          ))}
-                          <div className="w-px bg-gray-300 self-stretch mx-1" />
-                          {forecast.map((f, i) => (
-                            <div key={`f${i}`} className="flex-1 flex flex-col items-center gap-0.5 relative">
-                              {/* High band */}
-                              <div className="w-full bg-emerald-100 rounded-t relative" style={{height:`${(f.high/maxV)*90}px`}}>
-                                <div className="absolute bottom-0 left-0 right-0 bg-emerald-400 rounded-t" style={{height:`${(f.value/f.high)*100}%`}} />
-                              </div>
-                              <span className="text-[8px] text-emerald-600 font-bold">{f.label}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
-                          <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-blue-100 inline-block" />{oc(tr565).gerceklesen}</span>
-                          <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-emerald-400 inline-block" />{mc(tr565).tahmin}</span>
-                          <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-sm bg-emerald-100 inline-block" />{mc(tr565)._15_aralik}</span>
-                        </div>
-
-                        {/* Forecast table */}
-                        <div className="mt-4 space-y-2">
-                          {forecast.map(f => (
-                            <div key={f.label} className="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
-                              <span className="text-sm font-semibold text-gray-700">{f.label}</span>
-                              <div className="flex items-center gap-4 text-xs">
-                                <span className="text-gray-400">{fmtKpi(tahminTutari(t565, f.low),'K',0)} – {fmtKpi(tahminTutari(t565, f.high),'K',0)}</span>
-                                <span className="font-bold text-emerald-700">{fmtKpi(tahminTutari(t565, f.value),'K',0)}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-gray-400 mt-2">* {mc(tr565)._6_aylik_gecmis_veriye_dayali_agirlikli_hareketl}{t565.bilinmeyen > 0 && ` · ${t565.bilinmeyen} ${t565.bilinen > 0 ? (mc(tr565).siparis_tutarsiz_tahmin_eksik_ciroyla_hesaplandi) : (mc(tr565).siparis_tutarsiz_tahmin_hesaplanamadi)}`}{t565.tarihsiz > 0 && ` · ${t565.tarihsiz} ${mc(tr565).tarihsiz_siparis_sayilmadi}`}</p>
-                      </div>
-                    );
-                  })()}
-
-                  {/* ── Phase 566: Kar Merkezi Raporu (Profit Center) ─────────────────── */}
-                  {muhasebeTab === 'pnl' && (() => {
-                    const tr566 = currentLanguage === 'tr';
-                    // Kanal bazlı gelir/COGS/marj tek kaynakta (faturaTakipTahmin.karMerkezleri):
-                    // customerType || 'Diğer', iptal hariç, gelire göre azalan. Tutarı bilinmeyen sipariş
-                    // gelire ₺0 girmez (sayılır); maliyeti/miktarı bilinmeyen kalem COGS'a ₺0 girmez (eskiden %100 marj).
-                    // Ekran para.ts ekranTutari (TEK sözleşme): hiç bilinen yokken '—', kısmi bilinmeyen kısmi tutar + not;
-                    // brüt kâr/marj modülde aynı sözleşmeyle (bir taraf tümüyle bilinmiyorsa NaN/null).
-                    const pcList = karMerkezleri(orders, oc(tr566).diger);
-                    if (pcList.length === 0) return null;
-
-                    return (
-                      <div className="apple-card p-5 mt-4">
-                        <div className="flex items-center gap-2 mb-4">
-                          <BarChart3 className="w-4 h-4 text-purple-500" />
-                          <h4 className="font-bold text-gray-800 text-sm">{mc(tr566).kar_merkezi_raporu}</h4>
-                        </div>
-                        {mfKaynaksizNotu(karMerkeziKaynaksizDisi(orders), currentLanguage) && (
-                          <p data-mf-kaynaksiz-notu="p566" className="-mt-2 mb-3 text-[11px] text-amber-700">{mfKaynaksizNotu(karMerkeziKaynaksizDisi(orders), currentLanguage)}</p>
-                        )}
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs">
-                            <thead>
-                              <tr className="border-b border-gray-100">
-                                {[mc(tr566).kanal, oc(tr566).siparis_2, oc(tr566).gelir,
-                                  'COGS', oc(tr566).brut_kar, oc(tr566).marj].map(h => (
-                                  <th key={h} className="py-2 px-3 text-left text-[10px] font-bold text-gray-400 uppercase">{h}</th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50">
-                              {pcList.map(pc => {
-                                const gelir566 = ekranTutari(pc.gelir), smm566 = ekranTutari(pc.maliyet);
-                                return (
-                                <tr key={pc.ad} className="hover:bg-gray-50/50">
-                                  <td className="px-3 py-2.5 font-semibold text-gray-800">
-                                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${pc.ad==='B2B'?'bg-blue-100 text-blue-700':'bg-purple-100 text-purple-700'}`}>
-                                      {pc.ad === 'B2B' ? '🏢' : '🛒'} {pc.ad}
-                                    </span>
-                                  </td>
-                                  <td className="px-3 py-2.5 text-gray-500">{pc.adet}</td>
-                                  <td className="px-3 py-2.5 font-bold text-gray-800 font-mono">{fmtKpi(gelir566,'K',0)}{pc.gelir.bilinmeyen > 0 && <span className="ml-1 text-[10px] text-amber-600">({pc.gelir.bilinmeyen} {mc(tr566).tutarsiz_3})</span>}</td>
-                                  <td className="px-3 py-2.5 text-red-500 font-mono">{Number.isFinite(smm566) ? '−' : ''}{fmtKpi(smm566,'K',0)}{pc.maliyet.bilinmeyen > 0 && <span className="ml-1 text-[10px] text-amber-600">({pc.maliyet.bilinmeyen} {mc(tr566).kalem_maliyetsiz})</span>}</td>
-                                  <td className="px-3 py-2.5 font-bold text-emerald-700 font-mono">{fmtKpi(pc.brutKar,'K',0)}</td>
-                                  <td className="px-3 py-2.5">
-                                    {pc.marj === null ? (
-                                      <span className="font-bold text-gray-400">—</span>
-                                    ) : (<>
-                                      <span className={`font-bold ${pc.marj>=30?'text-emerald-600':pc.marj>=15?'text-amber-600':'text-red-500'}`}>%{pc.marj.toFixed(1)}</span>
-                                      <div className="w-16 h-1.5 bg-gray-100 rounded-full mt-0.5 overflow-hidden">
-                                        <div className={`h-full rounded-full ${pc.marj>=30?'bg-emerald-400':pc.marj>=15?'bg-amber-400':'bg-red-400'}`} style={{width:`${Math.min(pc.marj,100)}%`}} />
-                                      </div>
-                                    </>)}
-                                  </td>
-                                </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
                   {/* ── Phase 573: Dinamik Fiyatlandırma Kuralları ─────────────────────── */}
                   {muhasebeTab === 'fiyat-kural' && (() => {
                     const tr573 = currentLanguage === 'tr';
@@ -3673,73 +3334,6 @@ export default function MuhasebePage(props: Props) {
                           </div>
                         )}
                       </motion.div>
-                    );
-                  })()}
-
-                  {/* ── Phase 610: Kâr Merkezi Analizi ──────────────────────────────── */}
-                  {muhasebeTab === 'pnl' && (() => {
-                    const tr610 = currentLanguage === 'tr';
-                    const now610 = new Date();
-                    let start610: Date;
-                    if (p610Period==='this_month') start610 = new Date(now610.getFullYear(), now610.getMonth(), 1);
-                    else if (p610Period==='last_month') start610 = new Date(now610.getFullYear(), now610.getMonth()-1, 1);
-                    else start610 = new Date(now610.getFullYear(), 0, 1); // YTD
-                    const end610 = p610Period==='last_month' ? new Date(now610.getFullYear(), now610.getMonth(), 0, 23, 59, 59, 999) : now610;   // ayın son günü dahil
-                    const periodOrders = orders.filter(o => {
-                      if (!o.createdAt) return false;   // iptal dışlaması karMerkezleri'nde
-                      const d=zamanDate(o.createdAt);
-                      return !!d&&d>=start610&&d<=end610;
-                    });
-                    // TEK KAYNAK (Faz 3, 2026-09-14): Phase 566 ile aynı fonksiyon (faturaTakipTahmin.karMerkezleri). Burada
-                    // `o.totalPrice||0`, `costPrice||0`, `quantity||0` ve "gelirsiz kanal %0 marj" kopyası vardı: tutarı bilinmeyen
-                    // sipariş ₺0 ciro, maliyetsiz kalem ₺0 maliyet (= %100 marj) sayılıyordu. Gelir/maliyet ekranTutari (kısmi + not;
-                    // hiç bilinen yoksa '—'); brüt kâr/marj bir taraf eksikse null → '—' (toplam satırı dâhil: karMerkeziToplami).
-                    const rows = karMerkezleri(periodOrders, oc(tr610).diger);
-                    const toplam610 = karMerkeziToplami(rows, oc(tr610).toplam);
-                    const tutarsiz610 = (t: { bilinmeyen: number }, etiket: string) => t.bilinmeyen > 0 ? <span className="ml-1 text-[10px] font-normal text-amber-600">({t.bilinmeyen} {etiket})</span> : null;
-                    const marj610 = (m: number | null, esik: readonly [number, number]) => m === null ? <span className="text-gray-400">—</span> : <span className={m>=esik[0]?'text-emerald-600':m>=esik[1]?'text-amber-600':'text-red-600'}>%{m.toFixed(1)}</span>;
-                    if (rows.length === 0) return null;
-                    return (
-                      <div className="apple-card p-5 mt-4 space-y-4">
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <h3 className="font-bold text-gray-900 text-sm">🏢 {mc(tr610).kar_merkezi_analizi}</h3>
-                          <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
-                            {([{k:'this_month',l:oc(tr610).bu_ay},{k:'last_month',l:oc(tr610).gecen_ay},{k:'ytd',l:'YTD'}] as {k:'this_month'|'last_month'|'ytd';l:string}[]).map(t=>(
-                              <button key={t.k} onClick={()=>setP610Period(t.k)} className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${p610Period===t.k?'bg-white shadow text-gray-900':'text-gray-500 hover:text-gray-700'}`}>{t.l}</button>
-                            ))}
-                          </div>
-                        </div>
-                        {mfKaynaksizNotu(karMerkeziKaynaksizDisi(periodOrders), currentLanguage) && (
-                          <p data-mf-kaynaksiz-notu="p610" className="text-[11px] text-amber-700">{mfKaynaksizNotu(karMerkeziKaynaksizDisi(periodOrders), currentLanguage)}</p>
-                        )}
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs">
-                            <thead><tr className="border-b border-gray-100 bg-gray-50">
-                              {[mc(tr610).merkez,oc(tr610).ciro,oc(tr610).maliyet,oc(tr610).kar_marji,oc(tr610).siparis_2].map(h=>(
-                                <th key={h} className="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase">{h}</th>
-                              ))}
-                            </tr></thead>
-                            <tbody className="divide-y divide-gray-50">
-                              {rows.map(r=>(
-                                <tr key={r.ad} className="hover:bg-gray-50/50">
-                                  <td className="px-4 py-2.5 font-medium text-gray-800">{r.ad}</td>
-                                  <td className="px-4 py-2.5 font-mono text-gray-700">{paraYaz(ekranTutari(r.gelir), { ondalik: 0 })}{tutarsiz610(r.gelir, mc(tr610).kayit_tutarsiz)}</td>
-                                  <td className="px-4 py-2.5 font-mono text-gray-500">{paraYaz(ekranTutari(r.maliyet), { ondalik: 0 })}{tutarsiz610(r.maliyet, mc(tr610).kalem_maliyetsiz)}</td>
-                                  <td className="px-4 py-2.5 font-bold">{marj610(r.marj, [50, 20])}</td>
-                                  <td className="px-4 py-2.5 text-gray-500">{r.adet}</td>
-                                </tr>
-                              ))}
-                              <tr className="border-t-2 border-gray-200 bg-gray-50 font-bold">
-                                <td className="px-4 py-2 text-gray-700">{toplam610.ad}</td>
-                                <td className="px-4 py-2 font-mono text-gray-700">{paraYaz(ekranTutari(toplam610.gelir), { ondalik: 0 })}{tutarsiz610(toplam610.gelir, mc(tr610).kayit_tutarsiz)}</td>
-                                <td className="px-4 py-2 font-mono text-gray-500">{paraYaz(ekranTutari(toplam610.maliyet), { ondalik: 0 })}{tutarsiz610(toplam610.maliyet, mc(tr610).kalem_maliyetsiz)}</td>
-                                <td className="px-4 py-2">{marj610(toplam610.marj, [30, -Infinity])}</td>
-                                <td className="px-4 py-2 text-gray-500">{toplam610.adet}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
                     );
                   })()}
 

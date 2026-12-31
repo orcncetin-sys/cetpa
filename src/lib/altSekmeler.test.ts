@@ -26,11 +26,11 @@ describe('harita: kümeler', () => {
     }
   });
 
-  it('boyutlar: CRM 11, Lojistik 12, Muhasebe 48 (tekil), Satın Alma 8, Raporlar 7, Admin 8', () => {
+  it('boyutlar: CRM 11, Lojistik 12, Muhasebe 47 (tekil), Satın Alma 8, Raporlar 7, Admin 8', () => {
     expect(CRM_SEKMELERI).toHaveLength(11);
     expect(LOJISTIK_SEKMELERI).toHaveLength(12);
-    expect(MUHASEBE_KIMLIKLERI).toHaveLength(48);
-    expect(new Set(MUHASEBE_KIMLIKLERI).size).toBe(48);
+    expect(MUHASEBE_KIMLIKLERI).toHaveLength(47);
+    expect(new Set(MUHASEBE_KIMLIKLERI).size).toBe(47);
     expect(ALT_SEKMELER['satin-alma'].kimlikler).toHaveLength(8);
     expect(RAPOR_SEKMELERI).toHaveLength(7);
     expect(ADMIN_SEKMELERI).toHaveLength(8);
@@ -150,16 +150,16 @@ describe('harita: Türkçe adres adları (TA1–TA4)', () => {
   const ADLAR: Array<[string, string, string]> = [
     ['satin-alma', 'suppliers', 'tedarikciler'], ['satin-alma', 'scorecard', 'tedarikci-performansi'], ['satin-alma', 'satin-butce', 'butce'],
     ['crm', 'tickets', 'destek-talepleri'], ['crm', 'pipeline', 'firsatlar'],
-    ['muhasebe', 'warehouses', 'depo-tanimlari'], ['muhasebe', 'pnl', 'kar-zarar'], ['muhasebe', 'ar-aging', 'alacak-yaslandirma'],
+    ['muhasebe', 'warehouses', 'depo-tanimlari'], ['muhasebe', 'ar-aging', 'alacak-yaslandirma'],
     ['muhasebe', 'ap', 'borc-yonetimi'],
     ['admin', 'users', 'kullanicilar'], ['admin', 'access', 'erisim-yonetimi'], ['admin', 'auditlog', 'denetim-kaydi'],
     ['admin', 'system', 'sistem'], ['admin', 'company', 'sirket'], ['admin', 'tenants', 'musteri-yonetimi'],
   ];
   const tablo = () => Object.entries(ADRES_ADLARI).flatMap(([ust, adlar]) => Object.entries(adlar ?? {}).map(([kimlik, ad]) => [ust, kimlik, ad]));
 
-  it('tablo şartnamedeki on beş satırdır', () => {
+  it('tablo şartnamedeki on dört satırdır', () => {
     expect(tablo().sort()).toEqual([...ADLAR].sort());
-    expect(ESKI_ADRESLER).toEqual({ muhasebe: { 'tahsilat-takip': 'tahsilat' } });
+    expect(ESKI_ADRESLER).toEqual({ muhasebe: { 'tahsilat-takip': 'tahsilat', 'kar-zarar': 'gelir', pnl: 'gelir' } });
   });
 
   it.each(ADLAR)('%s/%s → «%s»: yeni ad yazılır ve kimliğe çözülür; eski adres aynı sekmeyi açar, kurallı biçimi yenisidir', (ust, kimlik, ad) => {
@@ -237,6 +237,16 @@ describe('harita: Muhasebe eski adres takma adları (menüden kaldırılan kimli
     }
   });
 
+  it.each(['kar-zarar', 'pnl'])('kalkan «P & L» adresi `/muhasebe/%s` «Gelir/Gider»i açar; menüde P & L yok', (eski) => {
+    expect(takmaAdlar()).toContainEqual([eski, 'gelir']);
+    expect(yoldanSekme(`/muhasebe/${eski}`)).toEqual({ ust: 'muhasebe', alt: 'gelir' });
+    expect(kanonikYol(`/muhasebe/${eski}`)).toBe('/muhasebe/gelir');
+    expect(altSekmeMi('muhasebe', eski)).toBe(false);
+    expect(muhasebeDurumunuKimliktenBul(eski)).toBeNull();
+    expect(MUHASEBE_MENU.filter(m => m.id === 'pnl' || m.tr === 'P & L')).toEqual([]);
+    expect(MUHASEBE_MENU.find(m => m.id === 'gelir')).toMatchObject({ target: { kind: 'accounting', tab: 'gelir' } });
+  });
+
   it('menü: «Tahsilat Takibi» girişi yok; «Tahsilat» aynı kimlik, ad, hedef ve yerde', () => {
     expect(MUHASEBE_MENU.filter(m => m.id === 'tahsilat-takip' || m.tr === 'Tahsilat Takibi')).toEqual([]);
     const i = MUHASEBE_MENU.findIndex(m => m.id === 'tahsilat');
@@ -248,7 +258,7 @@ describe('harita: Muhasebe eski adres takma adları (menüden kaldırılan kimli
 describe('harita: Muhasebe menü kimliği ↔ durum çifti', () => {
   const MENUDE_OLMAYAN = ['kasa', 'sabit-kiymet', 'maliyet'];
 
-  it('48 kimliğin hepsi durum çiftine çevrilir ve geri aynı kimliği verir', () => {
+  it('47 kimliğin hepsi durum çiftine çevrilir ve geri aynı kimliği verir', () => {
     for (const kimlik of MUHASEBE_KIMLIKLERI) {
       const d = muhasebeDurumunuKimliktenBul(kimlik);
       expect(d, kimlik).not.toBeNull();
@@ -275,7 +285,7 @@ describe('harita: Muhasebe menü kimliği ↔ durum çifti', () => {
   it('rapor hedefinin TEK sahibi vardır (menüde aynı hedefi gösteren ikinci rapor ögesi yok)', () => {
     const hedefler = MUHASEBE_MENU.filter(m => m.target.kind === 'muhasebe').map(m => m.target.tab);
     expect(new Set(hedefler).size).toBe(hedefler.length);
-    expect(hedefler).toHaveLength(24);
+    expect(hedefler).toHaveLength(23);
   });
 
   it('menüde olmayan durum ek parça ÜRETMEZ (`/muhasebe`); varsayılan durum da', () => {

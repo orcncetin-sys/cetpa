@@ -36,7 +36,7 @@
  *   2. Çözülemeyen tarih `tarihsiz` sayacında — sayfa "N sipariş tarihsiz" diyebilir.
  *   3. Bilinmeyen tutar tabloyu NaN'a boğmaz: satır kısmi toplam + sayaç, türetme NaN, oran null.
  *
- * karZarar.ayKarZarar İLE FARKI (bu yüzden onu çağırmıyor): P&L iptali dışlar, faturalı /
+ * karZarar.ayKarZarar İLE FARKI (bu yüzden onu çağırmıyor): `ayKarZarar` iptali dışlar, faturalı /
  * Mikro-türetme siparişini native gelirden çıkarıp Mikro giden faturayı ekler. Gelir Tablosu ise
  * dönemin TÜM siparişlerini brüte alır (iptal iade satırı), Mikro faturasına bakmaz. Ortak
  * yardımcılar paylaşılır: `ayAnahtariYerel` (aynı sipariş iki panelde aynı aya düşer),

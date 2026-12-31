@@ -52,8 +52,8 @@ export function cetpaCiro(siparisler: readonly SiparisBenzeri[]): Toplam {
 /**
  * COGS = iptal olmayan siparişlerin satır maliyeti (para.ts `siparisMaliyeti`: Σ costPrice × quantity).
  * SİPARİŞ sayılır: satırı olmayan ya da herhangi bir satırı bilinmeyen iptal-dışı sipariş BİLİNMİYOR'dur
- * (0 katkı değil) — karZarar Phase 143 P&L / Başabaş ile AYNI kural; aynı `orders` verisiyle 132 "%X marj"
- * basarken 143 "N siparişin maliyeti bilinmiyor" diyemez (2026-09-13 hakem: TEK KAYNAK + yarım düzeltme).
+ * (0 katkı değil) — karZarar `ayKarZarar` ile AYNI kural; aynı `orders` verisiyle 132 "%X marj"
+ * basarken Bütçe "maliyet bilinmiyor" diyemez (2026-09-13 hakem: TEK KAYNAK + yarım düzeltme).
  * `biliniyor`: hiç maliyet girilmemişse (toplam 0) false — Mikro faturasında satır maliyeti yok,
  * Mikro-only kurulumda yanıltıcı %100 marj YAZILMAZ (sayfadaki `cetpaCOGS > 0` koruması korunur).
  */

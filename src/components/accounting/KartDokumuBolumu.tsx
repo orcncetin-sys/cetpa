@@ -5,7 +5,9 @@ import { ChevronRight } from 'lucide-react';
 import { formatInCurrency, type ExchangeRates } from '../../utils/currency';
 import {
   birimDeger, brutKar, dokumBrutKari, evrakNo, gunYazisi, kartDokumuCsv, kartKatmanlariCsv, kartSatirGorunumu, satirlariSec,
-  type CsvTablosu, type KartDokumuDurumu, type KartDokumuProp, type KartGorunumu, type KartNotu, type Siralama, type SiralamaAnahtari,
+  musteriDokumuCsv, musteriSatirGorunumu,
+  type CsvTablosu, type KartDokumuDurumu, type KartDokumuProp, type KartGorunumu, type KartNotu, type MusteriAnahtari,
+  type MusteriGorunumu, type Siralama, type SiralamaAnahtari,
 } from '../../utils/muhasebe/kartDokumu';
 import { exportCSV, type AccountingT } from './shared';
 import { ac } from '../../i18n/accounting';
@@ -33,8 +35,8 @@ const notMetni = (n: KartNotu, { k, para, sayi }: Bicim): string => {
 };
 
 /** Hücre içinde düğmeli sıralama başlığı. */
-function SiralamaBasligi({ anahtar, ad, siralama, sirala }: {
-  anahtar: SiralamaAnahtari; ad: string; siralama: Siralama | null; sirala: (a: SiralamaAnahtari) => void;
+function SiralamaBasligi<A extends string>({ anahtar, ad, siralama, sirala }: {
+  anahtar: A; ad: string; siralama: Siralama<A> | null; sirala: (a: A) => void;
 }) {
   const etkin = siralama?.anahtar === anahtar ? siralama : null;
   const metinSutunu = anahtar === 'kod' || anahtar === 'ad';
@@ -193,6 +195,67 @@ function Tablo({ veri, b, paraBirimi, exchangeRates, donemAdi, onEvrakAc }: Tabl
   );
 }
 
+/** «Müşteriye göre» tablosu: kart tablosuyla aynı arama, sıralama ve sayfa kuralı. */
+function MusteriTablosu({ satirlar, b, paraBirimi, exchangeRates, donemAdi }: {
+  satirlar: MusteriGorunumu[]; b: Bicim; paraBirimi: string; exchangeRates: ExchangeRates | undefined; donemAdi: string;
+}) {
+  const { k, para, sayi, yuzde } = b;
+  const [arama, setArama] = useState('');
+  const [siralama, setSiralama] = useState<Siralama<MusteriAnahtari> | null>(null);
+  const [gorunen, setGorunen] = useState(SAYFA);
+  const secili = satirlariSec(satirlar, arama, siralama);
+  /** Döngü: artan, azalan, sunucu sırası. */
+  const sirala = (anahtar: MusteriAnahtari) => {
+    setSiralama(s => (s?.anahtar !== anahtar ? { anahtar, azalan: false } : s.azalan ? null : { anahtar, azalan: true }));
+    setGorunen(SAYFA);
+  };
+  const indir = () => {
+    const t = musteriDokumuCsv(secili, { birim: paraBirimi, kurlar: exchangeRates }, k);
+    exportCSV(`musteri-dokumu-${donemAdi}.csv`, t.basliklar, t.satirlar);
+  };
+  const sutunlar: [MusteriAnahtari, string][] = [
+    ['ad', k.kd_musteri], ['fatura', k.kd_fatura], ['net', k.kd_satis_neti], ['maliyet', k.kd_maliyet], ['brut', k.kd_brut_kar], ['marj', k.kd_marj],
+  ];
+  const sag = 'px-2 py-2 text-right whitespace-nowrap';
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="search" value={arama} placeholder={k.kd_ara} aria-label={k.kd_ara}
+          onChange={e => { setArama(e.target.value); setGorunen(SAYFA); }} className="apple-input py-2 px-3 text-xs" />
+        <button type="button" onClick={indir} className="text-xs font-bold text-brand hover:underline">{k.kd_musteriler_csv}</button>
+      </div>
+      <div className="overflow-x-auto">
+        <table data-musteri-tablosu className="w-full text-xs">
+          <thead><tr>{sutunlar.map(([anahtar, ad]) => <SiralamaBasligi key={anahtar} anahtar={anahtar} ad={ad} siralama={siralama} sirala={sirala} />)}</tr></thead>
+          <tbody>
+            {secili.slice(0, gorunen).map(s => (
+              <tr key={s.kod} data-musteri-satiri={s.kod} className="border-t border-gray-100 align-top">
+                <td className="px-2 py-2">
+                  <p className="font-semibold text-gray-800">{s.aramaMetni}</p>
+                  {s.kod && <p className="text-[10px] text-gray-500">{s.kod}</p>}
+                  {s.musteri.maliyetsizSatir > 0 && <p className="text-[10px] text-amber-600">{k.kd_not_maliyetsiz_tutar(s.musteri.maliyetsizSatir, para(s.musteri.maliyetsizSatisNeti))}</p>}
+                  {s.musteri.netiBilinmeyenSatir > 0 && <p className="text-[10px] text-amber-600">{k.kz_neti_bilinmeyen_satir(s.musteri.netiBilinmeyenSatir)}</p>}
+                  {s.musteri.maliyetsizSatisIadesi > 0 && <p className="text-[10px] text-amber-600">{k.kz_maliyetsiz_iade(s.musteri.maliyetsizSatisIadesi)}</p>}
+                </td>
+                <td className={sag}>{sayi(s.fatura)}</td>
+                <td className={sag}>{para(s.net)}</td>
+                <td className={sag}>{para(s.maliyet)}</td>
+                <td className={`${sag} font-semibold ${isaretRengi(s.brut)}`}>{para(s.brut)}</td>
+                <td className={sag}>{yuzde(s.marj)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {secili.length > gorunen && (
+        <button type="button" onClick={() => setGorunen(n => n + SAYFA)} className="text-xs font-bold text-brand hover:underline">
+          {k.kd_daha_fazla(secili.length - gorunen)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface KartDokumuBolumuProps {
   dokum: KartDokumuProp;
   currentLanguage: string;
@@ -202,9 +265,12 @@ interface KartDokumuBolumuProps {
   donemAdi: string;
   /** Ayrıntıdaki evrak / belge numaralarından fatura penceresi. Verilmezse numaralar düz metin. */
   onEvrakAc?: EvrakAc;
+  /** Cari kodu → ad («Müşteriye göre»). Kod haritada yoksa kod yazılır. */
+  cariAdMap?: ReadonlyMap<string, string>;
 }
 
-export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, exchangeRates, donemAdi, onEvrakAc }: KartDokumuBolumuProps) {
+export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, exchangeRates, donemAdi, onEvrakAc, cariAdMap }: KartDokumuBolumuProps) {
+  const [gorunum, setGorunum] = useState<'kart' | 'musteri'>('kart');
   const k = ac(currentLanguage);
   const yerel = currentLanguage === 'en' ? 'en-US' : 'tr-TR';
   const b: Bicim = {
@@ -215,17 +281,36 @@ export default function KartDokumuBolumu({ dokum, currentLanguage, paraBirimi, e
   };
   const { acik, durum } = dokum;
   const mesaj = (m: string) => <p className="text-xs text-gray-500">{m}</p>;
+  // Eski sunucu yanıtında `musteriler` yoktur: düğmesi de yoktur, kart görünümü kalır.
+  const musteriler = durum.tur === 'veri' ? durum.musteriler : undefined;
+  const musteriGorunumu = gorunum === 'musteri' && musteriler !== undefined;
+  const gorunumDugmesi = (deger: 'kart' | 'musteri', ad: string) => {
+    const secili = (deger === 'musteri') === musteriGorunumu;
+    return (
+      <button type="button" aria-pressed={secili} onClick={() => setGorunum(deger)}
+        className={`px-3 py-1.5 rounded-lg text-xs font-bold ${secili ? 'bg-brand text-white' : 'text-gray-500 hover:bg-gray-100'}`}>{ad}</button>
+    );
+  };
   return (
     <div data-kart-dokumu className="apple-card p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold text-gray-800 text-sm">{k.kd_baslik}</h3>
         <button type="button" onClick={() => dokum.degistir(!acik)} className="text-xs font-bold text-brand hover:underline">{acik ? k.kd_gizle : k.kd_goster}</button>
       </div>
+      {acik && musteriler !== undefined && (
+        <div className="flex gap-1">
+          {gorunumDugmesi('kart', k.kd_karta_gore)}
+          {gorunumDugmesi('musteri', k.kd_musteriye_gore)}
+        </div>
+      )}
       {acik && (
         durum.tur === 'yukleniyor' ? mesaj(k.kd_yukleniyor)
           : durum.tur === 'hata' ? mesaj(k.kd_alinamadi)
           : durum.kartSayisi === 0 ? mesaj(k.kd_bos)
-          : <Tablo veri={durum} b={b} paraBirimi={paraBirimi} exchangeRates={exchangeRates} donemAdi={donemAdi} onEvrakAc={onEvrakAc} />
+          : musteriGorunumu ? (
+            <MusteriTablosu satirlar={musteriler.map(m => musteriSatirGorunumu(m, cariAdMap, k.kd_musterisiz))} b={b}
+              paraBirimi={paraBirimi} exchangeRates={exchangeRates} donemAdi={donemAdi} />
+          ) : <Tablo veri={durum} b={b} paraBirimi={paraBirimi} exchangeRates={exchangeRates} donemAdi={donemAdi} onEvrakAc={onEvrakAc} />
       )}
     </div>
   );

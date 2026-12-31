@@ -640,3 +640,69 @@ describe('gider kırılımı, dönem ve aylar (GD4, GD5)', () => {
     expect(gider([])).toMatchObject({ donem: { toplam: T(0, 0), kirilim: [], stokluMasraf: YOK }, tarihsiz: 0, cariDisi: YOK });
   });
 });
+
+// ── Müşteriye göre brüt kâr (şartname menü grup 3, MG5) ──
+
+describe('müşteri dökümü (`kartDokumu` + `musteriKodu`)', () => {
+  const musteri = (kod: string): Satir => ({ musteri: kod });
+  const musteriKodu = (h: Satir): string => String(h.musteri ?? '');
+  const dok = (hareketler: readonly Satir[]) => hesapla(hareketler, { kartDokumu: true, musteriKodu });
+  const M1 = musteri('ORN-CARI-1'), M2 = musteri('ORN-CARI-2');
+  const HAREKET = [
+    alis('2026-01-01', 100, 1000), alis('2026-01-01', 10, 300, { sth_stok_kod: 'ORN-STOK-2' }),
+    satis('2026-03-02', 10, 200, { ...M1, ...no_('A', 1) }),
+    satis('2026-03-02', 5, 90, { ...M1, ...no_('A', 1), sth_stok_kod: 'ORN-STOK-2' }),
+    satis('2026-03-03', 4, 70, { ...M2, ...no_('A', 2) }),
+    satis('2026-03-04', 2, 60, { ...M1, ...no_('A', 3) }),
+    satisIadesi('2026-03-05', 3, 50, { ...M2, ...no_('A', 9) }),
+    satis('2026-03-06', 1, 11.115, M2),
+    satis('2026-03-07', 7, 500, { ...M1, ...Q, sth_evrakno_sira: 4 }),
+    satis('2026-03-08', 1, 40),
+    satis('2026-03-09', 999, 999, { ...musteri('ORN-CARI-3'), ...no_('A', 5), sth_stok_kod: 'ORN-STOK-2' }),
+    satis('2026-04-02', 1, 25, { ...M1, ...no_('A', 6) }),
+  ];
+  const ALANLAR = [
+    'smm', 'maliyetliSatisNeti', 'maliyetsizSatisNeti', 'maliyetliSatir', 'maliyetsizSatir', 'netiBilinmeyenSatir', 'maliyetsizSatisIadesi',
+  ] as const;
+  const bul = (d: ReturnType<typeof dok>, kod: string) => d.musteriler?.find(m => m.kod === kod);
+
+  it('DEĞİŞMEZ: müşteri toplamı dönemin aynı alanlarıdır', () => {
+    const d = dok(HAREKET);
+    for (const alan of ALANLAR) expect(d.musteriler?.reduce((t, m) => t + m[alan], 0), alan).toBeCloseTo(d.donem[alan], 1);
+  });
+
+  it('seri Q ve dönem dışı satır girmez; iade doğru müşteriden düşer; kodu bulunamayan satır boş kodda', () => {
+    const d = dok(HAREKET);
+    expect(d.musteriler?.map(m => m.kod).sort()).toEqual(['', 'ORN-CARI-1', 'ORN-CARI-2', 'ORN-CARI-3']);
+    expect(bul(d, 'ORN-CARI-1')).toEqual({
+      kod: 'ORN-CARI-1', faturaSayisi: 2, smm: 270, maliyetliSatisNeti: 350, maliyetsizSatisNeti: 0, maliyetliSatir: 3, maliyetsizSatir: 0,
+      netiBilinmeyenSatir: 0, maliyetsizSatisIadesi: 0,
+    });
+    // M2: 4 + 1 satış, 3 iade; iade satırı satır sayacına ve fatura sayısına girmez, sırası boş satır fatura sayılmaz.
+    expect(bul(d, 'ORN-CARI-2')).toMatchObject({ faturaSayisi: 1, maliyetliSatisNeti: 31.12, smm: 20, maliyetliSatir: 2 });
+    expect(bul(d, '')).toMatchObject({ faturaSayisi: 0, maliyetliSatisNeti: 40 });
+    // Yalnız maliyetsiz satışı olan müşteri de listededir.
+    expect(bul(d, 'ORN-CARI-3')).toMatchObject({ faturaSayisi: 1, maliyetliSatir: 0, maliyetsizSatir: 1, maliyetsizSatisNeti: 999 });
+  });
+
+  it('aynı seri + sıra farklı yılda ayrı faturadır (aralık iki yıla yayılınca)', () => {
+    const d = donemMaliyeti({
+      hareketler: [satis('2025-12-30', 1, 5, { ...M1, ...no_('A', 1) }), satis('2026-01-02', 1, 5, { ...M1, ...no_('A', 1) })],
+      donem: { yil: 2026, ay: 1, aralik: { from: '2025-12-01', to: '2026-01-31' } }, kartDokumu: true, musteriKodu,
+    });
+    expect(d.musteriler).toMatchObject([{ kod: 'ORN-CARI-1', faturaSayisi: 2 }]);
+  });
+
+  it('sıra kartlarla aynı kuraldır; girdi sırası sonucu değiştirmez', () => {
+    const d = dok(HAREKET);
+    // Maliyetliler brüt kâr artan (M2 11,12 · boş 30 · M1 80), sonra yalnız maliyetsiz olan.
+    expect(d.musteriler?.map(m => m.kod)).toEqual(['ORN-CARI-2', '', 'ORN-CARI-1', 'ORN-CARI-3']);
+    for (const l of karisimlar(HAREKET)) expect(dok(l).musteriler).toEqual(d.musteriler);
+  });
+
+  it('`musteriKodu` ya da `kartDokumu` yoksa `musteriler` alanı yoktur', () => {
+    for (const d of [hesapla(HAREKET), hesapla(HAREKET, { kartDokumu: true }), hesapla(HAREKET, { musteriKodu })]) {
+      expect(Object.keys(d)).not.toContain('musteriler');
+    }
+  });
+});

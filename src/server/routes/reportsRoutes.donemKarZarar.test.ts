@@ -192,10 +192,11 @@ describe('GET /api/reports/donem-kar-zarar?kart=1', () => {
     const { durum, govde } = await cagir(KART_SORGUSU);
     expect(durum).toBe(200);
     const { maliyet, ...kalan } = govde as unknown as DokumYaniti;
-    const { kartlar, kartSayisi, kartlarKesildi, ...ortak } = maliyet;
+    const { kartlar, kartSayisi, kartlarKesildi, musteriler, ...ortak } = maliyet as DokumYaniti['maliyet'] & { musteriler: unknown };
     expect({ maliyet: ortak, ...kalan }).toEqual(duz);
     expect([kartSayisi, kartlarKesildi]).toEqual([1, false]);
     expect(kartlar).toMatchObject([{ kod: 'ORN-STOK-1', smm: 400, maliyetliSatisNeti: 800 }]);
+    expect(musteriler).toMatchObject([{ kod: '', smm: 400, maliyetliSatisNeti: 800 }]);
   });
 
   it('`kart` yalnız `1` olabilir: başka her değer 400 ve veri okunmaz', async () => {
@@ -304,5 +305,48 @@ describe('GET /api/reports/donem-kar-zarar?kart=1 — alış katmanının belge 
     ];
     expect(await katman([baslik()], hareketler))
       .toStrictEqual({ tur: 'iade', tarih: '2026-02-15', seri: 'A', sira: '7', miktar: 4, maliyet: 400 });
+  });
+});
+
+describe('GET /api/reports/donem-kar-zarar?kart=1 — müşteri kodu (menü grup 3, MG5)', () => {
+  type Musteri = { kod: string; maliyetliSatisNeti: number; faturaSayisi: number };
+  const musteriler = async (satisEki: Kayit, mikroCariHareketler: Kayit[] = []) => {
+    const { durum, govde } = await dokumle({
+      inventoryMovements: [alis('2026-02-10', 10, 1000, A7), satis('2026-03-05', 4, 800, satisEki)], mikroCariHareketler,
+    });
+    expect(durum).toBe(200);
+    return (govde as unknown as { maliyet: { musteriler: Musteri[] } }).maliyet.musteriler;
+  };
+  /** Satış başlığı. */
+  const satisBasligi = (ek: Kayit = {}): Kayit => ({
+    cha_Guid: 'SATIS-1', cha_evrakno_seri: 'B', cha_evrakno_sira: 3, cha_evrak_tip: 63, cha_tip: 0, cha_cari_cins: 0, cha_kod: ' ORN-CARI-2 ', ...ek,
+  });
+  const BAGLI = { sth_evrakno_seri: 'B', sth_evrakno_sira: 3, sth_fat_uid: ' Satis-1 ' };
+  const kodu = async (satisEki: Kayit, cari: Kayit[] = []) => (await musteriler(satisEki, cari)).map(m => m.kod);
+
+  it('satırın kendi cari kodu (cari cinsi 0 iken) başlıktan önce gelir', async () => {
+    const satirda = { ...BAGLI, sth_cari_cinsi: 0, sth_cari_kodu: ' ORN-CARI-1 ' };
+    expect(await musteriler(satirda, [satisBasligi()])).toMatchObject([{ kod: 'ORN-CARI-1', maliyetliSatisNeti: 800, faturaSayisi: 1 }]);
+  });
+
+  it('satırda yoksa fatura kimliğiyle bulunan tek başlığın `cha_kod`u', async () => {
+    expect(await kodu(BAGLI, [satisBasligi()])).toEqual(['ORN-CARI-2']);
+    expect(await kodu({ ...BAGLI, sth_cari_cinsi: 0, sth_cari_kodu: '  ' }, [satisBasligi()])).toEqual(['ORN-CARI-2']);
+  });
+
+  it('`sth_cari_cinsi` 0 değilse (ya da yoksa) satırdaki kod alınmaz', async () => {
+    for (const cins of [2, undefined, null, '']) {
+      const ek = { sth_cari_cinsi: cins, sth_cari_kodu: 'ORN-KASA-1' };
+      expect(await kodu(ek), String(cins)).toEqual(['']);
+      expect(await kodu({ ...BAGLI, ...ek }, [satisBasligi()]), String(cins)).toEqual(['ORN-CARI-2']);
+    }
+  });
+
+  it('numarayla eşleme YAPILMAZ; birden çok ya da cari olmayan başlıkta kod boş', async () => {
+    // Aynı seri|sıra taşıyan başlık var, kimlik bağı yok.
+    expect(await kodu({ sth_evrakno_seri: 'B', sth_evrakno_sira: 3 }, [satisBasligi()])).toEqual(['']);
+    expect(await kodu({ ...BAGLI, sth_fat_uid: 'IPTAL-1' }, [satisBasligi()])).toEqual(['']);
+    expect(await kodu(BAGLI, [satisBasligi(), satisBasligi({ cha_kod: 'ORN-CARI-3' })])).toEqual(['']);
+    expect(await kodu(BAGLI, [satisBasligi({ cha_cari_cins: 2 })])).toEqual(['']);
   });
 });

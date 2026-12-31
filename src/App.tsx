@@ -878,7 +878,7 @@ function AppContent() {
   // «bilinmiyor» ile «değil» ayrılmazsa `/admin/tenants` açılışta yanlışlıkla düşerdi.
   const [superAdminBilindi, setSuperAdminBilindi] = useState(false);
   // YY-1.3: adresten (`/muhasebe/<menü kimliği>`) okunan Muhasebe durumu; rapor kimliklerinde iç sekme varsayılan kalır.
-  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'pnl'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
   const ilkMuhasebe = ilkSekmeCifti.ust === 'muhasebe' ? muhasebeDurumunuKimliktenBul(ilkSekmeCifti.alt) : null;
   const [muhasebeTab, setMuhasebeTab] = useState<MuhasebeRaporDurumu>(() => (ilkMuhasebe?.muhasebeTab ?? 'genel') as MuhasebeRaporDurumu);
   // Birleşik Muhasebe menüsü (2026-07-21): AccountingModule'ün hangi iç sekmesinde
@@ -1848,8 +1848,6 @@ function AppContent() {
   const [p561ShowAll, setP561ShowAll] = useState(false);
   // ── Phase 562: Stock Reservation View ─────────────────────────────────────
   const [p562ShowReservations, setP562ShowReservations] = useState(false);
-  // ── Phase 563: Multi-Currency P&L ────────────────────────────────────────
-  const [p563PnlCurrency, setP563PnlCurrency] = useState<'TRY'|'USD'|'EUR'>('TRY');
   // ── Phase 564: e-Fatura Takip ──────────────────────────────────────────────
   const [p564FaturaFilter, setP564FaturaFilter] = useState<'all'|'missing'|'synced'|'pending'>('missing');
   // ── Phase 567: Tedarikçi Değerlendirme Matrisi ────────────────────────────
@@ -2066,8 +2064,6 @@ function AppContent() {
   const [p608ShowForm, setP608ShowForm] = useState(false);
   const [p608Draft, setP608Draft] = useState({supplier:'',price:'',leadDays:'',minQty:'',validUntil:''});
   // ── Phase 609: SLA & Müşteri Memnuniyeti Takibi ───────────────────────────
-  // ── Phase 610: Kâr Merkezi Analizi ───────────────────────────────────────
-  const [p610Period, setP610Period] = useState<'this_month'|'last_month'|'ytd'>('this_month');
   // ── Phase 611: Stok Devir Hızı ────────────────────────────────────────────
   const [p611Period, setP611Period] = useState<'30d'|'90d'|'180d'>('90d');
   // ── Phase 612: Satın Alma Bütçesi ─────────────────────────────────────────
@@ -5823,8 +5819,6 @@ function AppContent() {
                 setP559Customer={setP559Customer}
                 p560ApprovalThreshold={p560ApprovalThreshold}
                 setP560ApprovalThreshold={setP560ApprovalThreshold}
-                p563PnlCurrency={p563PnlCurrency}
-                setP563PnlCurrency={setP563PnlCurrency}
                 p564FaturaFilter={p564FaturaFilter}
                 setP564FaturaFilter={setP564FaturaFilter}
                 p573Rules={p573Rules}
@@ -5851,8 +5845,6 @@ function AppContent() {
                 setP597ShowForm={setP597ShowForm}
                 p597Draft={p597Draft}
                 setP597Draft={setP597Draft}
-                p610Period={p610Period}
-                setP610Period={setP610Period}
                 p617Month={p617Month}
                 setP617Month={setP617Month}
                 p623LCs={p623LCs}

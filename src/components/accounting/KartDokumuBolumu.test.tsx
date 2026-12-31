@@ -262,3 +262,17 @@ describe('KartDokumuBolumu · evrak numarasından fatura', () => {
     expect(el.textContent).toBe(bagli);
   });
 });
+
+describe('KartDokumuBolumu · müşteri CSV', () => {
+  it('50 satır görünürken CSV süzülenlerin tamamını alır', () => {
+    const musteriler = Array.from({ length: 51 }, (_, i) => ({
+      kod: `ORN-CARI-${i}`, faturaSayisi: 1, smm: 600, maliyetliSatisNeti: 1000, maliyetsizSatisNeti: 0,
+      maliyetliSatir: 1, maliyetsizSatir: 0, netiBilinmeyenSatir: 0, maliyetsizSatisIadesi: 0,
+    }));
+    render(agac(veri([ayrintili], { musteriler })));
+    fireEvent.click(dugme('Müşteriye göre'));
+    expect(document.querySelectorAll('[data-musteri-satiri]')).toHaveLength(50);
+    fireEvent.click(dugme('Müşteriler CSV'));
+    expect(vi.mocked(exportCSV).mock.calls[0][2]).toHaveLength(51);
+  });
+});

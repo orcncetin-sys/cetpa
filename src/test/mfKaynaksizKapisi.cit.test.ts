@@ -97,13 +97,11 @@ describe('(3) notlar ekrana bağlı', () => {
     expect(kodu('components/AccountingModule.tsx')).toContain('mfKaynaksizNotu(satisKaynaksizDisi(orders, satisCiftSayim), currentLanguage)');
     expect(kodu('components/accounting/SatislarTab.tsx')).toContain('data-mf-kaynaksiz-notu="satislar"');
   });
-  it('Finans, Raporlar ve Muhasebe panelleri (KDV borcu, KDV aylık, P565, P566, P610, Bütçe, P557) notu basar', () => {
+  it('Finans, Raporlar ve Muhasebe panelleri (KDV borcu, KDV aylık, Bütçe, P557) notu basar', () => {
     expect(kodu('components/FinancePanel.tsx')).toContain('mfKaynaksizNotu(siparisSayaclari.kaynaksizDisi, currentLanguage)');
     expect(kodu('pages/RaporlarPage.tsx')).toContain('data-mf-kaynaksiz-notu="raporlar"');
     const m = kodu('pages/MuhasebePage.tsx');
-    for (const yer of ['kdv-borcu', 'kdv-aylik', 'p565', 'p566', 'p610', 'butce', 'p557']) expect(m, yer).toContain(`data-mf-kaynaksiz-notu="${yer}"`);
-    expect(m).toContain('mfKaynaksizNotu(t565.kaynaksizDisi, currentLanguage)');
-    expect(m).toContain('mfKaynaksizNotu(karMerkeziKaynaksizDisi(periodOrders), currentLanguage)');
+    for (const yer of ['kdv-borcu', 'kdv-aylik', 'butce', 'p557']) expect(m, yer).toContain(`data-mf-kaynaksiz-notu="${yer}"`);
     expect(m).toContain('mfKaynaksizNotu(ozet.kaynaksizDisi, currentLanguage)');
     expect(m).toContain('mfKaynaksizNotu(temel.kaynaksizDisi, currentLanguage)');
   });

@@ -374,6 +374,20 @@ describe('Gerçek App: menüden kalkan «Tahsilat Takibi» adresi', () => {
   });
 });
 
+describe('Gerçek App: menüden kalkan «P & L» adresleri', () => {
+  const gelirGider = MUHASEBE_MENU.find(m => m.id === 'gelir')?.tr ?? '';
+
+  it.each(['/muhasebe/kar-zarar', '/muhasebe/pnl'])('`%s` açılışı «Gelir/Gider»dir; adres `/muhasebe/gelir`, tarihçe yalnız testin kaydı kadar uzar', async (yol) => {
+    const onceki = window.history.length;
+    const { container } = await ac(yol);
+    expect(gelirGider).not.toBe('');
+    expect(aktifAltOgeler(container)).toEqual([gelirGider]);
+    expect(adres()).toBe('/muhasebe/gelir');
+    expect(window.history.length).toBe(onceki + 1);
+    expect(() => menuDugmesi(container, 'P & L')).toThrow();
+  });
+});
+
 // Bu blok dosyanın SONUNDA durur: Geri ile tarihçe imleci geride kalır; ardından gelen bir testin `history.length` sayımı
 // (`ac()`den ÖNCE ölçenler) bozulurdu. Buraya yeni test eklenirse bu bloğun ÜSTÜNE eklenmelidir.
 describe('Gerçek App: Geri ile yetkisiz adrese dönüş tuzağa düşürmez (D1-a)', () => {

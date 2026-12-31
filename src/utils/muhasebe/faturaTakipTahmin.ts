@@ -1,9 +1,9 @@
 /**
  * faturaTakipTahmin.ts — e-Fatura Takip kalem satırı, Fatura Yaşlandırma (dönem pencereli), Satış
- * Tahmini (ağırlıklı hareketli ortalama) ve Kar Merkezi hesapları. TEK KAYNAK.
+ * Tahmini (ağırlıklı hareketli ortalama). TEK KAYNAK.
  * Test: faturaTakipTahmin.test.ts (ÖNCE yazıldı). Faz 3 1/n (MuhasebePage kapatma), 2026-09-13.
  *
- * NEDEN VAR: MuhasebePage'in dört paneli hesabı JSX içinde IIFE olarak yazıyordu ve her biri
+ * NEDEN VAR: MuhasebePage'in üç paneli hesabı JSX içinde IIFE olarak yazıyordu ve her biri
  * bilinmeyen tutarı sıfır sayıyordu (sayfa satırları yaklaşık):
  *
  *   Phase 564 e-Fatura Takip  ~2776  `(li.price||0)*(li.quantity||1)` — fiyatı bilinmeyen kalem ₺0,
@@ -15,21 +15,17 @@
  *                                    bölmesiyle alınıyordu (zaman.ts: yerel gün farkı kuralı).
  *   Phase 565 Satış Tahmini  ~2857  ay cirosu `s+(o.totalPrice||0)` — tahmin eksik ciroyla besleniyor,
  *                                    tarihi çözülemeyen sipariş sessizce düşüyordu.
- *   Phase 566 Kar Merkezi    ~2946  `revenue += o.totalPrice || 0`; ~2947 `(li.costPrice??0)*li.quantity`
- *                                    — maliyeti bilinmeyen kalem ₺0 maliyet sayılıp kanal %100 marjlı
- *                                    görünüyordu; gelir 0 iken marj "%0,0" basılıyordu.
  *
  * Kural (CLAUDE.md "sahte kesinlik gösterme"): bilinmeyen tutar toplama GİRMEZ, SAYILIR
  * (`bilinmeyen`). Toplamlar para.ts `Tutar` (toplam + bilinen + bilinmeyen) taşır; ekran para.ts
  * `ekranTutari` ile basar — TEK sözleşme: hiç bilinen yokken '—', kısmi bilinmeyen kısmi toplam +
  * "N kayıt tutarsız" notu. (Buradaki eski `gosterTutar` = `bilinmeyen > 0 ? NaN` kopyası 2026-09-14
  * hakem turunda silindi: Fatura Takip '—' basarken Bilanço/KDV aynı veriye kısmi toplam basıyordu.)
- * Oran/marj paydası 0 ise `null` ("%0 marj" sahte kesinliktir).
  *
  * Girdi tipleri MİNİMAL ve yapısal (Order'a bağlı değil): yerel daraltılmış Order türevleri de uyar
  * (bkz. siparis.ts notu — yarım düzeltme sınıfından kaçınmak için).
  */
-import { bilinenSayi, toplaBilinen, satirTutari, ekranTutari, type Tutar, tamTutar, tutarBirlestir } from '../para';
+import { bilinenSayi, ekranTutari, type Tutar } from '../para';
 import { gunFarki, ayAnahtari } from '../zaman';
 import { yaslandirmaAdayi, yasKovasi, alacakTarihi, type Kovalar } from './arYaslandirma';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
@@ -203,7 +199,7 @@ export function satisTahmini(
   const kaynaksizlar: TahminSiparisi[] = [];
   for (const o of siparisler) {
     if (o.status === 'Cancelled') continue;
-    // İşlev içi TEK kapı (BH15): beş çağıranın (Muhasebe P565, Raporlar P620, Genel P190 …) hepsi ham listeyle gelir.
+    // İşlev içi TEK kapı (BH15): çağıranların (Raporlar P620, Genel P190 …) hepsi ham listeyle gelir.
     if (mfKaynaksizMi(o)) { kaynaksizlar.push(o); continue; }
     const anahtar = ayAnahtari(alacakTarihi(o));
     if (anahtar === null) { tarihsiz++; continue; }
@@ -245,76 +241,4 @@ export function satisTahmini(
  */
 export function tahminTutari(t: Pick<SatisTahmini, 'bilinen' | 'bilinmeyen'>, deger: number): number {
   return ekranTutari({ toplam: deger, bilinen: t.bilinen, bilinmeyen: t.bilinmeyen });
-}
-
-// ── Phase 566: Kar Merkezi ──────────────────────────────────────────────────────────────────────
-
-export interface KarKalemi { name?: string; costPrice?: unknown; quantity?: unknown }
-export interface KarSiparisi {
-  totalPrice?: unknown;
-  status?: string;
-  customerType?: string;
-  lineItems?: readonly KarKalemi[];
-  /** Kaynaksız MF (BH15): kâr merkezine girmez. */
-  source?: string;
-  mfKaynaksiz?: unknown;
-}
-
-export interface KarMerkezi {
-  ad: string;
-  adet: number;
-  /** Gelir, SİPARİŞ bazında `toplaBilinen` (para.ts `Tutar`) — sayfa `ekranTutari(gelir)` + `gelir.bilinmeyen` notu. */
-  gelir: Tutar;
-  /** Kalem maliyetleri (costPrice × quantity), KALEM bazında `toplaBilinen` — eskiden ₺0 maliyet = %100 marj. */
-  maliyet: Tutar;
-  /**
-   * tamTutar(gelir) − tamTutar(maliyet): bir sipariş tutarı ya da bir kalem maliyeti bilinmiyorsa NaN ('—') —
-   * kısmi gelirden/maliyetten brüt kâr TÜRETİLMEZ (eksik maliyet = şişkin marj; 2026-09-14 hakem turu).
-   * Gelir/maliyet hücreleri ekranTutari ile kısmi basılır, notlar orada. nakitBilanco `net` ile aynı desen.
-   */
-  brutKar: number;
-  /** brutKar / gelir × 100; brutKar bilinmiyor ya da gelir 0 ise null ("%0,0" sahte kesinlikti). */
-  marj: number | null;
-}
-
-/**
- * Phase 566: iptal olmayan siparişleri `customerType`'a göre kanallar; boş/eksik tür `digerAdi`
- * (çağıran dil etiketini verir: 'Diğer' / 'Other'). Bilinen gelire göre azalan.
- */
-export function karMerkezleri(siparisler: readonly KarSiparisi[], digerAdi = 'Diğer'): KarMerkezi[] {
-  const kanallar = new Map<string, KarSiparisi[]>();
-  for (const o of siparisler) {
-    // İşlev içi TEK kapı (BH15): kaynaksız MF (Mikro'da satış faturası yok) gelire girmez. Sayaç: `karMerkeziKaynaksizDisi`.
-    if (o.status === 'Cancelled' || mfKaynaksizMi(o)) continue;
-    const ad = o.customerType || digerAdi;
-    const liste = kanallar.get(ad);
-    if (liste) liste.push(o); else kanallar.set(ad, [o]);
-  }
-  const sonuc = [...kanallar].map(([ad, liste]): KarMerkezi =>
-    karSatiri(ad, liste.length, toplaBilinen(liste, o => o.totalPrice), toplaBilinen(liste.flatMap(o => o.lineItems ?? []), li => satirTutari(li.costPrice, li.quantity))),
-  );
-  return sonuc.sort((a, b) => b.gelir.toplam - a.gelir.toplam);
-}
-
-/**
- * `karMerkezleri`'nin DIŞLADIĞI kaynaksız MF (iptal olmayan) — ekran `mfKaynaksizNotu`. Şartname BH15 sayacı sonuca eklemek
- * istiyor; `karMerkezleri` dizi döndürdüğü için (beş çağıran) dönüş şekli DEĞİŞMEDİ, sayaç aynı yüklemle bu işlevden (en küçük sapma).
- */
-export function karMerkeziKaynaksizDisi(siparisler: readonly KarSiparisi[]): MfKaynaksizDisi {
-  return mfKaynaksizSay(siparisler.filter(o => o.status !== 'Cancelled'));
-}
-
-/** Kanal satırı ve toplam satırı AYNI kuralla: brüt kâr/marj yalnız iki taraf da tam bilinirken. */
-const karSatiri = (ad: string, adet: number, gelir: Tutar, maliyet: Tutar): KarMerkezi => {
-  const brutKar = tamTutar(gelir) - tamTutar(maliyet);
-  const marj = Number.isFinite(brutKar) && gelir.toplam > 0 ? (brutKar / gelir.toplam) * 100 : null;
-  return { ad, adet, gelir, maliyet, brutKar, marj };
-};
-
-/**
- * Phase 610 toplam satırı: kanalların gelir/maliyet sayaçları birleşir (tutarBirlestir); brüt kâr/marj satırlarla
- * aynı kapıdan geçer — bir kanalda bilinmeyen varsa toplam marj da '—' (eskiden `totalRev>0 ? … : '0'`).
- */
-export function karMerkeziToplami(kanallar: readonly KarMerkezi[], ad = 'Toplam'): KarMerkezi {
-  return karSatiri(ad, kanallar.reduce((s, k) => s + k.adet, 0), tutarBirlestir(...kanallar.map(k => k.gelir)), tutarBirlestir(...kanallar.map(k => k.maliyet)));
 }

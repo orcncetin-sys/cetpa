@@ -20,6 +20,7 @@ import { masrafKdvGorunumu, masrafKdvNotMetni } from '../utils/muhasebe/masrafKd
 import { useMasrafKdv } from '../hooks/useMasrafKdv';
 import { gelirGiderOzeti, grafikTavani } from '../utils/muhasebe/gelirGider';
 import { donemKari, type SunucuDurumu } from '../utils/muhasebe/donemKari';
+import { ortalamaSatisFaturasi } from '../utils/muhasebe/karAnalizi';
 import type { KartDokumuDurumu, KartDokumuYaniti } from '../utils/muhasebe/kartDokumu';
 import { authFetch } from '../services/authFetch';
 import { bankaKayitGovdesi, dovizBakiyeleri, gizlemeEngeli, gorunurHesapMi, hareketleriAyikla, mikroHesabiMi } from '../utils/muhasebe/bankaHesap';
@@ -348,6 +349,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const karSorgusu = accountingTab === 'gelir' && karSebebi === null
     ? new URLSearchParams({ yil: String(gelirYear), ay: String(gelirMonth), ...karAraligi }).toString() : null;
   const [karSonucu, setKarSonucu] = useState<{ sorgu: string; durum: SunucuDurumu } | null>(null);
+  // Son başarılı yanıt yılıyla saklanır: yeni istek sürerken ay ay tablo yerinde kalır (`aylik` aya bağlı değildir). Kartlar kullanmaz.
+  const [sonKar, setSonKar] = useState<{ yil: number; durum: SunucuDurumu } | null>(null);
   useEffect(() => {
     if (karSorgusu === null) return;
     let aktif = true;
@@ -359,7 +362,9 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         const g = await r.json();
         if (r.ok && g?.success === true && g.maliyet && g.gider && g.ayna) durum = { tur: 'veri', yanit: g };
       } catch { /* ağ / gövde hatası: durum 'hata' kalır, ekran «alınamadı» der */ }
-      if (aktif) setKarSonucu({ sorgu: karSorgusu, durum });
+      if (!aktif) return;
+      setKarSonucu({ sorgu: karSorgusu, durum });
+      if (durum.tur === 'veri') setSonKar({ yil: Number(new URLSearchParams(karSorgusu).get('yil')), durum });
     })();
     return () => { aktif = false; };
   }, [karSorgusu]);
@@ -378,8 +383,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         const r = await authFetch(`/api/reports/donem-kar-zarar?${dokumSorgusu}`);
         const g = await r.json();
         if (r.ok && g?.success === true && g.maliyet?.donem && Array.isArray(g.maliyet.kartlar)) {
-          const { kartlar, kartSayisi, kartlarKesildi, donem } = (g as KartDokumuYaniti).maliyet;
-          durum = { tur: 'veri', kartlar, kartSayisi, kartlarKesildi, donem };
+          const { kartlar, kartSayisi, kartlarKesildi, donem, musteriler } = (g as KartDokumuYaniti).maliyet;
+          durum = { tur: 'veri', kartlar, kartSayisi, kartlarKesildi, donem, ...(Array.isArray(musteriler) ? { musteriler } : {}) };
         }
       } catch { /* ağ / gövde hatası: durum 'hata' kalır */ }
       if (aktif) setDokumSonucu({ sorgu: dokumSorgusu, durum });
@@ -1983,8 +1988,12 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const toplamGider = ekranTutari(ggOzeti.gider);
   const netKar = ggOzeti.net;                        // tamTutar: bir kayıt bile bilinmiyorsa NaN → formatInCurrency '—'
   // Başka dönemin yanıtı gösterilmez: saklanan sorgu o anki sorguyla eşit değilse 'yukleniyor'.
-  const karDurumu: SunucuDurumu = karSebebi ? { tur: 'yok', sebep: karSebebi }
-    : karSonucu && karSonucu.sorgu === karSorgusu ? karSonucu.durum : { tur: 'yukleniyor' };
+  // Kimliği sabit: ay ay tablonun hesabı her çizimde yinelenmesin.
+  const karDurumu = useMemo<SunucuDurumu>(() => karSebebi ? { tur: 'yok', sebep: karSebebi }
+    : karSonucu && karSonucu.sorgu === karSorgusu ? karSonucu.durum : { tur: 'yukleniyor' }, [karSebebi, karSonucu, karSorgusu]);
+  const tabloDurumu = karDurumu.tur === 'yukleniyor' && sonKar?.yil === gelirYear ? sonKar.durum : karDurumu;
+  // Tedarikçi tipli cariye yapılan satış adsız kalmasın; aynı kodda müşteri kazanır. `cariAdMap`in öbür okuyucuları değişmez.
+  const dokumCariAdlari = cariAdHaritasi([...mikroSuppliers, ...customers]);
   const kar = donemKari(ggOzeti, karDurumu);
   // Grafik BİRLEŞİK diziden: Mikro gideri bilinmeden fiş gideri tek başına çubuk olmaz (EK4).
   const monthlyData = kar.aylik.map((a, i) => ({ month: MONTHS[i], gelir: ekranTutari(a.gelir), gider: ekranTutari(a.gider) }));
@@ -2163,6 +2172,11 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           gelirTutarsiz={ggOzeti.gelir.bilinmeyen} giderTutarsiz={ggOzeti.gider.bilinmeyen} tarihsiz={ggOzeti.tarihsiz}
           faturasizNotu={faturasizDisiNotu(ggOzeti.faturasizDisi, currentLanguage)}
           kar={kar}
+          analiz={{
+            fisler: journalEntries, faturalar: mikroFaturalar, sunucu: karDurumu, tabloSunucu: tabloDurumu,
+            ortalamaFatura: ortalamaSatisFaturasi(ggOzeti),
+          }}
+          cariAdMap={dokumCariAdlari}
           onEvrakAc={(anahtar, ek) => setFaturaDetay(evrakFaturasi(mikroFaturalar, anahtar, ek, cariAdMap))}
           dokum={karSorgusu === null ? undefined : {
             acik: dokumAcik, degistir: setDokumAcik,
