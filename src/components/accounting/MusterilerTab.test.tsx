@@ -38,7 +38,7 @@ function ciz(musteriler: Customer[] = [KODLU, KODSUZ], ek: { ekstre?: Customer; 
   const setCustomerForm = vi.fn();
   const bos = () => {};
   const sonuc = render(<MusterilerTab
-    t={ac(dil)} currentLanguage={dil} customers={musteriler} displayedMusteriler={musteriler}
+    isAuthenticated t={ac(dil)} currentLanguage={dil} customers={musteriler} displayedMusteriler={musteriler}
     customerSearch={ek.ara ?? ''} setCustomerSearch={bos} musteriSortKey="name" musteriSortDir="asc" toggleMusteriSort={bos}
     cariRol={() => null} setDekontHedef={setDekontHedef}
     showCustomerModal={false} setShowCustomerModal={bos} editingCustomer={null} setEditingCustomer={bos}

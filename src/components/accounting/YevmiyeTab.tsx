@@ -36,6 +36,8 @@ type JournalForm = {
 };
 
 interface YevmiyeTabProps {
+  /** false: satırda Düzenle / Sil çizilmez. */
+  isAuthenticated: boolean;
   t: AccountingT;
   currentLanguage: string;
   journalEntries: JournalEntry[];
@@ -63,6 +65,7 @@ export default function YevmiyeTab({
   journalSortKey, journalSortDir, toggleJournalSort, yevmiyeCurrency, setYevmiyeCurrency,
   exchangeRates, openEditJournal, deleteJournal, showJournalModal, setShowJournalModal,
   editingJournal, journalForm, setJournalForm, saveJournal,
+  isAuthenticated,
 }: YevmiyeTabProps) {
   return (
     <>
@@ -208,8 +211,12 @@ export default function YevmiyeTab({
                     <td className="py-2.5 px-3 text-center">
                       <div className="flex items-center justify-center gap-2">
                         <button onClick={() => openEditJournal(e)} className="action-btn-view" title={oc(currentLanguage).incele}><Eye size={13} /></button>
-                        <button onClick={() => openEditJournal(e)} className="action-btn-edit" title={oc(currentLanguage).duzenle}><Edit2 size={13} /></button>
-                        <button onClick={() => deleteJournal(e.id)} className="action-btn-delete"><Trash2 size={13} /></button>
+                        {isAuthenticated && (
+                          <>
+                            <button onClick={() => openEditJournal(e)} className="action-btn-edit" title={oc(currentLanguage).duzenle}><Edit2 size={13} /></button>
+                            <button onClick={() => deleteJournal(e.id)} className="action-btn-delete"><Trash2 size={13} /></button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

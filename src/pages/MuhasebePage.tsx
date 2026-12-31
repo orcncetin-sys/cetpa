@@ -370,6 +370,7 @@ export default function MuhasebePage(props: Props) {
                         orders={orders}
                         currentLanguage={currentLanguage}
                         isAuthenticated={!!user && hasFullAccess('muhasebe')}
+                        okuyabilir={!!user}
                         userRole={userRole}
                         exchangeRates={exchangeRates ?? undefined}
                         createNotification={createNotification}

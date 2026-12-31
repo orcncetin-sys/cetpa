@@ -122,6 +122,8 @@ interface AccountingModuleProps {
   orders: Order[];
   currentLanguage: 'tr' | 'en';
   isAuthenticated?: boolean;
+  /** Salt okunur kullanıcı: Muhasebe rakamlarını okur, yazamaz (yazma kapıları `isAuthenticated`e bağlı kalır). */
+  okuyabilir?: boolean;
   userRole?: string | null;
   exchangeRates?: Record<string, number>;
   initialTab?: string;
@@ -154,8 +156,11 @@ const MONTHS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','
 
 export type { AccountingT };
 
-export default function AccountingModule({ orders = [], currentLanguage, isAuthenticated = false, userRole, exchangeRates, initialTab, allowedTabs, initialCustomerSearch, createNotification, warehouses: warehousesProp, employees: employeesProp, navMenu, onNavigate, controlledTab, onControlledTabChange, hideTabBar }: AccountingModuleProps) {
+export default function AccountingModule({ orders = [], currentLanguage, isAuthenticated = false, okuyabilir = false, userRole, exchangeRates, initialTab, allowedTabs, initialCustomerSearch, createNotification, warehouses: warehousesProp, employees: employeesProp, navMenu, onNavigate, controlledTab, onControlledTabChange, hideTabBar }: AccountingModuleProps) {
   const t = ac(currentLanguage);
+  const muhasebeOkur = isAuthenticated || okuyabilir;
+  /** Yazma kapısı reddinin iletisi: okuyabilen kullanıcıya «giriş yapın» denmez. */
+  const yazmaReddi = () => showToast(muhasebeOkur ? t.saltOkunurYetki : t.loginRequired, 'error');
   const MONTHS = currentLanguage === 'en' ? MONTHS_EN : MONTHS_TR;
   const resolvedInitialTab = (() => {
     const tab = initialTab || 'banka';
@@ -304,7 +309,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const bankaSonVeri = useRef({ bankAccounts, bankTransactions, bankaHareketleriGeldi });
   useEffect(() => { bankaSonVeri.current = { bankAccounts, bankTransactions, bankaHareketleriGeldi }; });
   // Faturalar sekmesinin ödeme durumu: sekmeye her girişte sunucudan yeniden istenir (OD15).
-  const odemeDurumu = useFaturaOdemeDurumu(accountingTab === 'faturalar' && isAuthenticated, bankaRolu);
+  const odemeDurumu = useFaturaOdemeDurumu(accountingTab === 'faturalar' && muhasebeOkur, bankaRolu);
 
   // Journal Entries
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
@@ -337,7 +342,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // Tek tarih doluyken ay modu (gelir tarafıyla aynı).
   const karAraligi = gelirUseRange && gelirDateFrom && gelirDateTo ? { from: gelirDateFrom, to: gelirDateTo } : null;
   const karSebebi: 'yetki' | 'yil' | 'aralik' | null =
-    !(isAuthenticated && isAllowed(bankaRolu, 'mikroFaturalar', 'read') && isAllowed(bankaRolu, 'mikroCariHareketler', 'read')) ? 'yetki'
+    !(muhasebeOkur && isAllowed(bankaRolu, 'mikroFaturalar', 'read') && isAllowed(bankaRolu, 'mikroCariHareketler', 'read')) ? 'yetki'
     : !(Number.isInteger(gelirYear) && gelirYear >= 2000 && gelirYear <= new Date().getFullYear()) ? 'yil'
     : karAraligi && karAraligi.from > karAraligi.to ? 'aralik' : null;
   const karSorgusu = accountingTab === 'gelir' && karSebebi === null
@@ -424,7 +429,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
    *  `faturasiz` alanını seriden türetir (lib/faturasizSeri) — resmî ekranlar (KDV, mizan,
    *  Gelir/Gider 600) Q satırını dışlar + not; Satışlar onu «Faturasız» başlığında sayar. */
   // mikroFaturalar ortak hook'tan — cha_* eşlemesi tek yerde (useMikroFaturalar).
-  const mikroFaturalar = useMikroFaturalar(isAuthenticated && !!userRole);
+  const mikroFaturalar = useMikroFaturalar(muhasebeOkur && !!userRole);
   // Varsayılan 'hepsi': Mikro satış faturaları da görünsün. Eskiden 'cetpa'
   // idi ve Cetpa siparişi 0 olduğu için Satışlar ekranı bomboş açılıyordu (2026-08-01).
   const [satisKaynak, setSatisKaynak] = useState<'cetpa' | 'mikro' | 'hepsi'>('hepsi');
@@ -455,13 +460,13 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // cariler ("gider/diğer", ör. 7 Mehmet) rozetlensin. pull/bakiye doldurur.
   const [cariBalanceKodSet, setCariBalanceKodSet] = useState<Set<string>>(new Set());
   useEffect(() => {
-    if (!isAuthenticated || !userRole) return;
+    if (!muhasebeOkur || !userRole) return;
     const unsub = onSnapshot(collection(db, 'cariBalances'), s => {
       // Hesap tek kaynakta (utils/muhasebe/cariImport.ts): yalnız BİLİNEN ve ≠ 0 bakiye "bakiyeli" sayılır.
       setCariBalanceKodSet(bakiyeliCariKodlari(s.docs.map(d => ({ id: d.id, veri: d.data() as Record<string, unknown> }))));
     }, (error) => logFirestoreError(error, OperationType.LIST, 'cariBalances'));
     return () => unsub();
-  }, [isAuthenticated, userRole]);
+  }, [muhasebeOkur, userRole]);
   // İşletme sermayesi — editlenebilir kalemler (settings/workingCapital'da saklanır)
   type WCField = 'kasaBanka' | 'ticariAlacaklar' | 'stoklar' | 'ticariBorclar' | 'vergiSgk' | 'krediler';
   // Değerler `unknown`: DB'den null gelebilir, boşaltılan alan NaN'dır — 0 DEĞİL (utils/muhasebe/isletmeSermayesi.ts).
@@ -562,10 +567,9 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     setTimeout(() => setToast(null), 3000);
   };
 
-  // Masraf / hizmet faturalarının KDV'si sunucudan (şartname «masraf-kdv» MK4). `isAuthenticated` koşulu kâr / zarar ile aynıdır:
-  // salt okunur Müdür'de üç kart 0 gösterirken yanına masraf KDV'si koymak uydurma bir «devreden» üretirdi.
+  // Masraf / hizmet faturalarının KDV'si sunucudan (şartname «masraf-kdv» MK4). Okuma koşulu kâr / zarar ile aynıdır.
   const masrafKdv = useMasrafKdv(
-    accountingTab === 'kdv' && isAuthenticated && isAllowed(bankaRolu, 'mikroCariHareketler', 'read'), kdvYear, kdvMonth);
+    accountingTab === 'kdv' && muhasebeOkur && isAllowed(bankaRolu, 'mikroCariHareketler', 'read'), kdvYear, kdvMonth);
 
   const masrafGorunumu = () => masrafKdvGorunumu(masrafKdv, odenecekKDV, kdvDonem.indirilecekListesi.length);
 
@@ -761,18 +765,17 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   }, [isAuthenticated, userRole]);
 
   useEffect(() => {
-    if (!isAuthenticated || !userRole) return;
+    if (!muhasebeOkur || !userRole) return;
     const q = query(collection(db, 'journalEntries'));
     const unsub = onSnapshot(q, snap => {
       setJournalEntries(sortByCreatedAt(snap.docs.map(d => ({ id: d.id, ...d.data() } as JournalEntry))));
     }, (error) => logFirestoreError(error, OperationType.LIST, 'journalEntries'));
     return unsub;
-  }, [isAuthenticated, userRole]);
+  }, [muhasebeOkur, userRole]);
 
   useEffect(() => {
-    if (!isAuthenticated || !userRole) return;
+    if (!muhasebeOkur || !userRole) return;
     const unsubs = [
-      // mikroFaturalar dinleyicisi useMikroFaturalar hook'una taşındı (eşleme tek yerde).
       // Müşteriler artık CRM ile ORTAK kaynaktan okunur: leads koleksiyonu.
       // (type==='Supplier' olanlar Tedarikçiler sekmesine aittir, burada gizlenir.)
       // Hesap tek kaynakta (utils/muhasebe/cariImport.ts) — rol ayrımı, alan eşlemesi, bilinmeyen bakiye/limit.
@@ -785,6 +788,14 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         setCustomers(musteriler);
       }, (error) => logFirestoreError(error, OperationType.LIST, 'leads')),
       onSnapshot(collection(db, 'suppliers'), s => setSuppliers(s.docs.map(d => ({ id: d.id, ...d.data() } as Supplier))), (error) => logFirestoreError(error, OperationType.LIST, 'suppliers')),
+    ];
+    return () => unsubs.forEach(u => u());
+  }, [muhasebeOkur, userRole]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !userRole) return;
+    const unsubs = [
+      // mikroFaturalar dinleyicisi useMikroFaturalar hook'una taşındı (eşleme tek yerde).
       onSnapshot(collection(db, 'services'), s => setServices(s.docs.map(d => ({ id: d.id, ...d.data() } as Service))), (error) => logFirestoreError(error, OperationType.LIST, 'services')),
       onSnapshot(collection(db, 'warehouseItems'), s => setWarehouseItems(s.docs.map(d => ({ id: d.id, ...d.data() } as WarehouseItem))), (error) => logFirestoreError(error, OperationType.LIST, 'warehouseItems')),
       onSnapshot(collection(db, 'transfers'), s => setTransfers(s.docs.map(d => ({ id: d.id, ...d.data() } as Transfer))), (error) => logFirestoreError(error, OperationType.LIST, 'transfers')),
@@ -1098,7 +1109,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   // Journal CRUD
   const saveJournal = async () => {
-    if (!isAuthenticated) return showToast(t.loginRequired, 'error');
+    if (!isAuthenticated) return yazmaReddi();
     if (!journalForm.aciklama.trim()) return showToast(t.descRequired, 'error');
     // Hesap tek kaynakta (utils/muhasebe/mizan.fisDogrula) — sıra: bilinmiyor → pozitif değil → dengesiz
     const fis = fisDogrula(journalForm.borc, journalForm.alacak);
@@ -1123,6 +1134,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   const deleteJournal = async (id: string) => {
+    if (!isAuthenticated) return yazmaReddi();
     const ok = await confirmAction({
       title: ac(currentLanguage).kaydi_sil,
       message: t.confirmDeleteEntry,
@@ -1225,7 +1237,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   const saveCustomer = async () => {
-    if (!isAuthenticated) return showToast(t.loginRequired, 'error');
+    if (!isAuthenticated) return yazmaReddi();
     if (!customerForm.name.trim()) return showToast(t.bankNameRequired, 'error');
 
     // Duplicate onleme (yalniz yeni kayitta - duzenlemede kendisiyle kiyaslamaz):
@@ -1294,6 +1306,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   const deleteCustomer = async (id: string) => {
+    if (!isAuthenticated) return yazmaReddi();
     const ok = await confirmAction({
       title: t.confirmDeleteAccount,
       message: t.confirmDeleteEntry,
@@ -1311,7 +1324,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   const saveSupplier = async () => {
-    if (!isAuthenticated) return showToast(t.loginRequired, 'error');
+    if (!isAuthenticated) return yazmaReddi();
     if (!supplierForm.name.trim()) return showToast(t.bankNameRequired, 'error');
     try {
       // BAKİYE KOŞULLU (2026-09-18 delta turu): bilinmiyorsa (form boş / kayıtta alan hiç yok —
@@ -1335,6 +1348,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   };
 
   const deleteSupplier = async (id: string) => {
+    if (!isAuthenticated) return yazmaReddi();
     const ok = await confirmAction({
       title: t.confirmDeleteAccount,
       message: t.confirmDeleteEntry,
@@ -2104,6 +2118,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       {/* YEVMİYE */}
       {accountingTab === 'yevmiye' && (
         <YevmiyeTab
+          isAuthenticated={isAuthenticated}
           t={t} currentLanguage={currentLanguage} journalEntries={journalEntries} displayedJournal={displayedJournal}
           journalSearch={journalSearch} setJournalSearch={setJournalSearch}
           journalSortKey={journalSortKey} journalSortDir={journalSortDir} toggleJournalSort={toggleJournalSort}
@@ -2209,6 +2224,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       {/* MÜŞTERİLER */}
       {accountingTab === 'musteriler' && (
         <MusterilerTab
+          isAuthenticated={isAuthenticated}
           t={t} currentLanguage={currentLanguage} customers={customers} displayedMusteriler={displayedMusteriler}
           customerSearch={customerSearch} setCustomerSearch={setCustomerSearch}
           musteriSortKey={musteriSortKey} musteriSortDir={musteriSortDir} toggleMusteriSort={toggleMusteriSort}
@@ -2223,6 +2239,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       {/* TEDARİKÇİLER */}
       {accountingTab === 'tedarikciler' && (
         <TedarikcilerTab
+          isAuthenticated={isAuthenticated}
           t={t} currentLanguage={currentLanguage} suppliers={suppliers} displayedTedarikciler={displayedTedarikciler}
           supplierSearch={supplierSearch} setSupplierSearch={setSupplierSearch}
           tedarikciSortKey={tedarikciSortKey} tedarikciSortDir={tedarikciSortDir} toggleTedarikciSort={toggleTedarikciSort}
@@ -2665,7 +2682,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
         />
       )}
 
-      {dekontHedef && (
+      {dekontHedef && isAuthenticated && (
         <DekontModal
           cariKod={dekontHedef.cariKod}
           cariAdi={dekontHedef.ad}

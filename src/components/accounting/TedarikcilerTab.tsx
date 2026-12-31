@@ -21,6 +21,8 @@ type SupplierForm = { name: string; company: string; email: string; phone: strin
 type TedarikciSortKey = 'name' | 'company' | 'phone' | 'email' | 'taxNo' | 'balance' | 'riskGroup';
 
 interface TedarikcilerTabProps {
+  /** false: satırda Düzenle / Sil çizilmez. */
+  isAuthenticated: boolean;
   t: AccountingT;
   currentLanguage: string;
   suppliers: Supplier[];
@@ -48,6 +50,7 @@ export default function TedarikcilerTab({
   showSupplierModal, setShowSupplierModal, editingSupplier, setEditingSupplier,
   supplierForm, setSupplierForm, saveSupplier, deleteSupplier,
   ekstreTedarikci, setEkstreTedarikci,
+  isAuthenticated,
 }: TedarikcilerTabProps) {
   return (
     <>
@@ -158,8 +161,12 @@ export default function TedarikcilerTab({
                       <div className="flex items-center justify-end gap-2">
                         <button onClick={() => setEkstreTedarikci(s)} title={oc(currentLanguage).cari_ekstre_hareketleri} className="p-1.5 hover:bg-blue-50 rounded-lg transition-colors text-blue-500"><Eye size={13} /></button>
                         {/* `balance || 0` YOK: bilinmeyen bakiye 0 DEĞİL bilinmiyordur (bkz. SupplierForm notu). */}
-                        <button onClick={() => { setEditingSupplier(s); setSupplierForm({ name: s.name, company: s.company || '', email: s.email || '', phone: s.phone || '', address: s.address || '', taxNo: s.taxNo || '', notes: s.notes || '', balance: bilinenSayi(s.balance) ? Number(s.balance) : null, riskGroup: s.riskGroup || 'Düşük' }); setShowSupplierModal(true); }} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"><Edit2 size={13} /></button>
-                        <button onClick={() => deleteSupplier(s.id)} className="p-1.5 hover:bg-red-50 rounded-lg transition-colors text-red-500"><Trash2 size={13} /></button>
+                        {isAuthenticated && (
+                          <>
+                            <button onClick={() => { setEditingSupplier(s); setSupplierForm({ name: s.name, company: s.company || '', email: s.email || '', phone: s.phone || '', address: s.address || '', taxNo: s.taxNo || '', notes: s.notes || '', balance: bilinenSayi(s.balance) ? Number(s.balance) : null, riskGroup: s.riskGroup || 'Düşük' }); setShowSupplierModal(true); }} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"><Edit2 size={13} /></button>
+                            <button onClick={() => deleteSupplier(s.id)} className="p-1.5 hover:bg-red-50 rounded-lg transition-colors text-red-500"><Trash2 size={13} /></button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

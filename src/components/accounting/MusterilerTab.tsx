@@ -29,6 +29,8 @@ type MusteriSortKey = 'name' | 'company' | 'phone' | 'balance' | 'riskGroup';
 type DekontHedef = { cariKod: string; ad: string; bakiye: number; id: string };
 
 interface MusterilerTabProps {
+  /** false: satırda Düzenle / Sil / dekont çizilmez. */
+  isAuthenticated: boolean;
   t: AccountingT;
   currentLanguage: string;
   customers: Customer[];
@@ -70,6 +72,7 @@ export default function MusterilerTab({
   showCustomerModal, setShowCustomerModal, editingCustomer, setEditingCustomer,
   customerForm, setCustomerForm, saveCustomer, deleteCustomer,
   ekstreMusteri, setEkstreMusteri,
+  isAuthenticated,
 }: MusterilerTabProps) {
   // K3-a / K2 (karar turu 2026-10-11 — İ3 «ölü düğme yok»): satırdaki «Mikro» (dekont) düğmesi yalnız dekontun
   // `evrak/kaydet` yöntem kapısından GEÇEN rolde çizilir. Sekme CRM → Müşteriler'den de açılır; orada dekont yazamayan
@@ -193,6 +196,7 @@ export default function MusterilerTab({
                             ?? (c as unknown as { code?: string }).code
                             ?? c.taxNo;
                           if (!cariKod || !dekontGirebilir) return null; // cari kod yoksa Mikro'ya gidemez; rol kapıdan geçemiyorsa düğme çizilmez
+                          if (!isAuthenticated) return null;
                           return (
                             <button
                               onClick={() => setDekontHedef({ cariKod, ad: cariKimligi(c).tamAd, bakiye: bakiyeSayisi(c.balance), id: c.id })}
@@ -207,8 +211,12 @@ export default function MusterilerTab({
                         <button onClick={() => setEkstreMusteri(c)} title={oc(currentLanguage).cari_ekstre_hareketleri} className="p-2.5 -m-1 hover:bg-blue-50 rounded-lg transition-colors text-blue-500"><Eye size={13} /></button>
                         {/* `creditLimit || 0` / `balance || 0` YOK: bilinmeyen limit/bakiye 0 DEĞİL bilinmiyordur
                             (bkz. CustomerForm notu) — form boş açılır, kaydetme alanı payload'a koymaz. */}
-                        <button onClick={() => { setEditingCustomer(c); setCustomerForm({ name: c.name, company: c.company || '', email: c.email || '', phone: c.phone || '', address: c.address || '', taxNo: c.taxNo || '', taxOffice: c.taxOffice || '', notes: c.notes || '', creditLimit: bilinenSayi(c.creditLimit) ? Number(c.creditLimit) : null, balance: bilinenSayi(c.balance) ? Number(c.balance) : null, riskGroup: c.riskGroup || 'Düşük' }); setShowCustomerModal(true); }} title={oc(currentLanguage).duzenle} className="p-2.5 -m-1 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"><Edit2 size={13} /></button>
-                        <button onClick={() => deleteCustomer(c.id)} className="p-2.5 -m-1 hover:bg-red-50 rounded-lg transition-colors text-red-500"><Trash2 size={13} /></button>
+                        {isAuthenticated && (
+                          <>
+                            <button onClick={() => { setEditingCustomer(c); setCustomerForm({ name: c.name, company: c.company || '', email: c.email || '', phone: c.phone || '', address: c.address || '', taxNo: c.taxNo || '', taxOffice: c.taxOffice || '', notes: c.notes || '', creditLimit: bilinenSayi(c.creditLimit) ? Number(c.creditLimit) : null, balance: bilinenSayi(c.balance) ? Number(c.balance) : null, riskGroup: c.riskGroup || 'Düşük' }); setShowCustomerModal(true); }} title={oc(currentLanguage).duzenle} className="p-2.5 -m-1 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"><Edit2 size={13} /></button>
+                            <button onClick={() => deleteCustomer(c.id)} className="p-2.5 -m-1 hover:bg-red-50 rounded-lg transition-colors text-red-500"><Trash2 size={13} /></button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
