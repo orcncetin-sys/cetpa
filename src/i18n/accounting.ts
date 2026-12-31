@@ -128,6 +128,9 @@ export const ACCOUNTING = {
     alisIadesiAdedi: (n: number) => `${n} alış iadesi`,
     satisAlisIadesiNotu: (n: number, tutar: string) => `${n} alış iadesi faturası (${tutar}) satış ve bu sekmenin KDV toplamına girmedi; KDV'si KDV sekmesinde, faturalar Faturalar sekmesinde.`,
     satisAlisIadesiSiparisNotu: (n: number, tutar: string) => `${n} alış iadesi siparişi (${tutar}) satış sayılmadı.`,
+    /** İptal sipariş notu (şartname «iptal sipariş» IC4) — Satışlar; ikinci cümle yalnız Mikro dâhil görünümlerde. */
+    satisIptalNotu: (n: number, tutar: string) => `${n} iptal sipariş (${tutar}) sipariş olarak sayılmadı.`,
+    satisIptalMikroNotu: 'Mikro\'da geçerli faturası olan satış Mikro satırından sayılır.',
     declarationPreparing: 'Beyanname hazırlanıyor...',
     csvImported: (n: number) => `${n} işlem yevmiyeye aktarıldı.`,
     csvSuccess: (n: number) => `${n} CSV işlemi aktarıldı.`,
@@ -632,6 +635,8 @@ export const ACCOUNTING = {
     alisIadesiAdedi: (n: number) => `${n} purchase ${n === 1 ? 'return' : 'returns'}`,
     satisAlisIadesiNotu: (n: number, tutar: string) => `${n} purchase return ${n === 1 ? 'invoice' : 'invoices'} (${tutar}) not counted in sales or in this tab's VAT total; the VAT is in the VAT tab, the invoices are in the Invoices tab.`,
     satisAlisIadesiSiparisNotu: (n: number, tutar: string) => `${n} purchase return ${n === 1 ? 'order' : 'orders'} (${tutar}) not counted as sales.`,
+    satisIptalNotu: (n: number, tutar: string) => `${n} cancelled ${n === 1 ? 'order' : 'orders'} (${tutar}) not counted as ${n === 1 ? 'an order' : 'orders'}.`,
+    satisIptalMikroNotu: 'A sale with a valid invoice in Mikro is counted from the Mikro line.',
     declarationPreparing: 'Preparing declaration...',
     csvImported: (n: number) => `${n} transactions imported to journal.`,
     csvSuccess: (n: number) => `${n} CSV transactions imported.`,

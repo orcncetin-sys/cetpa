@@ -783,7 +783,8 @@ export const MF_IKIZ_FATURA_SORGUSU: PgSorgu = {
     `data->>'cha_tip' AS tip, data->'cha_meblag' AS meblag, data->'cha_iptal' AS iptal, data->'gibRed' AS "gibRed" FROM docs WHERE coll = $1`,
   params: ['mikroFaturalar'],
 };
-/** (13) Cetpa siparişlerinin Mikro evrak numaraları (`cetpaEvrakNolari` — Satışlar'ın çift sayım elemesi). */
+/** (13) Cetpa siparişlerinin Mikro evrak numaraları (`cetpaEvrakNolari` — Satışlar'ın çift sayım elemesi). İstemci iptal
+ *  siparişin numarasını elemeye koymaz; bu ölçüm bütün siparişleri okur (bilerek değişmedi). */
 export const CETPA_EVRAK_SORGUSU: PgSorgu = {
   sql: `SELECT data->>'companyId' AS "companyId", data->>'mikroEvrakNo' AS "mikroEvrakNo" FROM docs WHERE coll = $1 ` +
     `AND COALESCE(data->>'mikroEvrakNo', '') <> ''`,

@@ -59,10 +59,10 @@ describe('(1) «Değişenler» dosyaları kapıyı çağırır', () => {
   for (const [ad, dosya] of Object.entries(DEGISENLER)) {
     it(`${ad}: ${dosya}`, () => { expect(KAPI.test(kodu(dosya)), dosya).toBe(true); });
   }
-  it('#3 Raporlar: TEK kapı rapor listesinde (`ordersProp.filter(o => !mfKaynaksizMi(o))`); #4 bileşen saf modülü çağırır', () => {
-    expect(kodu('pages/RaporlarPage.tsx')).toContain('return [...ordersProp.filter(o => !mfKaynaksizMi(o)), ...mikroOrders];');
+  it('#3 Raporlar: TEK kapı rapor listesinde (`ordersProp.filter(o => !mfKaynaksizMi(o) && …)`); #4 bileşen saf modülü çağırır', () => {
+    expect(kodu('pages/RaporlarPage.tsx')).toContain('return [...ordersProp.filter(o => !mfKaynaksizMi(o) && !alisIadesiSiparisiMi(o) && !(siparisIptalMi(o) && mfIkiziListede(o, gidenNo))), ...mikroOrders];');
     // Y29 bulgu 2: işaretli MF'nin anahtarı `cetpaEvrak`'a girmez (ikizli işaretli MF'de Mikro satırı bir kez sayılır).
-    expect(kodu('pages/RaporlarPage.tsx')).toContain('if (o.source === MF_KAYNAGI && o.mikroEvrak && !mfKaynaksizMi(o)) {');
+    expect(kodu('pages/RaporlarPage.tsx')).toContain('if (o.source === MF_KAYNAGI && o.mikroEvrak && !mfKaynaksizMi(o) && !siparisIptalMi(o)) {');
     expect(kodu('components/VergiTakvimi.tsx')).toContain('const ayKdvOner = (donem: string): number => ayKdvOnerisi(orders, donem, mikroFaturalar);');
   });
   // MB2 hakem bulgusu 1 (06.11.2026): iki dosyada not satırındaki `mfKaynaksizSay(` (1)'i yeşil tutuyordu; toplamanın kapısı
@@ -71,7 +71,7 @@ describe('(1) «Değişenler» dosyaları kapıyı çağırır', () => {
     const c = kodu('server/crons.ts');
     expect(c).toContain('toplaBilinen(thisWeek.filter(o => !mfKaynaksizMi(o)), siparisTutari)');
     expect(c).toContain('toplaBilinen(prevWeek.filter(o => !mfKaynaksizMi(o)), siparisTutari)');
-    expect(kodu('pages/AdminPage.tsx')).toContain('const totalTRY = orders.filter(o => !mfKaynaksizMi(o)).reduce(');
+    expect(kodu('pages/AdminPage.tsx')).toContain('const totalTRY = iptalsizSiparisler.filter(o => !mfKaynaksizMi(o)).reduce(');
   });
 });
 
@@ -250,7 +250,8 @@ describe('(5) kalem cirosu okuyan her dosya kapı çağırır ya da gerekçeli i
     expect(Object.keys(IZINLI_KALEM).filter(g => KAPI.test(kodOku(g)))).toEqual([]);
   });
   it('Pano «En Çok Satan Ürünler»: kapı `panoEnCokSatanlar` içinde; sayfa kapısız gruplamayı doğrudan çağırmaz', () => {
-    expect(kodOku('src/utils/pano/stokSevkiyat.ts')).toContain('enCokSatanlar(siparisler.filter(o => !mfKaynaksizMi(o)), n, tutarSec)');
+    expect(kodOku('src/utils/pano/stokSevkiyat.ts')).toContain('const canli = siparisler.filter(o => !siparisIptalMi(o));');
+    expect(kodOku('src/utils/pano/stokSevkiyat.ts')).toContain('enCokSatanlar(canli.filter(o => !mfKaynaksizMi(o)), n, tutarSec)');
     const d = kodOku('src/pages/DashboardPage.tsx');
     expect(d).toContain('panoEnCokSatanlar(orders, 5, satirCirosu)');
     expect(d).not.toMatch(/\b(enCokSatanlar|urunSatislari)\(/);

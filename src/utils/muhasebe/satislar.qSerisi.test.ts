@@ -85,7 +85,8 @@ describe('T10 — S1 (a): «Tümü»de MF ikizi düşer, satış Mikro faturası
   it('ölçü: eşleşen 2 MF, tutarları; faturasız eşleşen 0 (MF-Q1 geri doldurmadan önce faturalı); ikizsiz 0', () => {
     expect(e.ozet).toEqual({ eslesenAdet: 2, eslesenTutar: { toplam: 105500.2, bilinen: 2, bilinmeyen: 0 }, eslesenFaturasizAdet: 0, ikizsizMfAdet: 0,
       kaynaksizAdet: 0, kaynaksizTutar: { toplam: 0, bilinen: 0, bilinmeyen: 0 },   // «Mikro bağlantı B» BH8 ayrık sayaç (işaretli MF yok)
-      alisIadesiAdet: 0, alisIadesiTutar: { toplam: 0, bilinen: 0, bilinmeyen: 0 } });
+      alisIadesiAdet: 0, alisIadesiTutar: { toplam: 0, bilinen: 0, bilinmeyen: 0 },
+      iptalAdet: 0, iptalTutar: { toplam: 0, bilinen: 0, bilinmeyen: 0 } });
     // Geri doldurmadan SONRA (MF-Q1 `faturali: false`) aynı kümede faturasız eşleşen 1; ciro aynı.
     const sonra = ekran([MF_F0, { ...MF_Q1, faturali: false }, S0], faturalar, { yil: '2026', kaynak: 'hepsi' });
     expect(sonra.ozet.eslesenFaturasizAdet).toBe(1);

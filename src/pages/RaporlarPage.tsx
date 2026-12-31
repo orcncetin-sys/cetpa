@@ -5,7 +5,7 @@ import { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi 
 import { raporBelgesiMetni } from '../i18n/raporBelgesi';
 import { siparisDurumEtiketi } from '../utils/durumEtiketi';
 import { registerTurkishFont } from '../utils/pdfFont';
-import { alisIadesiMi } from '../lib/alisIadesi';
+import { alisIadesiMi, alisIadesiSiparisiMi } from '../lib/alisIadesi';
 import { useMikroFaturalar, useCariAdMap } from '../hooks/useMikroFaturalar';
 import { Download, FileText } from 'lucide-react';
 import UnauthorizedView from '../components/UnauthorizedView';
@@ -23,7 +23,7 @@ import {
 import type { Order, Lead, InventoryItem, Employee, Quotation, InventoryMovement, Shipment } from '../types';
 import { oc } from '../i18n/ortak';
 import { ekranTutari, tamTutar, sayiSirala, tutarYaz } from '../utils/para';
-import { siparisTutari } from '../utils/siparis';
+import { siparisTutari, siparisIptalMi } from '../utils/siparis';
 import { MF_KAYNAGI, mikroFaturaAnahtari, mfKaynaksizMi } from '../lib/mfKaynagi';
 import { mfIkiziListede } from '../utils/pano/mikroBirlesim';
 import { mfKaynaksizNotu, mfKaynaksizSay } from '../utils/muhasebe/faturasizDisi';
@@ -165,9 +165,11 @@ export default function RaporlarPage({
     // Tedarikçiye kesilen iade faturası satış değildir (31.12.2026, lib/alisIadesi).
     return mikroFaturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f) && f.tarih.startsWith(cariYil));
   }, [mikroFaturalar]);
+  const gidenNo = useMemo(() => new Set(gidenCariYil.map(f => f.faturaNo)), [gidenCariYil]);
   const orders = useMemo<Order[]>(() => {
+    // İptal siparişin evrak no'su / anahtarı kümeye GİRMEZ (şartname «iptal sipariş» IC3): ilgisiz ya da geçerli Mikro satırını gizlemesin.
     const cetpaEvrak = new Set(
-      ordersProp.map(o => String((o as unknown as { mikroEvrakNo?: string }).mikroEvrakNo ?? '').trim()).filter(Boolean),
+      ordersProp.filter(o => !siparisIptalMi(o)).map(o => String((o as unknown as { mikroEvrakNo?: string }).mikroEvrakNo ?? '').trim()).filter(Boolean),
     );
     // Faturadan TÜRETİLEN siparişler (source:'mikro-fatura', 2026-09-01) aynı
     // faturanın kendisidir — sentetik mikroOrders kopyası eklenmesin diye
@@ -178,7 +180,7 @@ export default function RaporlarPage({
     // kalkmadan («Faturalar» tek başına çekildi, `mfIptalEsle` henüz koşmadı) aynı numaralı Mikro satış satırı görünürse o satır
     // sentetik olarak BİR kez sayılır. Eskiden ikisi birden düşüyor, satış sıfır kez sayılıyordu (BH8 ayrık kuralı / Satışlar «Tümü» ile aynı sonuç).
     for (const o of ordersProp) {
-      if (o.source === MF_KAYNAGI && o.mikroEvrak && !mfKaynaksizMi(o)) {
+      if (o.source === MF_KAYNAGI && o.mikroEvrak && !mfKaynaksizMi(o) && !siparisIptalMi(o)) {
         const k = mikroFaturaAnahtari(o.mikroEvrak.seri, o.mikroEvrak.sira);
         if (k) cetpaEvrak.add(k);
       }
@@ -213,12 +215,13 @@ export default function RaporlarPage({
     // GİRMEZ (TEK kapı; tahmin / kâr merkezi işlev içinde de süzer, aynı yüklem). `cetpaEvrak`'a işaretli MF'nin anahtarı girmez
     // (Y29 bulgu 2; BH13'teki «`cetpaEvrak` değişmez» varsayımı işaret kalkmadan önceki geçiş anında tutmuyordu): ikizsiz işaretli
     // MF'de Mikro satırı yok, sentetik doğmaz (eskisiyle aynı); ikizli işaretli MF'de Mikro satırı bir kez sayılır. Not aşağıda (`raporKaynaksiz`).
-    return [...ordersProp.filter(o => !mfKaynaksizMi(o)), ...mikroOrders];
-  }, [ordersProp, gidenCariYil, cariAdMap]);
+    // Alış iadesi siparişi rapora girmez (müşteri iptali sayılmasın). Elle iptal edilmiş ama faturası giden listede olan MF de girmez:
+    // satış sentetik Mikro satırıyla BİR kez sayılır. İkizi olmayan iptal sipariş listede kalır (iptal panelleri).
+    return [...ordersProp.filter(o => !mfKaynaksizMi(o) && !alisIadesiSiparisiMi(o) && !(siparisIptalMi(o) && mfIkiziListede(o, gidenNo))), ...mikroOrders];
+  }, [ordersProp, gidenCariYil, cariAdMap, gidenNo]);
   // Not yalnız GERÇEKTEN dışarıda kalanı sayar: ikizi giden listede olan işaretli MF'nin satışı yukarıda sentetik satırla bir kez
   // sayılıyor (Y29 bulgu 2) — onu «dâhil değil» diye basmak yanlış olurdu (BH8 ayrık sayacı).
-  const gidenNo = useMemo(() => new Set(gidenCariYil.map(f => f.faturaNo)), [gidenCariYil]);
-  const raporKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(ordersProp.filter(o => !mfIkiziListede(o, gidenNo))), currentLanguage);
+  const raporKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(ordersProp.filter(o => !siparisIptalMi(o) && !mfIkiziListede(o, gidenNo))), currentLanguage);
 
   // P619 talep eşlemesi: kalem → stok kartı (kimlik/sku, sonra kimlik/ad). Hook ÜST düzeyde ve
   // aşağıdaki erken dönüşten ÖNCE (IIFE içinde hook çağrılamaz).

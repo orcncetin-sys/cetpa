@@ -25,7 +25,8 @@ import { ERISIM_MATRISI_BOLUMLERI, ERISIM_MATRISI_ROLLERI, erisimDegeri } from '
 import { authFetch } from '../services/authFetch';
 import { firmaKimligiOku, type FirmaKimligi, type FirmaKimligiAlani } from '../services/firmaKimligiIstemcisi';
 import { siparisDurumEtiketi } from '../utils/durumEtiketi';
-import { gorunenSiparisNo } from '../utils/siparis';
+import { gorunenSiparisNo, siparisIptalMi } from '../utils/siparis';
+import { gecikmisOdemeler, GECIKME_ESIK_GUN } from '../utils/pano/finansKpi';
 import { UserRole, type LucaConfig, type MikroConfig } from '../types';
 import type { Lead, Order, InventoryItem, InventoryMovement, Employee } from '../types';
 import { tlYaz, kisaTutar } from '../utils/currency';
@@ -99,6 +100,8 @@ export default function AdminPage({
   firestoreUsers, mikroSettings, lucaSettings, setUserRole, openConfirm,
   toast, logAuditAction, setActiveTab, onSiparisAc,
 }: Props) {
+  // İptal sipariş satış değildir (K2): adet, müşteri ve ciro bu listeden. Teslim yüzdesi ve liste ham `orders`'tan.
+  const iptalsizSiparisler = orders.filter(o => !siparisIptalMi(o));
   const [inviteEmail, setInviteEmail] = useState('');
   // Manuel kullanıcı ekleme (2026-08-28): hesap HEMEN açılır, davet akışı
   // gerekmez. Dönen parola-belirleme linki admin'e gösterilir (posta teslimine
@@ -229,8 +232,8 @@ export default function AdminPage({
         {/* Department performance KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {[
-            { label: oc(currentLanguage).toplam_siparis, value: String(orders.length), color: 'text-brand', icon: Package, tab: 'orders' },
-            { label: oc(currentLanguage).aktif_musteri, value: String(new Set(orders.map(o=>o.customerName).filter(Boolean)).size), color: 'text-blue-600', icon: Users, tab: 'crm' },
+            { label: oc(currentLanguage).toplam_siparis, value: String(iptalsizSiparisler.length), color: 'text-brand', icon: Package, tab: 'orders' },
+            { label: oc(currentLanguage).aktif_musteri, value: String(new Set(iptalsizSiparisler.map(o=>o.customerName).filter(Boolean)).size), color: 'text-blue-600', icon: Users, tab: 'crm' },
             { label: currentLanguage==='tr'?'Envanter':'Inventory Items', value: String(inventory.length), color: 'text-purple-600', icon: List, tab: 'inventory' },
           ].map((kpi,i) => {
             const Icon = kpi.icon;
@@ -248,9 +251,9 @@ export default function AdminPage({
           })}
           {/* Revenue card with currency toggle */}
           {(() => {
-            // B2 (şartname «Mikro bağlantı B»): işaretli kaynaksız MF ciro dışı — not kartın altında; sipariş sayısı kartı ham liste.
-            const totalTRY = orders.filter(o => !mfKaynaksizMi(o)).reduce((s,o)=>s+(o.totalPrice||0),0);
-            const kaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(orders), currentLanguage);
+            // B2 (şartname «Mikro bağlantı B»): işaretli kaynaksız MF ciro dışı — not kartın altında; sipariş sayısı kartında kalır (iptal ikisinde de yok).
+            const totalTRY = iptalsizSiparisler.filter(o => !mfKaynaksizMi(o)).reduce((s,o)=>s+(o.totalPrice||0),0);
+            const kaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(iptalsizSiparisler), currentLanguage);
             // Kur yokken TL tutarı yabancı sembolle BASILMAZ: tlYaz null kurda '—'
             // döner (eski `|| 1` ₺40.000 → "$40.000", ~38× şişkin üretiyordu).
             return (
@@ -279,7 +282,7 @@ export default function AdminPage({
             <h3 className="font-bold text-gray-800 mb-4">{currentLanguage==='tr'?'Departman Performansı':'Department Performance'}</h3>
             <div className="space-y-3">
               {[
-                { name: oc(currentLanguage).crm_satis, value: orders.length, max: Math.max(orders.length, 1), color: 'bg-brand', unit: oc(currentLanguage).siparis },
+                { name: oc(currentLanguage).crm_satis, value: iptalsizSiparisler.length, max: Math.max(iptalsizSiparisler.length, 1), color: 'bg-brand', unit: oc(currentLanguage).siparis },
                 { name: oc(currentLanguage).envanter, value: inventory.filter(i=>i.stockLevel>i.lowStockThreshold).length, max: Math.max(inventory.length,1), color: 'bg-blue-500', unit: currentLanguage==='tr'?'aktif ürün':'active items' },
                 { name: oc(currentLanguage).muhasebe, value: orders.length > 0 ? Math.round((orders.filter(o => o.status === 'Delivered').length / orders.length) * 100) : 0, max: 100, color: 'bg-green-500', unit: '%' },
               ].map((dept,i) => (
@@ -301,7 +304,7 @@ export default function AdminPage({
             <div className="space-y-2">
               {[
                 { label: currentLanguage==='tr'?'Düşük stok uyarısı':'Low stock alerts', count: inventory.filter(i=>i.stockLevel<=i.lowStockThreshold).length, color: 'text-orange-500', bg: 'bg-orange-50' },
-                { label: currentLanguage==='tr'?'Geciken ödeme':'Overdue payments', count: orders.filter(o=>o.status==='Cancelled').length, color: 'text-red-500', bg: 'bg-red-50' },
+                { label: currentLanguage==='tr'?'Geciken ödeme':'Overdue payments', count: gecikmisOdemeler(orders, { simdi: Date.now(), gun: GECIKME_ESIK_GUN }).sayi, color: 'text-red-500', bg: 'bg-red-50' },
                 { label: currentLanguage==='tr'?'Aktif teklif':'Active quotes', count: orders.filter(o=>o.status==='Pending').length, color: 'text-blue-500', bg: 'bg-blue-50' },
               ].map((item,i) => (
                 <div key={i} className={`flex items-center justify-between p-3 ${item.bg} rounded-xl`}>

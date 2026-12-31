@@ -14,7 +14,9 @@ import {
   satisKayitlari, kdvOranAnahtari, satisKpi, kirilimSirala,
   type SatisSiparisi, type SatisFaturasi,
   siparisFaturasi,
+  satisIkizAnahtarlari, satisYerelListesi, satisCiftSayimOzeti,
 } from './satislar';
+import { ALIS_IADESI_NEDENI } from '../../lib/alisIadesi';
 import { MF_KAYNAGI } from '../../lib/mfKaynagi';
 import { ekranTutari, tamTutar } from '../para';
 
@@ -331,5 +333,41 @@ describe('siparisFaturasi — siparişin Mikro faturası yalnız iki kesin anaht
     const liste = Object.freeze([Object.freeze(fatura('n'))]);
     const o = Object.freeze(mf('', '123'));
     expect(siparisFaturasi(o, liste)).toBe(liste[0]);
+  });
+});
+
+// ── İptal sipariş (şartname «iptal sipariş», IC1.7) ──────────────────────────────────────────────
+describe('iptal sipariş — satış BİR kez, ayrık sayaç, değişmez eşitlik', () => {
+  const fatura = (faturaNo: string, tutar: number): SatisFaturasi => ({ yon: 'giden', tarih: '2026-04-02', tutar, faturaNo });
+  const mfSip = (sira: string, totalPrice: number, ek: Record<string, unknown> = {}): SatisSiparisi =>
+    ({ totalPrice, source: MF_KAYNAGI, mikroEvrak: { seri: '', sira }, ...ek });
+
+  it('iptal + mikroEvrakNo taşıyan Cetpa siparişi ve aynı numaralı geçerli Mikro faturası → satış BİR kez', () => {
+    const liste: SatisSiparisi[] = [{ totalPrice: 400, status: 'Cancelled', mikroEvrakNo: '77' }];
+    const faturaListesi = [fatura('77', 400)];
+    const no = cetpaEvrakNolari(liste);
+    const mikro = mikroSatisSatirlari(faturaListesi, { yil: '2026', cetpaEvrakNolari: no, cariAdMap: new Map() });
+    const yerel = satisYerelListesi(liste, { mikroDahil: true, ikizAnahtarlari: satisIkizAnahtarlari(faturaListesi, no) });
+    expect(satisKpi(yerel, mikro, true).ciro.toplam).toBe(400);
+  });
+
+  it('ikiz + iptal (elle iptal MF dâhil) + alış iadesi ayrık sayılır; eski − yeni = dört sayacın toplamı', () => {
+    const liste: SatisSiparisi[] = [
+      mfSip('1', 1000),                                                   // ikiz
+      mfSip('2', 200, { status: 'Cancelled' }),                           // elle iptal MF, ikizi Mikro'da
+      mfSip('3', 30, { status: 'Cancelled', iptalNedeni: ALIS_IADESI_NEDENI }),
+      mfSip('4', 4, { mfKaynaksiz: true }),                               // kaynaksız
+      mfSip('5', 5000, { status: 'Cancelled', mfKaynaksiz: true }),       // iptal ∧ kaynaksız → yalnız iptal
+      { totalPrice: 60, status: 'Cancelled' },
+      { totalPrice: 7 },
+    ];
+    const ikizler = new Set(['1', '2']);
+    const o = satisCiftSayimOzeti(liste, ikizler);
+    expect([o.eslesenAdet, o.kaynaksizAdet, o.alisIadesiAdet, o.iptalAdet, o.ikizsizMfAdet]).toEqual([1, 1, 1, 3, 0]);
+    const yeni = satisYerelListesi(liste, { mikroDahil: true, ikizAnahtarlari: ikizler });
+    const eski = satisKpi(liste, [], false).ciro.toplam;
+    expect(eski - satisKpi(yeni, [], false).ciro.toplam)
+      .toBe(o.eslesenTutar.toplam + o.kaynaksizTutar.toplam + o.alisIadesiTutar.toplam + o.iptalTutar.toplam);
+    expect(o.iptalTutar).toEqual({ toplam: 5260, bilinen: 3, bilinmeyen: 0 });
   });
 });

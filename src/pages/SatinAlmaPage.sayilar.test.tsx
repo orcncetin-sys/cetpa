@@ -228,3 +228,17 @@ describe('Ödeme takvimi ve yaşlandırma yalnız açık taahhüt (SS7, SS10)', 
     expect(screen.getByText('Bekleyen ödeme yok.')).toBeTruthy();
   });
 });
+
+describe('6 Aylık Maliyet Trendi — iptal sipariş (şartname «iptal sipariş» IC2.10)', () => {
+  const BASLIK = /6 Aylık Maliyet Trendi/;
+  const satis = (id: string, status: string, costPrice: number) =>
+    ({ id, status, createdAt: new Date().toISOString(), lineItems: [{ title: 'Örnek', quantity: 2, costPrice }] });
+  it('iptal siparişin maliyeti toplama girmez', async () => {
+    await ciz('pos', [], { orders: [satis('a', 'Delivered', 50), satis('b', 'Cancelled', 9000)] });
+    expect(metin(kart(BASLIK))).toMatch(/₺\s?100(?!\d)/);
+  });
+  it('yalnız iptal sipariş varsa kart çizilmez', async () => {
+    await ciz('pos', [], { orders: [satis('b', 'Cancelled', 9000)] });
+    kartYok(BASLIK);
+  });
+});

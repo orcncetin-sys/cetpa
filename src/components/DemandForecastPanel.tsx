@@ -25,6 +25,7 @@ import { zamanDate, ayAnahtari, bugunAnahtari } from '../utils/zaman';
 import { auth, db } from '../firebase';
 import { gibReddedildi } from '../lib/gibDurum';
 import { mfKaynaksizMi } from '../lib/mfKaynagi';
+import { siparisIptalMi } from '../utils/siparis';
 import { alisIadesiBasligiMi } from '../lib/alisIadesi';
 import { oc } from '../i18n/ortak';
 
@@ -144,7 +145,8 @@ export default function DemandForecastPanel({ currentLanguage = 'tr' }: DemandFo
       };
       type RawInv = { id: string; name: string; sku?: string; stockLevel?: number | null };
 
-      const orders   = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() } as RawOrder));
+      // İptal sipariş talep değildir (K2): döngü, modele giden adet ve «veri yok» kapısı bu listeden.
+      const orders   = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() } as RawOrder)).filter(o => !siparisIptalMi(o));
       const inventory = invSnap.docs.map(d => ({ id: d.id, ...d.data() } as RawInv));
       // Alıcının reddettiği e-Fatura (GİB 2002) talep/ciro sayılmaz — useMikroFaturalar ile aynı kural (lib/gibDurum).
       const mikroFaturalar = mFaturaSnap.docs.map(d => d.data()).filter(f => !gibReddedildi(f as Record<string, unknown>));

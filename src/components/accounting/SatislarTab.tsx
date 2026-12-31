@@ -41,6 +41,8 @@ interface SatislarTabProps {
   alisIadesiFaturalari?: AlisIadesiDisi | null;
   /** Alış iadesi yüzünden düşen siparişler (satislar.satisAlisIadesiSiparisleri); not yalnız «Cetpa» görünümünde. */
   alisIadesiSiparisleri?: AlisIadesiDisi | null;
+  /** İptal olduğu için listeden düşen siparişler (satislar.satisIptalSiparisleri); not her görünümde. */
+  iptalSiparisleri?: AlisIadesiDisi | null;
   satisSearch: string;
   setSatisSearch: (v: string) => void;
   satisYil: string;
@@ -58,7 +60,7 @@ interface SatislarTabProps {
 export default function SatislarTab({
   t, currentLanguage, satisKayitlari, setDrillDown, formatConv, kpiCurrency, setKpiCurrency,
   satisKaynak, setSatisKaynak, satisOzet, mikroDahil,
-  mikroSatisSatirlari, satisCiftSayim, satisKaynaksizNotu = null, alisIadesiFaturalari = null, alisIadesiSiparisleri = null, satisSearch, setSatisSearch, satisYil, setSatisYil,
+  mikroSatisSatirlari, satisCiftSayim, satisKaynaksizNotu = null, alisIadesiFaturalari = null, alisIadesiSiparisleri = null, iptalSiparisleri = null, satisSearch, setSatisSearch, satisYil, setSatisYil,
   satisSortKey, satisSortDir, toggleSatisSort, displayedSatis, siparisFaturasi, onFaturaAc,
 }: SatislarTabProps) {
   // Satırdan Fatura Detayı (ST1, ST2, ST5): fatura bulunamazsa / pencere bağlanmadıysa tıklama YOK (imleç ve ipucu da yok).
@@ -261,6 +263,13 @@ export default function SatislarTab({
         {!mikroDahil && alisIadesiSiparisleri && alisIadesiSiparisleri.adet > 0 && (
           <div data-alis-iadesi-notu="siparis" className="mb-3 px-3 py-2 bg-amber-50 rounded-xl text-[11px] text-amber-800">
             {ac(currentLanguage).satisAlisIadesiSiparisNotu(alisIadesiSiparisleri.adet, notlu(alisIadesiSiparisleri.tutar, formatTRY))}
+          </div>
+        )}
+        {/* İptal sipariş (K2): satış listesinden düşen satır söylenir. */}
+        {iptalSiparisleri && iptalSiparisleri.adet > 0 && (
+          <div data-iptal-notu className="mb-3 px-3 py-2 bg-amber-50 rounded-xl text-[11px] text-amber-800">
+            {ac(currentLanguage).satisIptalNotu(iptalSiparisleri.adet, notlu(iptalSiparisleri.tutar, formatTRY))}
+            {mikroDahil ? ` ${ac(currentLanguage).satisIptalMikroNotu}` : ''}
           </div>
         )}
         {/* Kaynaksız MF (şartname «Mikro bağlantı B» B2): Mikro'da satış faturası olmayan MF siparişi ciroya girmedi. */}

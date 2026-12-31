@@ -41,6 +41,8 @@
  *   • ALIŞ İADESİ (kullanıcı kararı 31.12.2026, lib/alisIadesi): tedarikçiye kesilen iade faturası satış DEĞİLDİR — Mikro satış
  *     listesine (dolayısıyla sekmenin KDV kartı / oran kırılımına) girmez; ondan doğup iptal edilen MF siparişi iki görünümde de
  *     listeden düşer. İkisi de ekranda ayrı notla söylenir. KDV beyanı KDV sekmesindedir ve değişmez.
+ *   • İPTAL SİPARİŞ (K2; şartname «iptal sipariş» IC1.7): satış DEĞİLDİR — iki görünümde de listeden düşer ve evrak numarası çift
+ *     sayım elemesine GİRMEZ. Alış iadesi siparişi bunun alt kümesidir, kendi sayacında kalır; kalanı `satisIptalSiparisleri`.
  * BİLİNÇLİ FARKLAR:
  *   • Oran kırılımında oranı bilinmeyen kayıt 'bilinmiyor' kovasına girer (eskiden atlanıyordu) → kova toplamı = KPI.
  *   • Arama Türkçe küçük harfle (`toLocaleLowerCase('tr-TR')`: 'İ'→'i'); tutarı bilinmeyen kayıt "0"/"nan" ile eşleşmez.
@@ -48,7 +50,7 @@
  *     de SONDA (eski `cmp`/`-cmp` artan sırada başa alıyordu; siparis.ts notu "en sona düşsün" diyordu).
  */
 import { bilinenSayi, toplaBilinen, tutarBirlestir, tamTutar, ekranTutari, sayiSirala, type Tutar } from '../para';
-import { siparisTarihMs, type SiparisTarihAlanlari } from '../siparis';
+import { siparisTarihMs, siparisIptalMi, type SiparisTarihAlanlari } from '../siparis';
 import { mfIkiziListede, mfYerelDisi, type MfIkizAlanlari } from '../pano/mikroBirlesim';
 import { MF_KAYNAGI, mfKaynaksizMi, mikroFaturaAnahtari } from '../../lib/mfKaynagi';
 import { cetpaEttnAnahtari, guidAnahtari } from '../../lib/ettn';
@@ -118,9 +120,11 @@ const yon = (azalan: boolean): number => (azalan ? -1 : 1);
  * MÜKERRER SAYIM ELEMESİ: Cetpa siparişi Mikro'ya gönderildiğinde evrak no `mikroEvrakNo` alanına
  * geri yazılıyor. Aynı satış iki kez görünmesin diye o evrak numaralarına sahip Mikro faturaları
  * listelenmez. (AccountingModule 1721-1724'ten taşındı.)
+ * İPTAL siparişin numarası kümeye GİRMEZ: sipariş listeden düşüyor, numarası elemede kalsa Mikro'daki satır da düşer ve satış
+ * SIFIR kez sayılırdı. (`mikroEvrakNo` SİPARİŞ evrakı numarasıdır; fatura numarasıyla eşleşme rastlantıdır.)
  */
 export function cetpaEvrakNolari(orders: readonly SatisSiparisi[]): Set<string> {
-  return new Set(orders.map(o => String(o.mikroEvrakNo ?? '').trim()).filter(Boolean));
+  return new Set(orders.filter(o => !siparisIptalMi(o)).map(o => String(o.mikroEvrakNo ?? '').trim()).filter(Boolean));
 }
 
 /** Mikro cari kodu → müşteri adı (Mikro faturasında yalnız cari KODU var). Kodsuz/boş kodlu cari girmez. */
@@ -183,6 +187,12 @@ export function satisAlisIadesiFaturalari(faturalar: readonly SatisFaturasi[], s
 /** Alış iadesi yüzünden listeden düşen siparişler («Cetpa» görünümünün notu). */
 export function satisAlisIadesiSiparisleri(orders: readonly SatisSiparisi[]): AlisIadesiDisi {
   const disi = orders.filter(o => alisIadesiSiparisiMi(o));
+  return { adet: disi.length, tutar: toplaBilinen(disi, o => o.totalPrice) };
+}
+
+/** İptal olduğu için listeden düşen siparişler (ekran notu). Alış iadesi siparişleri bu sayıya GİRMEZ (kendi notu var). */
+export function satisIptalSiparisleri(orders: readonly SatisSiparisi[]): { adet: number; tutar: Tutar } {
+  const disi = orders.filter(o => siparisIptalMi(o) && !alisIadesiSiparisiMi(o));
   return { adet: disi.length, tutar: toplaBilinen(disi, o => o.totalPrice) };
 }
 
@@ -327,8 +337,8 @@ export interface SatisYerelSecenek {
  * değişmez (yeni dizi).
  */
 export function satisYerelListesi<T extends SatisSiparisi>(orders: readonly T[], s: SatisYerelSecenek): T[] {
-  // Alış iadesi siparişi İKİ görünümde de satış değildir (31.12.2026).
-  const satis = orders.filter(o => !alisIadesiSiparisiMi(o));
+  // İptal sipariş İKİ görünümde de satış değildir (K2); alış iadesi siparişi (31.12.2026) bunun alt kümesidir.
+  const satis = orders.filter(o => !siparisIptalMi(o));
   // Kaynaksız MF (şartname «Mikro bağlantı B» B2 / BH8): Mikro'da satış faturası yok → «Cetpa» görünümünde de ciro dışı.
   if (!s.mikroDahil) return satis.filter(o => !mfKaynaksizMi(o));
   return satis.filter(o => !mfYerelDisi(o, s.ikizAnahtarlari));
@@ -349,17 +359,21 @@ export interface SatisCiftSayimOzeti {
   /** Alış iadesi siparişleri (31.12.2026): yukarıdaki sayaçların HİÇBİRİNE girmez («satış Mikro faturasından sayılır» onlar için yanlış). */
   alisIadesiAdet: number;
   alisIadesiTutar: Tutar;
+  /** Alış iadesi DIŞINDAKİ iptal siparişler (`satisIptalSiparisleri`); ilk üç sayaç grubuna GİRMEZ. */
+  iptalAdet: number;
+  iptalTutar: Tutar;
 }
 
 /**
- * «Önce / sonra» ölçüsü (QH4-1): aynı girdide `eskiCiro − yeniCiro = eslesenTutar + kaynaksizTutar + alisIadesiTutar` (kuruş). `satisYerelListesi` ile AYNI
+ * «Önce / sonra» ölçüsü (QH4-1): aynı girdide `eskiCiro − yeniCiro = eslesenTutar + kaynaksizTutar + alisIadesiTutar + iptalTutar` (kuruş). `satisYerelListesi` ile AYNI
  * yüklem (`mfIkiziListede`); ekran notu (QH2-10) bunu basar. İkiz kümesi süzgeç öncesi olduğundan her yıl görünümünde aynıdır.
  */
 export function satisCiftSayimOzeti(orders: readonly SatisSiparisi[], ikizAnahtarlari: ReadonlySet<string>): SatisCiftSayimOzeti {
   const iade = satisAlisIadesiSiparisleri(orders);
-  const satis = orders.filter(o => !alisIadesiSiparisiMi(o));
+  const iptal = satisIptalSiparisleri(orders);
+  const satis = orders.filter(o => !siparisIptalMi(o));
   const eslesen = satis.filter(o => mfIkiziListede(o, ikizAnahtarlari));
-  // Ayrık sayaçlar (BH8 + alış iadesi): üçü `satisYerelListesi`nin düşürdüğü siparişlerin ayrık parçaları.
+  // Ayrık sayaçlar (BH8 + alış iadesi + iptal): dördü `satisYerelListesi`nin düşürdüğü siparişlerin ayrık parçaları.
   const kaynaksiz = satis.filter(o => mfKaynaksizMi(o) && !mfIkiziListede(o, ikizAnahtarlari));
   return {
     eslesenAdet: eslesen.length,
@@ -370,6 +384,8 @@ export function satisCiftSayimOzeti(orders: readonly SatisSiparisi[], ikizAnahta
     kaynaksizTutar: toplaBilinen(kaynaksiz, o => o.totalPrice),
     alisIadesiAdet: iade.adet,
     alisIadesiTutar: iade.tutar,
+    iptalAdet: iptal.adet,
+    iptalTutar: iptal.tutar,
   };
 }
 
@@ -379,7 +395,7 @@ export function satisCiftSayimOzeti(orders: readonly SatisSiparisi[], ikizAnahta
  * onları süzdü). Ekran `mfKaynaksizNotu`; AccountingModule ve sekme testi AYNI işlevi çağırır.
  */
 export function satisKaynaksizDisi(orders: readonly SatisSiparisi[], ozet: SatisCiftSayimOzeti | null): MfKaynaksizDisi {
-  return ozet ? { adet: ozet.kaynaksizAdet, tutar: ozet.kaynaksizTutar } : mfKaynaksizSay(orders.filter(o => !alisIadesiSiparisiMi(o)));
+  return ozet ? { adet: ozet.kaynaksizAdet, tutar: ozet.kaynaksizTutar } : mfKaynaksizSay(orders.filter(o => !siparisIptalMi(o)));
 }
 
 // ── KPI ──────────────────────────────────────────────────────────────────────────────────────────

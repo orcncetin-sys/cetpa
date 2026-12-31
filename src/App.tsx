@@ -241,7 +241,8 @@ import { ucKapisindanGecer } from './lib/mikroUcKapilari';
 import { FATURA_GONDERIM_ALANI, faturaIsareti, type FaturaSonucKarari, type MikroFaturaGonderimi } from './lib/faturaGonderimi';
 import { magazaSiparisiMi } from './utils/siparisler/magazaSiparisi';
 import { teslimatAdresiMetni } from './utils/siparisler/teslimatAdresi';
-import { gorunenSiparisNo } from './utils/siparis';
+import { gorunenSiparisNo, siparisIptalMi } from './utils/siparis';
+import { alisIadesiSiparisiMi } from './lib/alisIadesi';
 import { useDataStore } from './store/dataStore';
 
 // ── Lazy imports (loaded on first tab visit — keeps initial bundle ~40% lighter) ─
@@ -6928,20 +6929,22 @@ function AppContent() {
         businessContext={(() => {
           const buAy = bugunAnahtari().slice(0, 7);
           const thisMonth = orders.filter(o => ayAnahtari(o.createdAt) === buAy); // çözülemeyen tarih → null → bu aya sayılmaz
-          // B2 (şartname «Mikro bağlantı B»): işaretli kaynaksız MF ciro dışı; sipariş sayıları ham listeden.
+          // B2 (şartname «Mikro bağlantı B»): işaretli kaynaksız MF ciro dışı ama adette kalır. İptal bu ayın adedine girmez (K2).
           const totalRev = thisMonth.filter(o=>o.status!=='Cancelled' && !mfKaynaksizMi(o)).reduce((s,o)=>s+(o.totalPrice||0),0);
           const pendingOrders = orders.filter(o=>o.status==='Pending').length;
           const processingOrders = orders.filter(o=>o.status==='Processing').length;
           const lowStockItems = inventory.filter(i=>(i.stockLevel||0)<=(i.lowStockThreshold||5)).length;
           const activeLeads = leads.filter(l=>!['Closed Won','Closed Lost','Closed'].includes(l.status)).length;
           const topLead = [...leads].sort((a,b)=>(b.score||0)-(a.score||0))[0];
-          const cancelledRatio = orders.length > 0 ? Math.round(orders.filter(o=>o.status==='Cancelled').length / orders.length * 100) : 0;
+          // Alış iadesi siparişi müşteri siparişi değildir; müşteri iptali oranda ve toplamda kalır.
+          const musteriSiparisleri = orders.filter(o => !alisIadesiSiparisiMi(o));
+          const cancelledRatio = musteriSiparisleri.length > 0 ? Math.round(musteriSiparisleri.filter(siparisIptalMi).length / musteriSiparisleri.length * 100) : 0;
           return [
-            `Bu Ay Ciro: ${paraYaz(totalRev, { ondalik: 0 })} (${thisMonth.length} sipariş)`,
+            `Bu Ay Ciro: ${paraYaz(totalRev, { ondalik: 0 })} (${thisMonth.filter(o => !siparisIptalMi(o)).length} sipariş)`,
             `Bekleyen Siparişler: ${pendingOrders} | İşlemde: ${processingOrders}`,
             `Düşük Stok Uyarısı: ${lowStockItems} ürün`,
             `Aktif Lead: ${activeLeads}${topLead ? ` | En Yüksek Puanlı: ${topLead.name} (${topLead.score||'?'})` : ''}`,
-            `Toplam Sipariş: ${orders.length} | İptal Oranı: %${cancelledRatio}`,
+            `Toplam Sipariş: ${musteriSiparisleri.length} | İptal Oranı: %${cancelledRatio}`,
             `Toplam Envanter SKU: ${inventory.length} | Çalışan: ${employees.filter(e=>e.status==='Aktif').length}`,
           ].join('\n');
         })()}

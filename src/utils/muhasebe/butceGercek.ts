@@ -18,9 +18,9 @@
  * Kural (CLAUDE.md "sahte kesinlik gösterme"): bilinmeyen tutar 0 DEĞİL bilinmiyordur — toplama girmez,
  * sayılır, ekranda '—' + "N kayıt tutarsız" notu. `paraYaz`/`tlYaz` NaN'ı zaten '—' basar.
  *
- * SAYFA PARİTESİ (bilinçli, değiştirilmedi): ay süzgeci `createdAt ?? syncedAt`; iptal/Mikro kaynaklı
- * kayıtlar dışlanmaz (sayfada da dışlanmıyordu — değiştirmek ayrı ürün kararı). TEK İSTİSNA (şartname «Mikro
- * bağlantı B» B2, 2026-11-05): İŞARETLİ kaynaksız MF (`lib/mfKaynagi.mfKaynaksizMi`) ciro dışıdır — kapı
+ * SAYFA PARİTESİ (bilinçli): ay süzgeci `createdAt ?? syncedAt`; Mikro kaynaklı kayıtlar dışlanmaz. İKİ İSTİSNA:
+ * İPTAL sipariş ciroya ve sayaçlara girmez (K2; kapı `aylikCiro`nun İÇİNDE); (şartname «Mikro
+ * bağlantı B» B2, 2026-11-05) İŞARETLİ kaynaksız MF (`lib/mfKaynagi.mfKaynaksizMi`) ciro dışıdır — kapı
  * `aylikCiro`nun İÇİNDE, dışlanan ayın sayacı `kaynaksizDisi` (`mfKaynaksizSay`); işaretsiz MF bugünkü gibi
  * sayılır (QH2-1). `ayinSiparisleri` değişmez (liste / sayım gösterimi). Bölüm payları
  * (%12/%6/%10/%8/%3/%5) sayfadaki sezgisel sabitler; gerçek ERP maliyet merkezi kullanır.
@@ -31,9 +31,10 @@
 import { bilinenSayi, toplaBilinen } from '../para';
 import { ayAnahtari } from '../zaman';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
+import { siparisIptalMi } from '../siparis';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from './faturasizDisi';
 
-export interface ButceSiparisi { totalPrice?: unknown; createdAt?: unknown; syncedAt?: unknown; source?: unknown; mfKaynaksiz?: unknown }
+export interface ButceSiparisi { totalPrice?: unknown; createdAt?: unknown; syncedAt?: unknown; source?: unknown; mfKaynaksiz?: unknown; status?: unknown }
 export interface ButceKalemi { dept?: string; budgetTRY?: unknown }
 
 /** Ciro → bölüm harcaması sezgisel payları (sayfadaki `actualSplit` sabitleri, toplam %44). */
@@ -55,7 +56,7 @@ export function ayinSiparisleri<T extends ButceSiparisi>(siparisler: readonly T[
 /** Ayın cirosu: bilinen tutarlar toplanır, bilinmeyenler sayılır (eski `|| 0` reduce yerine). İşaretli kaynaksız MF
  *  ciroya GİRMEZ (B2; kapı burada, çağıran süzmez) — sayacı `butceGercekOzeti().kaynaksizDisi`. */
 export function aylikCiro(siparisler: readonly ButceSiparisi[], ay: string): { toplam: number; bilinen: number; bilinmeyen: number } {
-  return toplaBilinen(ayinSiparisleri(siparisler, ay).filter(o => !mfKaynaksizMi(o)), o => o.totalPrice);
+  return toplaBilinen(ayinSiparisleri(siparisler, ay).filter(o => !siparisIptalMi(o) && !mfKaynaksizMi(o)), o => o.totalPrice);
 }
 
 /** Ciroyu paylarla bölümlere dağıtır; ciro bilinmiyorsa her bölüm NaN. Payı olmayan bölüm sonuçta YOK. */
@@ -148,6 +149,6 @@ export function butceGercekOzeti(
     butce: { toplam: butceToplam.toplam, bilinmeyen: butceToplam.bilinmeyen },
     gerceklesen: { toplam: gerceklesenToplam, bilinmeyen: ciro.bilinmeyen, paysizBolum },
     satirlar,
-    kaynaksizDisi: mfKaynaksizSay(ayinSiparisleri(siparisler, ay)),
+    kaynaksizDisi: mfKaynaksizSay(ayinSiparisleri(siparisler, ay).filter(o => !siparisIptalMi(o))),
   };
 }

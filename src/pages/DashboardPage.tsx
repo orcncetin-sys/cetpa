@@ -13,7 +13,7 @@ import {
 } from '../utils/pano/hedefButce';
 import { gunlukCiro, sonNGunToplami, aylikCiro, mtdKarsilastir, donemToplami, olcekTavani, ciroDegisimi } from '../utils/pano/ciroDonem';
 import {
-  stokDurumu, stokSeviyesi, odenmemisSiparisler, gecikmisOdemeler, bekleyenSiparisler,
+  stokDurumu, stokSeviyesi, odenmemisSiparisler, gecikmisOdemeler, GECIKME_ESIK_GUN, bekleyenSiparisler,
   gecikmisAdaylar, aylikCiroDegisimi, finansKpilari, nakitPozisyonu, esikUyarilari,
   huniKazanmaOrani,
 } from '../utils/pano/finansKpi';
@@ -1059,7 +1059,7 @@ export default function DashboardPage(props: Props) {
                 // girmez (eski hâli her tutarsız kaydı ₺0'lık sipariş sanıp ortalamayı aşağı çekiyordu);
                 // liste boşken oran 0 DEĞİL null ('—'); adı olmayan siparişler "undefined" kovasında
                 // birikip sahte "tekrar eden alıcı" üretmez.
-                // Ortalama sipariş tutarı iptal hariç (K2; 2026-09-25). Teslimat/tahsilat/tekrar alıcı oranları ciro değil — `orders`.
+                // Ortalama sipariş tutarı iptal hariç (K2; 2026-09-25). Teslimat oranı ham `orders` okur (iptal paydada: karşılanmayan sipariş); tekrar alıcı iptali işlev içinde süzer.
                 const kpi42 = finansKpilari({ filtreliSiparisler: iptalsizSiparisler, siparisler: orders, adaylar: leads });
                 const aov = kpi42.aov, teslimat = kpi42.teslimat, donusum = kpi42.donusum, tekrar = kpi42.tekrarAlici;
                 const kaynaksizNotu42 = mfKaynaksizNotu(aov.kaynaksizDisi, currentLanguage);   // B2: AOV'nin girdisi (iptalsizSiparisler)
@@ -1153,7 +1153,7 @@ export default function DashboardPage(props: Props) {
                 // okunamayan ürün "kritik stok" SAYILMAZ (eski `(i.stockLevel ?? 0) <= (… ?? 5)`).
                 const tr124 = currentLanguage === 'tr';
                 const stok124 = stokDurumu(inventory);
-                const gecikme124 = gecikmisOdemeler(orders, { simdi: Date.now(), gun: 30 });
+                const gecikme124 = gecikmisOdemeler(orders, { simdi: Date.now(), gun: GECIKME_ESIK_GUN });
                 const siniflanamayan124 = stok124.seviyesiBilinmeyen + stok124.esigiBilinmeyen;
                 const esik124 = esikUyarilari(
                   {
@@ -1172,7 +1172,7 @@ export default function DashboardPage(props: Props) {
                 );
                 const metin124: Record<string, { icon: string; mesaj: (n: number) => string; etiket: string }> = {
                   kritikStok:    { icon: '📦', etiket: dc(tr124).kritik_stok,     mesaj: n => tr124 ? `${n} ürün kritik stok seviyesinde` : `${n} products at critical stock level` },
-                  gecikmisOdeme: { icon: '💳', etiket: dc(tr124).gecikmis_odeme, mesaj: n => tr124 ? `${n} siparişin ödemesi 30+ gün gecikmiş` : `${n} orders have payment overdue 30+ days` },
+                  gecikmisOdeme: { icon: '💳', etiket: dc(tr124).gecikmis_odeme, mesaj: n => tr124 ? `${n} siparişin ödemesi ${GECIKME_ESIK_GUN}+ gün gecikmiş` : `${n} orders have payment overdue ${GECIKME_ESIK_GUN}+ days` },
                   fiyatOnayi:    { icon: '🏷️', etiket: dc(tr124).fiyat_onayi,    mesaj: n => tr124 ? `${n} fiyat onay talebi bekliyor` : `${n} price override requests pending` },
                   izinTalebi:    { icon: '📅', etiket: dc(tr124).izin_talebi,      mesaj: n => tr124 ? `${n} izin talebi onay bekliyor` : `${n} leave requests awaiting approval` },
                 };
@@ -2497,7 +2497,8 @@ export default function DashboardPage(props: Props) {
                 // `indexOf(Math.max(...))` tüm tarihler okunamazsa 0 döndürüp rozete "En yoğun: Paz"
                 // yazdırıyordu (veri yokken uydurma sonuç). Tarihi çözülemeyen sipariş artık SAYILIR.
                 // Tarih seçici varsayılanı `createdAt ?? syncedAt` — sayfayla BİREBİR aynı (parite).
-                const isi73 = haftaIciIsiHaritasi(orders);
+                // İptal hariç (K2). Harita BÜTÜN zamanı okur: tarih süzgeçli `iptalsizSiparisler` değil.
+                const isi73 = haftaIciIsiHaritasi(orders.filter(o => !siparisIptalMi(o)));
                 const counts = isi73.sayilar;
                 const totalO = isi73.toplam;
                 const busiest = isi73.enYogunGun;   // null olabilir — rozet o zaman çizilmez

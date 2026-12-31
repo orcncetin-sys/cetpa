@@ -293,11 +293,11 @@ describe('enIyiMusteriler — SAYFA PARİTESİ', () => {
       .toEqual(['Yapı Market A.Ş.', 'Şirin İnşaat Ltd. Şti.']);
   });
 
-  it('iptal edilen siparişler DE sayılır — Phase 77 bloğu onları elemiyordu', () => {
+  it('iptal edilen siparişler sayılmaz (K2) — yalnız iptal siparişi olan müşteri listeye girmez', () => {
     const { musteriler } = enIyiMusteriler([
       sip({ id: 'a', customerName: 'Şirin İnşaat Ltd. Şti.', totalPrice: 1000, status: 'Cancelled' }),
     ], 5);
-    expect(musteriler[0].ciro).toBe(1000);
+    expect(musteriler).toEqual([]);
   });
 });
 

@@ -94,6 +94,7 @@ import { adetYaz } from '../muhasebe/depoDeger';
 import { stokDegeri } from '../muhasebe/finansalOranlar';
 import { oranYuzde } from '../siparisler/lojistikKpi';
 import { zamanDate, zamanMs } from '../zaman';
+import { siparisIptalMi } from '../siparis';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from '../muhasebe/faturasizDisi';
 
@@ -363,7 +364,7 @@ export function enCokSatanlar(siparisler: readonly SatisSiparisi[], n: number, t
 }
 
 /** `panoEnCokSatanlar`ın okuduğu sipariş alanları (Order yapısal olarak uyar). */
-export interface PanoSatisSiparisi extends SatisSiparisi { source?: unknown; mfKaynaksiz?: unknown; totalPrice?: unknown }
+export interface PanoSatisSiparisi extends SatisSiparisi { source?: unknown; mfKaynaksiz?: unknown; totalPrice?: unknown; status?: unknown }
 
 /**
  * Pano «En Çok Satan Ürünler» (Y29 son inceleme bulgu 1, 06.11.2026). İşaretli kaynaksız MF (Mikro'da satış faturası olmayan MF
@@ -372,13 +373,15 @@ export interface PanoSatisSiparisi extends SatisSiparisi { source?: unknown; mfK
  * olmayan faturanın kalem netini ürüne katıyor, sıralamayı ve çubuk oranını kaydırıyordu.
  *   • Kapı burada, sayaç girdinin KENDİSİNDEN (Pano not sözleşmesi: not panelin işlevinin kendi penceresinden; panel dönemsiz,
  *     pencere tüm liste). Sayacın tutarı `mfKaynaksizSay` gereği sipariş tutarıdır (`totalPrice`), panelin kalem neti değil.
+ *   • İptal sipariş (K2) ne ürün cirosuna ne de kaynaksız sayacına girer (zaten iptal olduğu için dışarıda).
  *   • İşaretsiz MF (QH2-1) bugünkü gibi sayılır. `enCokSatanlar` / `urunSatislari` kapısız kalır: Raporlar okuyucuları
  *     `RaporlarPage` kapılı listesini okur (kaynak çiti (5), src/test/mfKaynaksizKapisi.cit.test.ts).
  */
 export function panoEnCokSatanlar(
   siparisler: readonly PanoSatisSiparisi[], n: number, tutarSec?: (s: SatisSatiri) => number,
 ): { urunler: UrunSatis[]; kaynaksizDisi: MfKaynaksizDisi } {
-  return { urunler: enCokSatanlar(siparisler.filter(o => !mfKaynaksizMi(o)), n, tutarSec), kaynaksizDisi: mfKaynaksizSay(siparisler) };
+  const canli = siparisler.filter(o => !siparisIptalMi(o));
+  return { urunler: enCokSatanlar(canli.filter(o => !mfKaynaksizMi(o)), n, tutarSec), kaynaksizDisi: mfKaynaksizSay(canli) };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

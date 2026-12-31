@@ -77,8 +77,9 @@
  * ## İPTAL (Cancelled) FİLTRESİ NEREDE — eski bloklarla birebir
  *  • `odemeDavranisi`  → iptalleri ELER (Phase 160 `if (... o.status === 'Cancelled') continue`).
  *  • `segmentKarliligi`→ iptalleri ELER (Phase 124 `continue`).
- *  • `segmentCirosu` / `enIyiMusteriler` → ELEMEZ (Phase 79/106/77 de elemiyordu). Listeyi
- *    çağıran süzer; sayfa bugün `filteredOrders` (Phase 79) ve `orders` (106/77) veriyor.
+ *  • `enIyiMusteriler` → iptalleri ELER (kullanıcı kararı K2 «iptal ciroya girmez»; ciro ve sipariş adedi).
+ *  • `segmentCirosu` → ELEMEZ (Phase 79/106 de elemiyordu). Listeyi çağıran süzer; sayfa bugün
+ *    `filteredOrders` (Phase 79) ve `orders` (106) veriyor.
  *
  * ## 6c EKİ (2026-10-17, Faz 3 6/n Genel II) — ADDITIVE; yukarıdaki gövdelerin davranışı DEĞİŞMEDİ
  * ### `odemeYontemiSegmenti` (+ `ODEME_YONTEMI_BELIRTILMEMIS`, `OdemeYontemliSiparis`) — orkestratör kararı O3
@@ -116,7 +117,7 @@
  */
 import { toplaBilinen, ekranTutari, tamTutar, sayiSirala } from '../para';
 import { olcekReferansi, cubukOrani, type CubukSatiri } from './cubuk';
-import { siparisTutari, odemeTakipli, type SiparisTutarAlanlari } from '../siparis';
+import { siparisTutari, odemeTakipli, siparisIptalMi, type SiparisTutarAlanlari } from '../siparis';
 import type { SiparisKarlilik } from '../siparisler/siparisKarlilik';
 import { odemeYontemiMi, type OdemeYontemi } from '../siparisler/odemeYontemi';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
@@ -432,16 +433,17 @@ export interface EnIyiMusterilerSonucu {
   olcekGecerli: boolean;
   /** Tutarı bilinmeyen sipariş sayısı (liste geneli). */
   tutarsiz: number;
-  /** B2: girdi listesinde ciroya GİRMEYEN işaretli kaynaksız MF (liste geneli; işlev iptal elemez) — Pano P77 notu. */
+  /** B2: girdi listesinde ciroya GİRMEYEN işaretli kaynaksız MF (iptal olanlar hariç) — Pano P77 notu. */
   kaynaksizDisi: MfKaynaksizDisi;
 }
 
 /**
- * Phase 77: cirosu en yüksek müşteriler. İptal edilen siparişler ELENMEZ (eski blok da
- * elemiyordu — davranış değişikliği bu turda bilerek yapılmadı; bkz. `acikSorular`).
+ * Phase 77: cirosu en yüksek müşteriler. İptal edilen sipariş satış DEĞİLDİR (K2): ciroya ve `siparisSayisi`na
+ * girmez; yalnız iptal siparişi olan müşteri listede yer almaz.
  */
 export function enIyiMusteriler<O extends MusteriSiparisi>(siparisler: readonly O[], n = 5): EnIyiMusterilerSonucu {
-  const kovalar = kovala(siparisler, musteriAdi);
+  const canli = siparisler.filter(o => !siparisIptalMi(o));
+  const kovalar = kovala(canli, musteriAdi);
   const satirlar: Omit<MusteriCiro, 'barOrani'>[] = [];
   let tutarsiz = 0;
   for (const [ad, grup] of kovalar) {
@@ -456,7 +458,7 @@ export function enIyiMusteriler<O extends MusteriSiparisi>(siparisler: readonly 
     musteriler: ilkN.map(s => ({ ...s, barOrani: cubukOrani(s, referans) })),
     olcekGecerli: Number.isFinite(referans),
     tutarsiz,
-    kaynaksizDisi: mfKaynaksizSay(siparisler),
+    kaynaksizDisi: mfKaynaksizSay(canli),
   };
 }
 

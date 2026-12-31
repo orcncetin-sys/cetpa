@@ -31,6 +31,7 @@ import { useMikroTedarikciler } from '../hooks/useMikroTedarikciler';
 import { paraYaz, tlYaz } from '../utils/currency';
 import { eslesir } from '../utils/arama';
 import { ayAnahtari, tarihYaz, zamanDate } from '../utils/zaman';
+import { siparisIptalMi } from '../utils/siparis';
 import { oc } from '../i18n/ortak';
 
 const PurchasingModule = React.lazy(() => import('../components/PurchasingModule'));
@@ -231,14 +232,14 @@ export default function SatinAlmaPage(props: Props) {
                       <SatinAlmaAjaniPanel currentLanguage={currentLanguage} aiOnayli={aiOnayli ?? false} />
                       {/* ── Phase 62: Purchasing Spend Trend ── */}
                       {orders.length > 0 && (() => {
-                        // Approximate COGS trend from orders costPrice × quantities
+                        // Approximate COGS trend from orders costPrice × quantities; iptal sipariş hariç (K2)
                         const months: { label: string; cost: number }[] = [];
                         const now = new Date();
                         for (let i = 5; i >= 0; i--) {
                           const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
                           const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
                           const label = d.toLocaleString(currentLanguage === 'tr' ? 'tr-TR' : 'en-US', { month: 'short' });
-                          const cost = orders.filter(o => ayAnahtari(o.createdAt ?? o.syncedAt) === key).reduce((s, o) => s + (o.lineItems ?? []).reduce((ls, li) => ls + ((li.costPrice ?? 0) * li.quantity), 0), 0);
+                          const cost = orders.filter(o => !siparisIptalMi(o) && ayAnahtari(o.createdAt ?? o.syncedAt) === key).reduce((s, o) => s + (o.lineItems ?? []).reduce((ls, li) => ls + ((li.costPrice ?? 0) * li.quantity), 0), 0);
                           months.push({ label, cost });
                         }
                         const maxCost = Math.max(...months.map(m => m.cost), 1);

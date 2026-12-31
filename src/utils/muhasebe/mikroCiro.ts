@@ -17,7 +17,7 @@
  * Girdi tipi MİNİMAL ve yapısal (`MikroFatura`'ya bağlı DEĞİL) — yarım-düzeltme sınıfı tekrarlanmasın.
  */
 import { bilinenSayi, toplaBilinen, tamTutar, type Tutar } from '../para';
-import { odemeTakipli } from '../siparis';
+import { odemeTakipli, siparisIptalMi } from '../siparis';
 import { mfIkiziListede, mfYerelDisi, type MfIkizAlanlari } from '../pano/mikroBirlesim';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from './faturasizDisi';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
@@ -95,6 +95,7 @@ export interface NativeCiroSiparisi {
   cost?: unknown;
   /** 'mikro' önekli kaynak = Mikro faturasından türetilmiş kayıt. */
   source?: string;
+  status?: unknown;
 }
 
 /**
@@ -116,7 +117,8 @@ export interface NativeCiroSiparisi {
 export function nativeCiroMaliyet(
   siparisler: readonly NativeCiroSiparisi[],
 ): { ciro: Tutar; maliyet: Tutar } {
-  const takipli = siparisler.filter(o => odemeTakipli(o));
+  // İptal sipariş satış değildir (K2): ciro da maliyet de aynı kümeden.
+  const takipli = siparisler.filter(o => odemeTakipli(o) && !siparisIptalMi(o));
   return {
     ciro:    toplaBilinen(takipli, o => o.totalPrice),
     maliyet: toplaBilinen(takipli, o => o.cost),
@@ -135,7 +137,7 @@ export function birlesikKar(gelir: Tutar, gider: Tutar): number {
 // ── Finans «Faturalı / Faturasız / Toplam Sipariş» sayaçları (şartname q-serisi v3 QH3, 2026-11-05) ─────────
 
 /** Sayaçların okuduğu sipariş alanları (Order yapısal olarak uyar). */
-export interface FinansSayacSiparisi extends MfIkizAlanlari { hasInvoice?: boolean; totalPrice?: unknown }
+export interface FinansSayacSiparisi extends MfIkizAlanlari { hasInvoice?: boolean; totalPrice?: unknown; status?: unknown }
 /** Sayaçların okuduğu Mikro giden faturası alanları (`MikroFatura` uyar). */
 export interface FinansSayacFaturasi { faturaNo?: string; faturasiz?: boolean; yon?: string; iade?: unknown }
 export interface FinansSiparisSayaclari {
@@ -152,6 +154,7 @@ export interface FinansSiparisSayaclari {
  *   • Faturasız = yerel `!hasInvoice` + faturasız (seri Q) Mikro giden (k11);
  *   • Toplam    = yerel + Mikro giden.
  * Alış iadesi faturası (31.12.2026) üç sayaca da girmez; ikiz kümesinde KALIR (iptal MF'si yerel listeden düşsün).
+ * İptal sipariş (K2) yerel sayaçlara ve kaynaksız sayacına girmez; ikiz kümesi değişmez.
  * v3'ün `odemeTakipli` formülü KULLANILMAZ (QH3-3). Finans CİROSU (`nativeCiroMaliyet`) bu dilimde değişmez (MF'yi zaten dışlar).
  */
 export function finansSiparisSayaclari(
@@ -160,13 +163,14 @@ export function finansSiparisSayaclari(
 ): FinansSiparisSayaclari {
   const ikizler = new Set(mikroGiden.map(f => f.faturaNo ?? '').filter(Boolean));
   // Kaynaksız MF de düşer (şartname «Mikro bağlantı B» BH8: `mfYerelDisi` = ikizi Mikro'da ∨ Mikro'da satış faturası yok).
-  const yerel = orders.filter(o => !mfYerelDisi(o, ikizler));
+  const canli = orders.filter(o => !siparisIptalMi(o));
+  const yerel = canli.filter(o => !mfYerelDisi(o, ikizler));
   const satislar = mikroGiden.filter(f => !alisIadesiMi(f));
   const mikroFaturasiz = satislar.filter(f => f.faturasiz === true).length;
   return {
     faturali: yerel.filter(o => o.hasInvoice).length + (satislar.length - mikroFaturasiz),
     faturasiz: yerel.filter(o => !o.hasInvoice).length + mikroFaturasiz,
     toplam: yerel.length + satislar.length,
-    kaynaksizDisi: mfKaynaksizSay(orders.filter(o => mfKaynaksizMi(o) && !mfIkiziListede(o, ikizler))),
+    kaynaksizDisi: mfKaynaksizSay(canli.filter(o => mfKaynaksizMi(o) && !mfIkiziListede(o, ikizler))),
   };
 }

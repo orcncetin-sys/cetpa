@@ -25,7 +25,7 @@ import {
   onSnapshot, serverTimestamp
 } from '../lib/dbClient';
 import { db } from '../firebase';
-import { odemeTakipli, gorunenSiparisNo, siparisTarih } from '../utils/siparis';
+import { odemeTakipli, gorunenSiparisNo, siparisIptalMi, siparisTarih } from '../utils/siparis';
 import { zamanDate, gunFarki, gunAnahtari, bugunAnahtari, tarihYaz } from '../utils/zaman';
 import { sortByCreatedAt } from '../utils/fsSort';
 import { paraYaz } from '../utils/currency';
@@ -82,6 +82,7 @@ interface Props {
     invoiceDate?: string;
     dueDate?: string;
     paymentStatus?: string;
+    status?: unknown;
     /** 'mikro-fatura' = Mikro satış faturasından türetildi; `paid` alanı YOKTUR,
      *  tahsilat Mikro cari hesapta izlenir — gecikmiş alacak sayılamaz. */
     source?: string;
@@ -201,6 +202,7 @@ export default function DunningModule({ currentLanguage, isAuthenticated, orders
   //  - `odemeTakipli`: Mikro faturasından türetilen siparişte `paid` YOKTUR,
   //    tahsilat Mikro cari hesapta izlenir — onları "gecikmiş alacak" saymak
   //    355 sahte kayıt üretirdi.
+  //  - iptal sipariş alacak değildir (K2)
   //  - vadesi geçmiş olmalı (dueDate varsa o, yoksa sipariş tarihi + 30 gün)
   //  - aynı belge no ile zaten eklenmiş olanlar atlanır (düğme tekrar basılabilir)
   const mevcutFaturaNolari = new Set(invoices.map(i => i.invoiceNo).filter(Boolean));
@@ -212,7 +214,7 @@ export default function DunningModule({ currentLanguage, isAuthenticated, orders
     const v = new Date(t); v.setDate(v.getDate() + 30); return v;   // varsayılan 30 gün vade
   };
   const iceAktarilabilir = orders.filter(o => {
-    if (!odemeTakipli(o)) return false;
+    if (!odemeTakipli(o) || siparisIptalMi(o)) return false;
     if (o.paymentStatus === 'Ödendi' || o.paymentStatus === 'Paid') return false;
     if (mevcutFaturaNolari.has(gorunenSiparisNo(o))) return false;
     const vade = vadeTarihi(o);

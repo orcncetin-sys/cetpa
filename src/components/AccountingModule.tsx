@@ -9,7 +9,7 @@ import {
   cetpaEvrakNolari, cariAdHaritasi, mikroSatisSatirlari as mikroSatisSatirlariHesapla,
   cetpaSatisSatirlari, satisKayitlari as satisKayitlariHesapla, satisKpi,
   satisIkizAnahtarlari, satisYerelListesi, satisCiftSayimOzeti, satisKaynaksizDisi, siparisFaturasi,
-  satisAlisIadesiFaturalari, satisAlisIadesiSiparisleri,
+  satisAlisIadesiFaturalari, satisAlisIadesiSiparisleri, satisIptalSiparisleri,
 } from '../utils/muhasebe/satislar';
 import { alisIadesiMi } from '../lib/alisIadesi';
 import { faturaTutarlari, mikroFaturaSatirlari as mikroFaturaSatirlariHesapla } from '../utils/muhasebe/faturalar';
@@ -1734,6 +1734,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   // Listeye girmeyen alış iadeleri (31.12.2026): faturalar listeyle AYNI yıl / arama süzgecinden; siparişler «Cetpa» notu için.
   const satisAlisIadesiFatura = satisAlisIadesiFaturalari(mikroFaturalar, satisMikroSecenek);
   const satisAlisIadesiSiparis = satisAlisIadesiSiparisleri(orders);
+  // İptal olduğu için listeden düşen siparişler (K2): görünümden bağımsız, yıl / arama süzgecine bağlı değil.
+  const satisIptalSiparis = satisIptalSiparisleri(orders);
   // Mikro satış faturaları FATURALI, seri Q satırı FATURASIZ (K4). Satışlar KPI'larına additive
   // katılır (satisKaynak Mikro'yu içeriyorsa). Mikro dahilken İKİZİ Mikro'da olan MF siparişi yerel
   // listeden düşer (ikiz kümesi yıl / arama süzgecinden ÖNCE — satislar.satisIkizAnahtarlari notu);
@@ -2214,6 +2216,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           satisKaynak={satisKaynak} setSatisKaynak={setSatisKaynak}
           satisOzet={satisOzet} mikroDahil={mikroDahil} mikroSatisSatirlari={mikroSatisSatirlari} satisCiftSayim={satisCiftSayim} satisKaynaksizNotu={satisKaynaksizNotu}
           alisIadesiFaturalari={satisAlisIadesiFatura} alisIadesiSiparisleri={satisAlisIadesiSiparis}
+          iptalSiparisleri={satisIptalSiparis}
           satisSearch={satisSearch} setSatisSearch={setSatisSearch} satisYil={satisYil} setSatisYil={setSatisYil}
           satisSortKey={satisSortKey} satisSortDir={satisSortDir} toggleSatisSort={toggleSatisSort}
           displayedSatis={displayedSatis}

@@ -86,6 +86,7 @@ describe('ÇİT · lib/alisIadesi okuyan üretim dosyaları', () => {
       g.isDirectory() ? dosyalar(join(dizin, g.name)) : /\.tsx?$/.test(g.name) && !/\.(test|testDuzenegi)\./.test(g.name) ? [join(dizin, g.name)] : []);
     const okuyan = dosyalar('src').filter(d => /from '[./]+(lib\/)?alisIadesi(\.js)?'/.test(readFileSync(d, 'utf8'))).sort();
     expect(okuyan).toEqual([
+      'src/App.tsx',   // yapay zekâ iş bağlamı: alış iadesi siparişi müşteri siparişi sayılmaz (şartname «iptal sipariş» IC2.8)
       'src/components/AccountingModule.tsx',
       'src/components/DemandForecastPanel.tsx',
       'src/pages/RaporlarPage.tsx',

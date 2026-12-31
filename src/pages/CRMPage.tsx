@@ -182,9 +182,11 @@ export default function CRMPage({
   );
   // Kaynaksız MF (şartname «Mikro bağlantı B» B2, 2026-11-05): Mikro'da satış faturası olmayan, sunucunun işaretlediği MF siparişi
   // CİRO DIŞIDIR. YALNIZ ciro toplayan bloklar bu listeyi (ya da toplama satırında `mfKaynaksizMi`) okur; sipariş listesi, durum ve
-  // SAYIM ham `orders`'ta kalır (sipariş silinmez, rozetiyle görünür). Kaynak çiti: src/test/mfKaynaksizKapisi.cit.test.ts (4).
-  const ciroSiparisleri = useMemo(() => orders.filter(o => !mfKaynaksizMi(o)), [orders]);
-  const crmKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(orders), currentLanguage);
+  // SAYIM bu süzgeçten etkilenmez (sipariş silinmez, rozetiyle görünür). Kaynak çiti: src/test/mfKaynaksizKapisi.cit.test.ts (4).
+  // İptal sipariş satış değildir (K2): adet de ciro da `iptalsizSiparisler`den; sipariş LİSTELERİ ham `orders`'tan.
+  const iptalsizSiparisler = useMemo(() => orders.filter(o => !siparisIptalMi(o)), [orders]);
+  const ciroSiparisleri = useMemo(() => iptalsizSiparisler.filter(o => !mfKaynaksizMi(o)), [iptalsizSiparisler]);
+  const crmKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(iptalsizSiparisler), currentLanguage);
   // ── Local state ──────────────────────────────────────────────────────────────
   const [crmSearch, setCrmSearch] = useState('');
   // Kalıcılaştırma (2026-07-21): kampanya metrik düzenleme modu
@@ -1615,8 +1617,8 @@ export default function CRMPage({
                   if (!repByMonth[dateStr][rep]) repByMonth[dateStr][rep] = { actual: 0, deals: 0 };
                   return repByMonth[dateStr][rep];
                 };
-                // SAYIM ham listeden (sipariş adedi değişmez); CİRO `ciroSiparisleri`nden (B2: işaretli kaynaksız MF ciro dışı).
-                for (const o of orders) {
+                // SAYIM iptalsiz listeden (kaynaksız MF adette kalır); CİRO `ciroSiparisleri`nden (B2: işaretli kaynaksız MF ciro dışı).
+                for (const o of iptalsizSiparisler) {
                   const dateStr = ayAnahtari(o.createdAt);
                   if (!dateStr) continue;
                   dealsByMonth[dateStr] = (dealsByMonth[dateStr] || 0) + 1;
@@ -1655,7 +1657,7 @@ export default function CRMPage({
                 const totalTarget12 = months.reduce((s, m) => s + (monthlyTargets[m.key] || (m.key === thisMonthKey ? monthlyTarget : 0)), 0);
                 const avg12Pct = totalTarget12 > 0 ? Math.round((totalActual12 / totalTarget12) * 100) : 0;
                 // Notun sayacı hedef penceresiyle (son 12 ay) AYNI süzgeçten: pencere dışındaki işaretli sipariş sayılmaz.
-                const hedefKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(orders.filter(o => { const k = ayAnahtari(o.createdAt); return !!k && months.some(m => m.key === k); })), currentLanguage);
+                const hedefKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(iptalsizSiparisler.filter(o => { const k = ayAnahtari(o.createdAt); return !!k && months.some(m => m.key === k); })), currentLanguage);
                 const best12 = months.reduce<{ key: string; pct: number } | null>((best, m) => {
                   const t = monthlyTargets[m.key] || (m.key === thisMonthKey ? monthlyTarget : 0);
                   const a = revenueByMonth[m.key] || 0;
@@ -3017,7 +3019,7 @@ export default function CRMPage({
                 const days626 = daysMap626[p626Period];
                 const cutoff626 = new Date(Date.now()-days626*86400000);
                 // Paid orders in period
-                const paidOrders = orders.filter(o=>{
+                const paidOrders = iptalsizSiparisler.filter(o=>{
                   if(!o.paid||!o.createdAt) return false;
                   const d = zamanDate(o.createdAt); return !!d && d >= cutoff626;
                 });
@@ -3124,7 +3126,7 @@ export default function CRMPage({
                 const tr633 = currentLanguage === 'tr';
                 const now633 = Date.now();
                 const scored = leads.filter(l=>!['Closed Lost'].includes(l.status)).map(l=>{
-                  const cOrds = orders.filter(o=>o.customerName===l.name||(o as unknown as Record<string,unknown>)['customerId']===l.id);
+                  const cOrds = iptalsizSiparisler.filter(o=>o.customerName===l.name||(o as unknown as Record<string,unknown>)['customerId']===l.id);
                   const cRev = cOrds.filter(o => !mfKaynaksizMi(o)).reduce((s,o)=>s+(o.totalPrice||0),0);   // B2: sıklık ham, ciro kapılı
                   const lastOrd = cOrds.length>0?Math.max(...cOrds.map(o=>zamanMs(o.createdAt) ?? 0)):0;
                   const recency = lastOrd>0?Math.round((now633-lastOrd)/86400000):999;
@@ -3474,10 +3476,10 @@ export default function CRMPage({
                     </h3>
                     {/* Phase 96 + Phase 104: Financial summary + CLV + Churn Risk */}
                     {(() => {
-                      const custOrders = orders.filter(o => o.leadId === selectedLead.id || o.customerName === selectedLead.name);
+                      const custOrders = iptalsizSiparisler.filter(o => o.leadId === selectedLead.id || o.customerName === selectedLead.name);
                       const fmt       = (v: number) => tlYaz(v, { birim: kpiCurrency, rates: exchangeRates, ondalik: 0 });
                       if (custOrders.length === 0) return null;
-                      // B2: işaretli kaynaksız MF ciro dışı — tutarlar kapılı listeden, adet / liste ham `custOrders`'tan.
+                      // B2: işaretli kaynaksız MF ciro dışı — tutarlar kapılı listeden, adet `custOrders`'tan (iptalsiz); alttaki liste ham `orders`'tan.
                       const custCiro  = custOrders.filter(o => !mfKaynaksizMi(o));
                       const totalRev  = custCiro.reduce((s, o) => s + (o.totalPrice ?? 0), 0);
                       // Ödenen / Bekleyen yalnız tahsilatı uygulamada izlenen siparişlerden (Mikro siparişinde `paid` yokluğu «bilinmiyor»dur).

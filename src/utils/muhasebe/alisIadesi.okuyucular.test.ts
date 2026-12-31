@@ -117,7 +117,8 @@ describe('AI3 · Satışlar', () => {
     const elle = siparis('elle', 10, { status: 'Cancelled', iptalNedeni: ALIS_IADESI_NEDENI });
     const baska = mf('7', 10, { status: 'Cancelled' });
     expect(satisAlisIadesiSiparisleri([elle, baska]).adet).toBe(0);
-    expect(satisYerelListesi([elle, baska], { mikroDahil: false, ikizAnahtarlari: new Set() })).toHaveLength(2);
+    // İade siparişi değiller ama iptaller: listede yine yoklar (iptal sipariş satış değildir, K2).
+    expect(satisYerelListesi([elle, baska], { mikroDahil: false, ikizAnahtarlari: new Set() })).toHaveLength(0);
   });
 });
 

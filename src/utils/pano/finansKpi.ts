@@ -49,7 +49,7 @@
  * GenelBloklar2 kopyaları da bu modüle bağlanabilsin diye.
  */
 import { bilinenSayi, toplaBilinen, ekranTutari, tamTutar, sayiSirala, tahsilatOrani, type Tutar } from '../para';
-import { odemeTakipli, siparisTutari } from '../siparis';
+import { odemeTakipli, siparisTutari, siparisIptalMi } from '../siparis';
 import { zamanMs, ayAnahtari, gunAnahtari } from '../zaman';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
 import { mfKaynaksizSay, type MfKaynaksizDisi } from '../muhasebe/faturasizDisi';
@@ -209,6 +209,9 @@ export interface GecikmeSonuc {
   tarihsiz: number;
 }
 
+/** Geciken ödeme eşiği (gün): Pano uyarısı, uyarının metni ve Yönetim sayacı AYNI adı okur. */
+export const GECIKME_ESIK_GUN = 30;
+
 /** Ödemesi `gun` günden fazla gecikmiş siparişler (Phase 124). Tarihsiz kayıt gecikmiş SAYILMAZ. */
 export function gecikmisOdemeler(
   siparisler: readonly KpiSiparis[],
@@ -292,7 +295,8 @@ export function aylikCiroDegisimi(siparisler: readonly KpiSiparis[], simdi: numb
   // B2 (şartname «Mikro bağlantı B», 2026-11-05): işaretli kaynaksız MF ciroya GİRMEZ (kapı işlevin içinde, BH15 deseni);
   // dışlanan, iki ayın kendi penceresinden sayılır (`kaynaksizDisi`).
   const ayinkiler = (key: string | null) =>
-    siparisler.filter(o => { const k = ayAnahtari(kayitZamani(o)); return k !== null && k === key; });
+    // İptal sipariş ciroya da kaynaksız sayacına da girmez (K2).
+    siparisler.filter(o => { if (siparisIptalMi(o)) return false; const k = ayAnahtari(kayitZamani(o)); return k !== null && k === key; });
   const buAyListe = ayinkiler(buAyKey), gecenAyListe = ayinkiler(gecenAyKey);
   const kaynaksizDisi = mfKaynaksizSay([...buAyListe, ...gecenAyListe]);
 
@@ -409,11 +413,13 @@ export interface TekrarAliciSonuc {
 /**
  * Tekrar eden alıcılar (Phase 42). Adı olmayan siparişler eskiden `custMap["undefined"]`
  * kovasında birikip iki adsız kayıttan sahte bir "sadık müşteri" üretiyordu.
+ * İptal sipariş alım DEĞİLDİR: `isimsiz` dâhil hiçbir sayaca girmez (K2).
  */
 export function tekrarEdenAlicilar(siparisler: readonly KpiSiparis[]): TekrarAliciSonuc {
   const sayac = new Map<string, number>();
   let isimsiz = 0;
   for (const o of siparisler) {
+    if (siparisIptalMi(o)) continue;
     const ad = typeof o.customerName === 'string' ? o.customerName.trim() : '';
     if (!ad) { isimsiz++; continue; }
     sayac.set(ad, (sayac.get(ad) ?? 0) + 1);
