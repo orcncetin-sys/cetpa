@@ -24,6 +24,8 @@ vi.mock('../lib/dbClient', async (asil) => {
 });
 vi.mock('../components/DocumentDesigner', () => ({ default: () => null }));
 vi.mock('../components/SuperAdminPanel', () => ({ default: () => null }));
+// Aynı sekmedeki «Makbuz ekleri» kendi «Kaydet»i ve kendi ucu olan AYRI bileşen (testleri: components/tahsilat/MakbuzEkleri.test.tsx).
+vi.mock('../components/tahsilat/MakbuzEkleri', () => ({ default: () => null }));
 
 import AdminPage from './AdminPage';
 

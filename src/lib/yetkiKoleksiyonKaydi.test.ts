@@ -58,7 +58,7 @@ describe('yetki kaydı: koleksiyon', () => {
   it('evren, sınıf ve dil bilgisi iddiaları; kayıt bugünkü kararı taşır', () => {
     const adlar = evren();
     const satirlar = [ACIKLAMA, ...adlar.map(satir)];
-    expect(adlar).toHaveLength(208);
+    expect(adlar).toHaveLength(210);
     expect(new Set(adlar).size).toBe(adlar.length);
     for (const k of KURALLI_KOLEKSIYONLAR) expect(adlar, k).toContain(k);
     expect(satir(OLMAYAN).split(' :: ')[1]).toBe('kuralsız');

@@ -16,6 +16,7 @@ import { twMerge } from 'tailwind-merge';
 import DocumentDesigner from '../components/DocumentDesigner';
 import SuperAdminPanel from '../components/SuperAdminPanel';
 import MfaSifirlaDugmesi from '../components/MfaSifirlaDugmesi';
+import MakbuzEkleri from '../components/tahsilat/MakbuzEkleri';
 import {
   BOS_CARI_SECIMI, MusteriCariSecimi, MusteriHesapHucresi, musteriRolAdi, useMusteriHesaplari, type CariSecimi,
 } from '../components/MusteriHesabiYonetimi';
@@ -1222,6 +1223,9 @@ export default function AdminPage({
             </button>
           </div>
         </div>
+
+        {/* Makbuz ekleri: yalnız Yönetici / süper yönetici (sunucu kapısıyla aynı kural); başkasında kurulmaz, istek gitmez. */}
+        {musteriYonetici && <MakbuzEkleri currentLanguage={currentLanguage === 'tr' ? 'tr' : 'en'} />}
       </div>
     )}
 

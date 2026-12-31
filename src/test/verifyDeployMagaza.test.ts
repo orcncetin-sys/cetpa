@@ -65,6 +65,12 @@ const KAR_ZARAR_UCU = '/api/reports/donem-kar-zarar';
 const HARCAMA_UCU = '/api/reports/satin-alma-harcamasi';
 /** Sipariş kârları ucu (GET; kimliksiz 401). */
 const SIPARIS_KAR_UCU = '/api/reports/siparis-karlari';
+/** Tahsilat makbuzu ve makbuz ekleri uçları (kimliksiz 401). Son ikisi aynı yol: okuma GET, yazma TÜNELLİ PUT. */
+const MAKBUZ_BASIM_UCU = '/api/muhasebe/tahsilat-makbuzu/basim';
+const MAKBUZ_ONIZLEME_UCU = '/api/muhasebe/tahsilat-makbuzu/onizleme';
+const MAKBUZ_VER_UCU = '/api/muhasebe/tahsilat-makbuzu/ver';
+const MAKBUZ_EKLERI_UCU = '/api/firma-kimligi/makbuz-ekleri';
+const MAKBUZ_GET_UCLARI = [MAKBUZ_BASIM_UCU, MAKBUZ_ONIZLEME_UCU, MAKBUZ_EKLERI_UCU];
 /** Onay talebi uçları (kimliksiz 401): liste (GET), talep açma ve karar (POST). Karar kimliği sabit ve karşılıksızdır. */
 const ONAY_LISTE_UCU = '/api/onay/talepler';
 const ONAY_TALEP_UCU = '/api/onay/talep';
@@ -155,6 +161,7 @@ function saglikli(i: Istek): Yanit {
   if (i.yol === HARCAMA_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === SIPARIS_KAR_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   if (i.yol === ONAY_LISTE_UCU && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
+  if (MAKBUZ_GET_UCLARI.includes(i.yol) && i.yontem === 'GET') return json(401, { error: 'Missing Authorization header.' });
   // Site paneli alt zinciri: köken kapısı (kendi başlıkları) → [oturum] → belirteç kapısı (her şeye 401).
   if (i.yol.startsWith('/api/magaza/panel/')) {
     if (!izinli) return json(403, { ok: false });
@@ -183,6 +190,8 @@ function saglikli(i: Istek): Yanit {
     // Banka ekstresi: içe aktarma kimliksiz 401; geri alma yalnız TÜNELLİ istekte rotaya düşer (POST + X-Cetpa-Method).
     if (i.yol === EKSTRE_UCU) return json(401, { error: 'Missing Authorization header.' });
     if (i.yol === ONAY_TALEP_UCU || i.yol === ONAY_KARAR_UCU) return json(401, { error: 'Missing Authorization header.' });
+    if (i.yol === MAKBUZ_VER_UCU) return json(401, { error: 'Missing Authorization header.' });
+    if (i.yol === MAKBUZ_EKLERI_UCU && i.basliklar['x-cetpa-method'] === 'PUT') return json(401, { error: 'Missing Authorization header.' });
     if (SATIN_ALMA_UCLARI.includes(i.yol)) return json(401, { error: 'Missing Authorization header.' });
     if (i.yol === EKSTRE_PARTI_UCU && i.basliklar['x-cetpa-method'] === 'DELETE') return json(401, { error: 'Missing Authorization header.' });
     // Kimlik kapısı sorgu dizesinden ÖNCE: `?tur=revize` varyantı da 401.
@@ -1067,6 +1076,33 @@ describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — banka e
     expect(k.fail, k.cikti).toHaveLength(2);
     expect(iceren(k.fail, ekstreIletisi), k.cikti).toHaveLength(1);
     expect(iceren(k.fail, partiIletisi), k.cikti).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('verify-deploy.sh post — tahsilat makbuzu uçları sondası', { timeout: 60_000 }, () => {
+  const makbuzIstekleri = (): Istek[] => istekler.filter(i => i.yol.startsWith('/api/muhasebe/tahsilat-makbuzu/') || i.yol === MAKBUZ_EKLERI_UCU);
+
+  it('sağlıklı sunucu: beş PASS; istek kümesi kapalı (GET, `{}`, tünelli PUT), kimlik / çerez yok', async () => {
+    const k = await post();
+    expect(k.fail, k.cikti).toEqual([]);
+    expect(iceren(k.pass, 'makbuz ucu kayıtlı'), k.cikti).toHaveLength(5);
+    const m = makbuzIstekleri();
+    for (const i of m) { expect(i.basliklar.authorization, i.yol).toBeUndefined(); expect(i.basliklar.cookie, i.yol).toBeUndefined(); }
+    expect(sirali(m.map(i => `${i.yontem} ${i.yol} ${String(i.basliklar['x-cetpa-method'] ?? '-')} ${i.govde}`))).toEqual(sirali([
+      `GET ${MAKBUZ_BASIM_UCU} - `, `GET ${MAKBUZ_ONIZLEME_UCU} - `, `POST ${MAKBUZ_VER_UCU} - {}`,
+      `GET ${MAKBUZ_EKLERI_UCU} - `, `POST ${MAKBUZ_EKLERI_UCU} PUT {}`,
+    ]));
+  });
+
+  it.each([
+    [404, 'MAKBUZ UCU KAYITLI DEĞİL'],
+    [200, 'makbuz ucu sondası beklenmedik yanıt: 200'],
+    [429, 'bekleyip yeniden çalıştırın'],
+  ] as Array<[number, string]>)('uç %i dönerse her sonda kendi iletisiyle FAIL', async (kod, ileti) => {
+    const k = await post(i => (i.yol.startsWith('/api/muhasebe/tahsilat-makbuzu/') || i.yol === MAKBUZ_EKLERI_UCU ? json(kod, { error: 'x' }) : null));
+    expect(k.kod).toBe(1);
+    expect(k.fail, k.cikti).toHaveLength(5);
+    expect(iceren(k.fail, ileti), k.cikti).toHaveLength(5);
   });
 });
 

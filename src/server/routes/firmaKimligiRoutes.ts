@@ -87,6 +87,21 @@ export async function firmaKimligiOlc(C: {
   };
 }
 
+/**
+ * Çağıranın kiracısının firma kimliği (bu uç ve makbuzun `basim` ucu AYNI kuralı kullanır). KİRACI: `<kiracı>__app`. Belge YOKSA
+ * eski genel `settings/app` yalnız sunucunun KENDİ kiracısı için okunur (başka firmanın bilgisi sızmaz). Düşme belge
+ * düzeyindedir: kiracı belgesi varsa alan bazında genel kopyaya bakılmaz.
+ */
+export async function firmaKimligiOku(db: AdminDbLike, cid: string, serverTenantId: () => Promise<string>): Promise<FirmaKimligi> {
+  const ayarlar = db.collection('settings');
+  let snap = await ayarlar.doc(`${cid}${AYAR_AYRACI}app`).get();
+  if (!snap.exists) {
+    const sunucuKiracisi = await serverTenantId();
+    if (sunucuKiracisi && cid === sunucuKiracisi) snap = await ayarlar.doc('app').get();
+  }
+  return firmaKimligiSec(snap.exists ? snap.data()?.companySettings : undefined);
+}
+
 /** server.ts'ten ihtiyaç duyulan her şey — açık liste. */
 export interface FirmaKimligiRouteCtx {
   getAdminDb: () => AdminDbLike;
@@ -101,21 +116,14 @@ export function firmaKimligiRoutes(app: Express, C: FirmaKimligiRouteCtx): void 
   /**
    * GET /api/firma-kimligi — `{ success, kimlik }`. KAPI: genel ayar okumasının kapısı (`settings` okuma: Yönetici, Müdür +
    * iki adımlı doğrulama); süper yönetici rolüne bakılmadan geçer, kiracısı yine `getUserCompanyId` ile çözülür.
-   * KİRACI: `<kiracı>__app`. Belge YOKSA eski genel `settings/app` yalnız sunucunun KENDİ kiracısı için okunur (başka firmanın
-   * bilgisi sızmaz). Düşme belge düzeyindedir: kiracı belgesi varsa alan bazında genel kopyaya bakılmaz.
+   * KİRACI kuralı: `firmaKimligiOku`.
    */
   app.get('/api/firma-kimligi', C.requireAuth, C.requireMfaVerified, C.requireCollectionAccess('settings', 'read'),
     async (req: Request, res: Response) => {
       res.setHeader('Cache-Control', 'no-store');
       try {
         const cid = await C.getUserCompanyId((req as Request & { uid?: string }).uid || '');
-        const ayarlar = C.getAdminDb().collection('settings');
-        let snap = await ayarlar.doc(`${cid}${AYAR_AYRACI}app`).get();
-        if (!snap.exists) {
-          const sunucuKiracisi = await C.serverTenantId();
-          if (sunucuKiracisi && cid === sunucuKiracisi) snap = await ayarlar.doc('app').get();
-        }
-        res.json({ success: true, kimlik: firmaKimligiSec(snap.exists ? snap.data()?.companySettings : undefined) });
+        res.json({ success: true, kimlik: await firmaKimligiOku(C.getAdminDb(), cid, C.serverTenantId) });
       } catch (e) {
         console.error('[firma-kimligi]', e instanceof Error ? e.message : String(e));
         res.status(500).json({ success: false, error: 'Firma bilgileri okunamadı.' });

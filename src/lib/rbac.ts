@@ -67,7 +67,7 @@ export const PUBLIC_WRITE_COLLECTIONS = new Set(['demoRequests', 'partnerApplica
  *
  * `SERVER_ONLY_COLLECTIONS`'tan (collections.ts) FARKI: o sınıf okumaya da kapalıdır (/api/db ve akış).
  */
-export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri', 'clientErrors', 'approvalRequests']);
+export const SUNUCU_YAZAR_COLLECTIONS = new Set(['magazaTalepleri', 'clientErrors', 'approvalRequests', 'tahsilatMakbuzlari']);
 
 /**
  * Mağaza talebi İŞLEM yetkisi (dilim 2a, V3): site panelini görebilen ve aşama / açıklama / kalem teslim yazabilen roller =
@@ -88,6 +88,14 @@ export function magazaTalepIslemYetkisi(rol: AppRole | null): boolean {
  */
 export function magazaTalepSilmeYetkisi(rol: AppRole | null): boolean {
   return rol === 'Admin';
+}
+
+/**
+ * Tahsilat makbuzu VERME yetkisi (şartname «Tahsilat makbuzu» MK6): Yönetici ve Muhasebe. Koleksiyon sunucu-yazardır, bu yüzden
+ * yetki koleksiyon yazma kapısından DEĞİL buradan okunur; uç ve ekran düğmeleri AYNI işlevi çağırır. Süper-yönetici baypası YOK.
+ */
+export function tahsilatMakbuzuVermeYetkisi(rol: AppRole | null): boolean {
+  return rol === 'Admin' || rol === 'Accounting';
 }
 
 /**
@@ -119,6 +127,8 @@ const COLLECTION_PERMISSIONS: Record<string, { read: AppRole[], write: AppRole[]
   // ve hiçbir dış rol (B2B, Dealer) göremez — talep müşterinin adını / telefonunu / adresini taşır.
   // `write: []` BİLEREK boş ama tek başına YETMEZ (Yönetici kısa yolu): yazma / silme kapısı `SUNUCU_YAZAR_COLLECTIONS`.
   magazaTalepleri: { read: ['Admin', 'Manager', 'Sales'], write: [] },
+  // Tahsilat makbuzları: yazım yalnız sunucu (`/api/muhasebe/tahsilat-makbuzu/ver` ve gece adımı; `SUNUCU_YAZAR_COLLECTIONS`).
+  tahsilatMakbuzlari: { read: ['Admin', 'Manager', 'Accounting'], write: [] },
   // Tarayıcı hata kayıtları (YY-1.1): okuma bugünkü APPEND_ONLY dalıyla aynı (Yönetici, Müdür); yazma yalnız sunucu ucundan
   // (`SUNUCU_YAZAR_COLLECTIONS`; `write: []` tek başına YETMEZ — Yönetici kısa yolu).
   clientErrors: { read: ['Admin', 'Manager'], write: [] },

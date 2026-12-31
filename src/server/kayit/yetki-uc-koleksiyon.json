@@ -11,6 +11,7 @@
   "GET /api/muhasebe/esikler :: mikroFaturalar:read",
   "GET /api/muhasebe/fatura-odeme-ayrinti :: mikroCariHareketler:read",
   "GET /api/muhasebe/fatura-odeme-durumu :: mikroCariHareketler:read",
+  "GET /api/muhasebe/tahsilat-makbuzu/basim :: tahsilatMakbuzlari:read",
   "GET /api/mutabakat/:leadId :: leads:read",
   "GET /api/reports/donem-kar-zarar :: mikroCariHareketler:read",
   "GET /api/reports/donem-kar-zarar :: mikroFaturalar:read",

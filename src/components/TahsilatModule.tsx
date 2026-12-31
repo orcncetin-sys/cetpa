@@ -20,6 +20,9 @@ import { useCariAdMap } from '../hooks/useMikroFaturalar';
 import { paraYaz } from '../utils/currency';
 import { alanMetni, sutunSirala } from '../utils/eksikAlan';
 import { oc } from '../i18n/ortak';
+import { isAllowed, rolMu } from '../lib/rbac';
+import { tahsilatMakbuzuMetni } from '../i18n/tahsilatMakbuzu';
+import TahsilatMakbuzlari from './tahsilat/TahsilatMakbuzlari';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -296,6 +299,11 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
   // Karar turu 2026-10-11 (K9, İ3): ödeme kaydındaki sessiz Mikro tahsilat gönderimi, rol tahsilat ucunun sunucudaki
   // kapısından geçemiyorsa HİÇ yapılmaz. Soru ortak tablodan sorulur (`lib/mikroUcKapilari.ts`); rol adı yazılmaz.
   const mikroTahsilatGonderebilir = ucKapisindanGecer(useAppStore(s => s.userRole), 'POST /api/mikro/tahsilat/kaydet');
+  // «Makbuzlar» görünümü (şartname «Tahsilat makbuzu» MK13): okuma yetkisiyle görünür; `isAuthenticated` KULLANILMAZ
+  // (salt okur sekmedeki Müdür de listeler ve indirir). Bileşen ve dinleyicisi yalnız seçilince kurulur.
+  const rol = useAppStore(s => s.userRole);
+  const makbuzOkur = isAllowed(rolMu(rol) ? rol : null, 'tahsilatMakbuzlari', 'read');
+  const [gorunum, setGorunum] = useState<'liste' | 'makbuzlar'>('liste');
 
   // Data — elle girilen kayıtlar (Cetpa'nın kendi defteri)
   const [kayitlarLocal, setKayitlar] = useState<TahsilatKaydi[]>([]);
@@ -721,6 +729,36 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
+  const makbuzMetni = tahsilatMakbuzuMetni(currentLanguage);
+  const gorunumSecici = makbuzOkur && (
+    <div className="inline-flex bg-gray-100 rounded-lg p-0.5">
+      {([['liste', makbuzMetni.gorunumListe], ['makbuzlar', makbuzMetni.gorunumMakbuzlar]] as const).map(([ad, etiket]) => (
+        <button
+          key={ad}
+          type="button"
+          aria-pressed={gorunum === ad}
+          onClick={() => setGorunum(ad)}
+          className={cn('px-3 py-1.5 rounded-md text-xs font-bold transition-all', gorunum === ad ? 'bg-white text-brand shadow-sm' : 'text-gray-500')}
+        >
+          {etiket}
+        </button>
+      ))}
+    </div>
+  );
+
+  // Makbuzlar açıkken başlık düğmeleri, KPI, yaşlandırma ve tablo çizilmez.
+  if (makbuzOkur && gorunum === 'makbuzlar') {
+    return (
+      <div className="p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-[#1D1D1F]">{t.title}</h1>
+          {gorunumSecici}
+        </div>
+        <TahsilatMakbuzlari currentLanguage={currentLanguage} />
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 space-y-6 relative">
 
@@ -749,6 +787,7 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
           <p className="text-sm text-[#86868B] mt-0.5">{t.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
+          {gorunumSecici}
           <button onClick={handleExportCSV} className="apple-button-secondary flex items-center gap-1.5 text-sm px-4 py-2">
             <Download className="w-4 h-4" />
             {t.exportCSV}

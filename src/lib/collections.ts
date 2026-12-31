@@ -124,6 +124,9 @@ export const TENANT_COLLECTIONS: readonly string[] = [
   // Müşteri adı / telefonu / adresi taşır: sınıfsız kalsaydı her kiracıya açık olurdu. Kiracı yedeğine dâhildir.
   // Listenin SONUNDA durur — `tenantErisim.test.ts` ilk elemanı örnek kiracı koleksiyonu olarak alıyor.
   'magazaTalepleri',
+  // Verilmiş tahsilat makbuzları (şartname «Tahsilat makbuzu» MK6): numara ve içerik sunucuda dondurulur, istemci yalnız OKUR
+  // (rbac.ts `SUNUCU_YAZAR_COLLECTIONS`). Müşteri adı / vergi no / tutar taşır. Kiracı yedeğine dâhildir.
+  'tahsilatMakbuzlari',
 ];
 
 /** Kullanıcının kendi verisi — `userId` ile izole. */
@@ -327,6 +330,10 @@ export const SERVER_ONLY_COLLECTIONS: readonly string[] = [
   // (collections.test «hiçbir koleksiyon iki sınıfta birden değil»); emsal `mikroGonderimleri`. COLLECTION_PERMISSIONS'a GİRMEZ
   // (DH10: `isAllowed` Admin'e kuraldan önce `true` döner) — /api/db'ye Yönetici dâhil herkese 403.
   'stokKodEsleri', 'stokKodGocuKayitlari',
+  // Makbuz ekleri (kaşe ve imza görseli, ticaret sicil no, slogan, kısa ad; belge kimliği kiracı). `settings`'e KONMAZ: genel
+  // ayar listesi ve akış yayardı. Yalnız routes/makbuzEkleriRoutes.ts ve makbuzun `basim` ucu okur. Kiracı yedeğine öbür
+  // SERVER_ONLY üyeleri gibi GİRMEZ (bilinçli: imza görseli yedek dosyasıyla dışarı çıkmaz); geri yüklemeden sonra yeniden girilir.
+  'makbuzEkleri',
 ];
 
 /**

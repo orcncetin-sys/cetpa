@@ -13,6 +13,7 @@ import type { sqlImportRoutes } from './sqlImport.js';
 import type { iceAktarmaRoutes } from './iceAktarma.js';
 import type { pullRoutes } from './pull.js';
 import type { ebelgeRoutes } from './ebelge.js';
+import { makbuzUygula, verilenMetni, TAHSILAT_MAKBUZU_KOLEKSIYONU } from '../tahsilatMakbuzuRoutes.js';
 import type { SqlImportOpts, EBelgeCekimSonucu } from './turler.js';
 
 export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>, sqlImport: ReturnType<typeof sqlImportRoutes>, iceAktarma: ReturnType<typeof iceAktarmaRoutes>, pull: ReturnType<typeof pullRoutes>, ebelge: ReturnType<typeof ebelgeRoutes>): void {
@@ -99,10 +100,19 @@ export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
       const son = null;
       console.log(`Mikro SQL senkron başlıyor (pencere tanım başına: 'tam' | ${GECE_PENCERESI_GUN} gün, üst sınır yok, ${SQL_IMPORT_TANIMLARI.length} adım)`);
       let ok = 0, hata = 0;
+      // Tahsilat makbuzu adımının önkoşulu: bu geceki cari hareket aynası EKSİKSİZ mi (`null` = eksiksiz).
+      let cariEksigi: string | null = 'cari hareket aktarımı koşmadı';
       for (const opts of SQL_IMPORT_TANIMLARI) {
         const ilk = geceIlkTarih(opts.gecePenceresi);
+        const cariMi = opts.collection === 'mikroCariHareketler';
+        if (cariMi) cariEksigi = 'cari hareket aktarımı hata verdi';
         try {
           const r = await mikroSqlImportCalistir(opts, companyId, ilk, son, actor);
+          if (cariMi && r.ok) {
+            cariEksigi = r.truncated ? 'cari hareket aktarımı sayfa tavanına çarptı'
+              : r.guidsizSatir > 0 ? 'cari hareket aktarımında GUID\'siz satır var'
+              : r.supurgeEksik ? 'cari hareket aktarımında süpürge eksik kaldı' : null;
+          }
           if (r.ok) { ok++; console.log(`  ${opts.label}: ${r.total} kayıt`); }
           else { hata++; console.warn(`  ${opts.label}: ${r.error}`); }
         } catch (e) { hata++; console.warn(`  ${opts.label} istisna:`, e instanceof Error ? e.message : String(e)); }
@@ -260,6 +270,43 @@ export function geceRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typ
           : { ozet: irsOzet, basarili: false, hata: dusen.join(' · ') };
         await geceGunlugu('EIrsaliyeListesiV2', 'eBelgeler', 'e-İrsaliye', irsSatiri, tE);
         adimSay(gelen.tur === 'tamam' && irsSatiri.basarili);
+      }
+      // TAHSİLAT MAKBUZU (şartname «Tahsilat makbuzu» MK10): SQL döngüsünden SONRA (cari aynası taze), stok miktarından ÖNCE.
+      // Kiracının HİÇ makbuzu yoksa ne adım sayılır ne günlük satırı yazılır (ilk toplu verme insan onayı ister). Gece taşımaz,
+      // iptal etmez (`makbuzUygula` gece kipi). Cari aynası eksikse numara verilmez. Mikro'ya istek YOK. Yazıcıdır: bakım kilidi.
+      {
+        const tM = Date.now();
+        let satir: GeceSatiri | null = null;
+        try {
+          const havuz = C.getPgPool?.() ?? null;
+          // Sayım sütunu yoksa (beklenmeyen yanıt) «makbuz var» SAYILMAZ: `Number(undefined) > 0` yanlıştır.
+          const makbuzVar = havuz !== null && Number((await havuz.query(
+            "SELECT COUNT(*) AS adet FROM docs WHERE coll = $1 AND data->>'companyId' = $2", [TAHSILAT_MAKBUZU_KOLEKSIYONU, companyId],
+          )).rows[0]?.adet) > 0;
+          if (havuz !== null && makbuzVar) {
+            const atlandi = (neden: string): GeceSatiri => ({ ozet: GECE_ADIMI, basarili: false, hata: `numaralama atlandı: ${neden}` });
+            if (cariEksigi !== null) satir = atlandi(cariEksigi);
+            else {
+              const y = await yaziciOlarakCalistir(havuz, 'mikro-cron:tahsilat-makbuzu', () => makbuzUygula(
+                { havuz, broadcastDocChange: C.broadcastDocChange, veren: actor.uid }, companyId, { tur: 'gece' }));
+              if ('kilit' in y) satir = { ozet: GECE_ADIMI, basarili: false, hata: geceKilitMetni(y.kilit) };
+              else if (y.sonuc.tur !== 'tamam') satir = atlandi('cari hareket aktarımı koşuyor');
+              else {
+                const b = y.sonuc.bekleyen;
+                const denetim = b.tasima || b.iptal || b.olasiYineleme
+                  ? `; denetim bekliyor: ${b.tasima} taşıma, ${b.iptal} iptal, ${b.olasiYineleme} olası yineleme` : '';
+                satir = { ozet: `${verilenMetni(y.sonuc)}${denetim}`, basarili: true, hata: null };
+              }
+            }
+          }
+        } catch (e) {
+          console.error('[gece tahsilat makbuzu]', e instanceof Error ? e.message : String(e));
+          satir = { ozet: GECE_ADIMI, basarili: false, hata: 'tahsilat makbuzu adımı hata verdi' };
+        }
+        if (satir) {
+          await geceGunlugu('tahsilat-makbuzu', TAHSILAT_MAKBUZU_KOLEKSIYONU, 'Tahsilat makbuzu', satir, tM);
+          adimSay(satir.basarili);
+        }
       }
       // STOK MİKTAR / MALİYET: gecenin SON adımı (şartname «Mikro bağlantı A» A1 + AH1 / AH4, 2026-11-05). Eskiden ayrı 04:00
       // cron'uydu (crons.ts) ve `MIKRO_JUMP_SURUM < 17` bayrağıyla ilk satırda dönüyordu: canlıda sürüm 16 olduğu için 17.10'dan beri

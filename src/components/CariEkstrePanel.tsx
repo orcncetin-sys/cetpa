@@ -28,6 +28,10 @@ import { type Order } from '../types';
 import MikroFaturaDetay, { type MikroFaturaDetayVerisi } from './MikroFaturaDetay';
 import { hareketTipiEtiket } from '../utils/muhasebe/hareketTipi';
 import { odemeleriDagit } from '../utils/muhasebe/faturaOdemeDurumu';
+import { useAppStore } from '../store/appStore';
+import { isAllowed, rolMu } from '../lib/rbac';
+import { tahsilatMakbuzuMetni } from '../i18n/tahsilatMakbuzu';
+import { makbuzIndir, type Makbuz } from '../services/makbuzIstemcisi';
 
 export { hareketTipiEtiket };
 
@@ -185,6 +189,20 @@ export default function CariEkstrePanel({
   const [selectedInvoice, setSelectedInvoice] = useState<MikroFaturaDetayVerisi | null>(null);
 
   const mikroModu = !!cariKod;
+
+  // ── Tahsilat makbuzları (şartname «Tahsilat makbuzu» MK14): yalnız Mikro kipinde ve okuma yetkisiyle dinlenir ──
+  const rol = useAppStore(s => s.userRole);
+  const makbuzOkur = mikroModu && isAllowed(rolMu(rol) ? rol : null, 'tahsilatMakbuzlari', 'read');
+  const [makbuzlar, setMakbuzlar] = useState<Makbuz[]>([]);
+  const [makbuzHatasi, setMakbuzHatasi] = useState<string | null>(null);
+  useEffect(() => {
+    if (!makbuzOkur) return;
+    return onSnapshot(
+      collection(db, 'tahsilatMakbuzlari'),
+      snap => setMakbuzlar(snap.docs.map(d => ({ ...(d.data() as unknown as Omit<Makbuz, 'id'>), id: d.id }))),
+      () => setMakbuzlar([]),
+    );
+  }, [makbuzOkur]);
 
   // ── MİKRO MODU: cari'nin TÜM hesap hareketleri (mikroCariHareketler) ─────────
   // Eskiden mikroFaturalar okunuyordu — o YALNIZ faturaları tutar. Fatura-olmayan
@@ -388,6 +406,23 @@ export default function CariEkstrePanel({
     .filter(r => filter === 'all' || (r.ageD > 30 && !kapali(r)))
     .sort((a, b) => sutunSirala(a[sortCol], b[sortCol], sortDir === -1));
 
+  /** Satır kimliği (küçük harfte GUID) → geçerli makbuz; birden çoksa en büyük sıra. */
+  const satirMakbuzu = new Map<string, Makbuz>();
+  if (makbuzOkur) {
+    for (const x of [...makbuzlar].sort((a, b) => a.sira - b.sira)) {
+      // GUID ASCII'dir: yerel ayarsız küçültme doğru olandır.
+      if (x.durum === 'gecerli') satirMakbuzu.set(x.kaynak.guid.toLowerCase(), x);
+    }
+  }
+  const satirinMakbuzu = (r: AgingRow) => satirMakbuzu.get(r.id.toLowerCase());
+  const makbuzSutunu = displayed.some(r => satirinMakbuzu(r));
+  const makbuzMetni = tahsilatMakbuzuMetni(t ? 'tr' : 'en');
+  const makbuzuIndir = async (x: Makbuz) => {
+    setMakbuzHatasi(null);
+    try { await makbuzIndir(t ? 'tr' : 'en', [x]); }
+    catch (e) { setMakbuzHatasi(e instanceof Error ? e.message : String(e)); }
+  };
+
   const handleSort = (col: typeof sortCol) => {
     if (sortCol === col) setSortDir(d => d === 1 ? -1 : 1);
     else { setSortCol(col); setSortDir(-1); }
@@ -475,6 +510,8 @@ export default function CariEkstrePanel({
         )}
       </div>
 
+      {makbuzHatasi && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{makbuzHatasi}</p>}
+
       {hesaplanamadi && (
         <p className="text-[11px] text-gray-500">
           {t
@@ -557,6 +594,7 @@ export default function CariEkstrePanel({
                   <th className="px-4 py-2.5 font-bold text-gray-400 uppercase text-[10px] text-center">{t ? 'Durum' : 'Status'}</th>
                   <th className="px-4 py-2.5 font-bold text-gray-400 uppercase text-[10px]">{t ? 'Tarih' : 'Date'}</th>
                   <th className="px-4 py-2.5 font-bold text-gray-400 uppercase text-[10px] text-center">{t ? 'Uyarı' : 'Alert'}</th>
+                  {makbuzSutunu && <th className="px-4 py-2.5 font-bold text-gray-400 uppercase text-[10px] text-center">{makbuzMetni.makbuz}</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -565,6 +603,7 @@ export default function CariEkstrePanel({
                   // `cha_tip` 1 olduğu için aşağıdaki `yon` 'gelen' olur.
                   const isFatura = !!row.raw && faturaEvrakiMi(row.raw.cha_evrak_tip, row.raw.cha_cinsi);
                   const acigiYok = kapali(row);
+                  const makbuz = satirinMakbuzu(row);
                   return (
                   <tr
                     key={row.id}
@@ -635,6 +674,21 @@ export default function CariEkstrePanel({
                           ? <span title={t ? 'Vadesi geçmiş' : 'Overdue'}><Clock className="w-4 h-4 text-orange-400 mx-auto" /></span>
                           : <CheckCircle2 className="w-4 h-4 text-green-400 mx-auto" />}
                     </td>
+                    {makbuzSutunu && (
+                      <td className="px-4 py-2.5 text-center">
+                        {makbuz && (
+                          <button
+                            type="button"
+                            title={makbuz.no}
+                            // Fatura satırında tıklama detayı açmasın.
+                            onClick={e => { e.stopPropagation(); void makbuzuIndir(makbuz); }}
+                            className="text-[11px] font-bold text-brand hover:underline"
+                          >
+                            {makbuzMetni.makbuz}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 )})}
               </tbody>

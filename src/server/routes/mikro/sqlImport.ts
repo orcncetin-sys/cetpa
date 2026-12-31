@@ -27,6 +27,13 @@ import type { MikroRouteCtx } from '../mikroRoutes.js';
 import type { ortakKur } from './ortak.js';
 import type { SqlImportOpts } from './turler.js';
 
+/**
+ * Süren cari hareket (`mikroCariHareketler`) aktarımı sayısı. Ayna yazılırken / süpürülürken yarımdır: tahsilat makbuzu bu
+ * sırada numara vermez (şartname «Tahsilat makbuzu» MK9). Süreç içi: cron, aylık koşu ve HTTP yolu aynı gövdeden geçer.
+ */
+let cariAktarimSayaci = 0;
+export const cariAktarimKosuyor = (): boolean => cariAktarimSayaci > 0;
+
 export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnType<typeof ortakKur>) {
   const { arkaPlanDep, arkaPlanYaniti, FATURA_EVRAK_KOSULU } = ortak;
   /** Tarih penceresi koşulu — sayfa sorgusu VE iptal süpürgesi AYNI üreticiyi kullanır (iki yerde yazılmaz).
@@ -41,9 +48,20 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
    *  yazılmışken sayfa 2 düşünce "toplam 0" derdi ve arka plan işi bunu jobs dokümanına taşıyordu
    *  (kart '500/0 işlendi'). Tüketiciler (S4 fabrika, 2 cron) `ok` ile daraltmadan sayıya ERİŞEMEZ. */
   type SqlImportSonucu =
-    | { ok: true; total: number; note: string | null; truncated: boolean; duration: number; guidsizSatir: number }
+    | { ok: true; total: number; note: string | null; truncated: boolean; duration: number; guidsizSatir: number;
+        /** İptal süpürgesi düştü ya da ters süpürge atlandı: aynada Mikro'da artık olmayan satır kalmış olabilir. */
+        supurgeEksik: boolean }
     | { ok: false; error: string; duration: number };
-  async function mikroSqlImportCalistir(
+  async function mikroSqlImportCalistir(...girdi: Parameters<typeof sqlImportGovdesi>): Promise<SqlImportSonucu> {
+    if (girdi[0].collection !== 'mikroCariHareketler') return sqlImportGovdesi(...girdi);
+    cariAktarimSayaci++;
+    try {
+      return await sqlImportGovdesi(...girdi);
+    } finally {
+      cariAktarimSayaci--;
+    }
+  }
+  async function sqlImportGovdesi(
     opts: SqlImportOpts,
     companyId: string,
     ilkTarih: string,
@@ -343,7 +361,7 @@ export function sqlImportRoutes(app: Express, C: MikroRouteCtx, ortak: ReturnTyp
       await C.writeSyncLog(`SQL:${opts.tablo}`, opts.collection, ozet, true, null, null, duration, actor, ...syncLogKiraci);
       await C.writeAuditLog(actor, opts.label, `${ozet} (SQL: ${opts.tablo})`, ...(sistemKiraci ? [undefined, sistemKiraci] : []));
       // İş kartı (HTTP yolu) da üretici notlarını görsün (şema okunamadı / kolon yok) — yalnız syncLog'da kalmasın.
-      return { ok: true, total, note: [...uretNotlari, postNote].filter(Boolean).join(' — ') || null, truncated: tavanaCarpti, duration, guidsizSatir };
+      return { ok: true, total, note: [...uretNotlari, postNote].filter(Boolean).join(' — ') || null, truncated: tavanaCarpti, duration, guidsizSatir, supurgeEksik: supurgeHata !== null || tersSupurgeNotu !== null };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[sqlImport ${opts.tablo}]`, msg);

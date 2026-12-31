@@ -494,6 +494,37 @@ else
     *)   fail "sipariş kârları ucu sondası beklenmedik yanıt: $SKKOD (GET $SIPKAR_PROBE; 200/403 = kimlik kapısı zincirde değil)" ;;
   esac
 
+  # 4d-5e) TAHSİLAT MAKBUZU VE MAKBUZ EKLERİ UÇLARI KAYITLI MI? (basım bilgisi, önizleme, verme, ekleri okuma / yazma)
+  #
+  # Beşi de rota MODÜLÜNDE kayıtlı (`tahsilatMakbuzuRoutes(app, …)`, `makbuzEkleriRoutes(app, …)`), adım 3 onları göremez.
+  # Kimliksiz: 401 = rota kayıtlı ve kimlik kapısı arkasında · 404 = uç deploy'da YOK. Ekleri yazma TÜNELLİ sorulur (POST +
+  # X-Cetpa-Method: PUT; IIS düz PUT'u keser). Kayıt okumaz / yazmaz (kimlik kapısı veritabanından ÖNCE reddeder).
+  MAKBUZ_SONDALARI="GET||/api/muhasebe/tahsilat-makbuzu/basim
+GET||/api/muhasebe/tahsilat-makbuzu/onizleme
+POST||/api/muhasebe/tahsilat-makbuzu/ver
+GET||/api/firma-kimligi/makbuz-ekleri
+POST|PUT|/api/firma-kimligi/makbuz-ekleri"
+  while IFS='|' read -r MYONTEM MTUNEL MYOL; do
+    [ -z "$MYONTEM" ] && continue
+    MADI="$MYONTEM $MYOL"
+    if [ "$MYONTEM" = GET ]; then
+      MKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 "$BASE_URL$MYOL" 2>/dev/null || echo 000)
+    elif [ -z "$MTUNEL" ]; then
+      MKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+        -X POST -H 'Content-Type: application/json' --data-binary '{}' "$BASE_URL$MYOL" 2>/dev/null || echo 000)
+    else
+      MADI="$MTUNEL (tünelli) $MYOL"
+      MKOD=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+        -X POST -H "X-Cetpa-Method: $MTUNEL" -H 'Content-Type: application/json' --data-binary '{}' "$BASE_URL$MYOL" 2>/dev/null || echo 000)
+    fi
+    case "$MKOD" in
+      401) pass "makbuz ucu kayıtlı ve kimlik kapısı arkasında: $MADI (kimliksiz -> 401)" ;;
+      404) fail "MAKBUZ UCU KAYITLI DEĞİL: $MADI -> 404 (server.ts: tahsilatMakbuzuRoutes / makbuzEkleriRoutes çağrısı / uç adı)" ;;
+      429) fail "$MADI -> 429 (hız sınırı: bu IP kimliksiz tavanı doldurdu; bekleyip yeniden çalıştırın)" ;;
+      *)   fail "makbuz ucu sondası beklenmedik yanıt: $MKOD ($MADI; 200/400/403 = kimlik kapısı zincirde değil)" ;;
+    esac
+  done <<<"$MAKBUZ_SONDALARI"
+
   # 4d-6) ONAY TALEBİ UÇLARI KAYITLI MI? (listele, talep aç, karar ver)
   #
   # Üçü de rota MODÜLÜNDE kayıtlı (`onayRoutes(app, …)`), adım 3 onları göremez. Kimliksiz: 401 = rota kayıtlı ve kimlik

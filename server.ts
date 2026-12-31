@@ -28,6 +28,8 @@ import { kanalRoutes } from "./src/server/routes/kanalRoutes.js";
 import { paymentRoutes } from "./src/server/routes/paymentRoutes.js";
 import { reportsRoutes } from "./src/server/routes/reportsRoutes.js";
 import { firmaKimligiRoutes } from "./src/server/routes/firmaKimligiRoutes.js";
+import { MAKBUZ_EKLERI_YOLU, makbuzEkleriGovdeAyristiricisi, makbuzEkleriRoutes } from "./src/server/routes/makbuzEkleriRoutes.js";
+import { tahsilatMakbuzuRoutes } from "./src/server/routes/tahsilatMakbuzuRoutes.js";
 import { erpRoutes } from "./src/server/routes/erpRoutes.js";
 import { aiRoutes } from "./src/server/routes/aiRoutes.js";
 import { ticaretAjaniRoutes } from "./src/server/routes/ticaretAjaniRoutes.js";
@@ -2912,6 +2914,8 @@ async function startServer() {
   app.use(STOK_KOD_GOCU_YOLLARI, ...stokKodGocuGovdeAyristiricisi());
   // Banka ekstresi içe aktarma: 5.000 satırlık gövde 100 KB genel sınırı aşar (yalnız bu yol için 4 MB); bozuk JSON 400.
   app.use(EKSTRE_ICE_AKTAR_YOLU, ...bankaEkstreGovdeAyristiricisi());
+  // Makbuz ekleri: kaşe görseli 100 KB genel sınırı aşar (yalnız bu yol için 700 KB); bozuk JSON 400, büyük gövde 413.
+  app.use(MAKBUZ_EKLERI_YOLU, ...makbuzEkleriGovdeAyristiricisi());
   app.use(express.json({ verify: hamGovdeYakala }));
 
   // ... (keep existing routes)
@@ -4637,6 +4641,15 @@ async function startServer() {
   bankaEkstreRoutes(app, {
     getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireCollectionAccess, reqCompanyId, reqActor, sahipliDoc,
     writeAuditLog, broadcastDocChange,
+  });
+
+  // Tahsilat makbuzu (basım bilgisi, önizleme, verme) ve makbuz ekleri. KONUM: express.json + apiLimiter'dan SONRA.
+  tahsilatMakbuzuRoutes(app, {
+    getAdminDb: adminDbZorunlu, getPgPool: () => pgPool, requireAuth, requireMfaVerified, requireCollectionAccess, getUserRole,
+    reqCompanyId, reqActor, serverTenantId, writeAuditLog, broadcastDocChange,
+  });
+  makbuzEkleriRoutes(app, {
+    getAdminDb: adminDbZorunlu, requireAuth, requireMfaVerified, getUserRole, isSuperAdmin, reqCompanyId,
   });
 
   // Onay talepleri (Onay Yönetimi C1a): `POST /api/onay/talep`, `POST /api/onay/:id/karar`, `GET /api/onay/talepler`.
