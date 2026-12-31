@@ -197,6 +197,17 @@ describe('KVKK onayı kullanıcı başına bir kez', () => {
     expect(pencere()).not.toBeNull();
   });
 
+  it('iki dil aynı şeyi söyler: iş verisi kendi sunucuda, giriş ve dosyalar Firebase\'de', async () => {
+    const { container } = await ac();
+    const metin = () => pencere()?.closest('.apple-card')?.querySelector('p')?.textContent ?? '';
+    expect(metin()).toContain('iş verilerinizi kendi yönetimindeki sunucuda çalışan veritabanında saklar; kimlik doğrulama ve dosya depolama Google Firebase');
+    const dil = [...container.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === 'EN');
+    if (!dil) throw new Error('dil düğmesi yok');
+    await act(async () => { fireEvent.click(dil); });
+    const en = screen.getByText('Data Processing Notice (KVKK/GDPR)').closest('.apple-card')?.querySelector('p')?.textContent ?? '';
+    expect(en).toContain('stores your business data in a database on a server it operates; authentication and file storage run on Google Firebase');
+  });
+
   it('plan kurumsal değilse sorulmaz (kural değişmedi)', async () => {
     durum.plan = 'starter';
     await ac();

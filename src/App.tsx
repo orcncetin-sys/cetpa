@@ -5506,7 +5506,7 @@ function AppContent() {
                 <p className="text-sm text-gray-600 leading-relaxed">
                   {currentLanguage === 'tr'
                     ? 'CETPA, iş verilerinizi kendi yönetimindeki sunucuda çalışan veritabanında saklar; kimlik doğrulama ve dosya depolama Google Firebase (AB/Frankfurt) üzerindedir. 6698 sayılı KVKK kapsamında kişisel verilerin işlenmesine açık rızanız gerekmektedir. Verileriniz üçüncü şahıslarla paylaşılmaz.'
-                    : 'CETPA stores your data on Google Firebase infrastructure (Frankfurt, EU). Enterprise plan users must explicitly consent to personal data processing under KVKK (Law 6698). Your data is never shared with third parties.'}
+                    : 'CETPA stores your business data in a database on a server it operates; authentication and file storage run on Google Firebase (Frankfurt, EU). Processing personal data under KVKK (Law 6698) requires your explicit consent. Your data is not shared with third parties.'}
                 </p>
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
                   <p className="text-xs text-amber-800 font-medium">
