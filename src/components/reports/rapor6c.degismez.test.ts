@@ -336,7 +336,7 @@ describe('§3 · K16 / K14 / O3 / O4 / O22 / O23: çift paneller — tek tanım 
 // panel başına ham `orders` geçişi, geçirilmeyen harita, bağlanmayan TRY dışı süzgeci) KALMADIĞINI kanıtlar.
 const MUSTERI_ADI = /\bcustomerName\b/;
 const IPTAL_LITERALI = /['"]Cancelled['"]/;
-const HAM_SIPARIS_GECISI = /\borders\s*\.\s*(?:filter|forEach|map|reduce|flatMap)\(/;
+const HAM_SIPARIS_GECISI = /\b(?:orders|tumSiparisler)\s*\.\s*(?:filter|forEach|map|reduce|flatMap)\(/;
 const LEAD_CARI_KODU_PROP = /leadCariKodu=\{ctx\.leadCariKodu\}/;
 // v3 (O21): süzgecin ADI ve MODÜLÜ ORKESTRATOR-KARARLARI O21'den (`utils/siparisler/magazaSiparisi.ts` `tryDisiMi`).
 // GB2 adı `tlSiparisler` (modül aynı) → desen değişmez.
@@ -356,7 +356,7 @@ const UST_DUZEY_SUZGECLERI: readonly (readonly [dosya: string, ne: string, desen
 // GB2 hakem maddesi H10: "`orders`'ı tutar yardımcısına veren çağrı KALMADI mı". Ham `orders` ilk bağımsız değişken olarak
 // verilirse K2 + O21 süzgeçleri O panelde atlanır (paket mutasyonu: P225 `donemCirosu(orders, …)` yeşil kalıyordu).
 // Liste iki dosyada tutar / sipariş kümesi alan yardımcıların adlarıdır (yalnız YOKLUK iddiası — yeni ad eklemek serbest).
-const HAM_SIPARIS_YARDIMCIYA = /\b(?:donemCirosu|cetpaAlacak|yilAylikCiro|segmentCirosu|musteriOzeti|zamanKovalari|toplaBilinen|raporCirosu|brutMarj|brutMarjHesabi|yuzdelikler|haftaGunIzgarasi|aktifGunSerisi|ortalamaSiparisTutari|donemProjeksiyonu)\(\s*orders\b/;
+const HAM_SIPARIS_YARDIMCIYA = /\b(?:donemCirosu|cetpaAlacak|yilAylikCiro|segmentCirosu|musteriOzeti|zamanKovalari|toplaBilinen|raporCirosu|brutMarj|brutMarjHesabi|yuzdelikler|haftaGunIzgarasi|aktifGunSerisi|ortalamaSiparisTutari|donemProjeksiyonu)\(\s*(?:orders|tumSiparisler)\b/;
 // K4 + O5 (GB2 hakem maddesi H3): `GenelRapor.tsx` haritayı geçirse de GB2 onu `musteriOzeti` seçeneğine koymazsa K4'ün
 // Mikro bağı yine sessizce ölür (paket mutasyonu: `musteriSecenek`'ten `leadCariKodu` silinince paket YEŞİLDİ).
 const MUSTERI_SECENEGI_HARITALI = /\bmusteriSecenek\s*=\s*\{[^}]*\bleadCariKodu\b[^}]*\}/;
@@ -675,6 +675,12 @@ const DESEN_VAKALARI: readonly DesenVakasi[] = [
     metin: 'const buAy = buAyHepsi.filter(o => !tryDisiMi(o));' },
   { ne: 'mutasyon: ham orders tutar yardımcısında', desen: HAM_SIPARIS_YARDIMCIYA, eslesir: true,
     metin: 'const p225 = donemCirosu(orders, monthStart225, null, false);' },
+  { ne: 'mutasyon: ham liste (tumSiparisler) tutar yardımcısında', desen: HAM_SIPARIS_YARDIMCIYA, eslesir: true,
+    metin: 'const toplam = raporCirosu(tumSiparisler);' },
+  { ne: 'mutasyon: ham liste (tumSiparisler) müşteri özetinde', desen: HAM_SIPARIS_YARDIMCIYA, eslesir: true,
+    metin: 'const ozet = musteriOzeti(tumSiparisler, musteriSecenek);' },
+  { ne: 'mutasyon: ham liste (tumSiparisler) panel başına dolaşılıyor', desen: HAM_SIPARIS_GECISI, eslesir: true,
+    metin: 'const k = tumSiparisler.filter(o => o.paid);' },
   { ne: 'reçete: TL kümesi tutar yardımcısında', desen: HAM_SIPARIS_YARDIMCIYA, eslesir: false,
     metin: 'const p225 = donemCirosu(tlSiparisler, monthStart225, null, false);' },
   { ne: 'reçete: ordersList (P235 parametresi) · ham orders değil', desen: HAM_SIPARIS_YARDIMCIYA, eslesir: false,

@@ -22,6 +22,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
 import LojistikRapor from './LojistikRapor';
+import { raporSiparisleri } from '../../test/raporSozlesmesi.testDuzenegi';
 import { useReportsData, type ReportsProps } from './useReportsData';
 import type { Order } from '../../types';
 import { rc } from '../../i18n/rapor';
@@ -65,7 +66,7 @@ function Sarmal({ ilkSiralama, ...props }: ReportsProps & { ilkSiralama?: Sirala
 
 function ciz(orders: Order[], sec: { dil?: 'tr' | 'en'; ilkSiralama?: Siralama } = {}) {
   return render(
-    <Sarmal orders={orders} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage={sec.dil ?? 'tr'}
+    <Sarmal {...raporSiparisleri(orders)} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage={sec.dil ?? 'tr'}
       employees={[]} externalTab="lojistik" ilkSiralama={sec.ilkSiralama} />,
   );
 }
@@ -360,7 +361,7 @@ describe('LojistikRapor · kargo firması sevkiyat kaydından okunur (O3-1)', ()
     id: `sv-${orderId}`, orderId, cargoFirm, customerName: 'x', destination: 'y', driver: '', date: '2026-12-01', status: 'In Transit' as const, trackingNo: '',
   });
   const cizSevkiyatli = (orders: Order[], shipments: ReportsProps['shipments']) => render(
-    <Sarmal orders={orders} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]}
+    <Sarmal {...raporSiparisleri(orders)} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]}
       externalTab="lojistik" shipments={shipments} />,
   );
   const bes = (ek: Partial<Siparis> = {}): Siparis[] => [

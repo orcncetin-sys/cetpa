@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import LojistikRapor from './LojistikRapor';
+import { raporSiparisleri } from '../../test/raporSozlesmesi.testDuzenegi';
 import { useReportsData, type ReportsProps } from './useReportsData';
 import type { Order } from '../../types';
 
@@ -35,7 +36,7 @@ describe('Lojistik raporu şehir bazında teslimat oranı (#2) — bugünkü dav
       siparis('Cadde 1, Işıdere', 'Delivered'), siparis('Cadde 2, Işıdere', 'Delivered'),
       siparis('Cadde 3, Bursa', 'Delivered'),
     ];
-    render(<Sarmal orders={siparisler} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
+    render(<Sarmal {...raporSiparisleri(siparisler)} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
     expect(sehirSatirlari()).toEqual([
       ['Antalya', '%60', '5'],      // 3 / 5
       ['İzmir', '%33', '3'],        // 1 / 3

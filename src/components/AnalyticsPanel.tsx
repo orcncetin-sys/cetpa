@@ -48,6 +48,8 @@ interface InventoryItem {
 
 interface AnalyticsPanelProps {
   orders: Order[];
+  /** İptaller DÂHİL ham liste: durum dağılımı ve boş durum kapısı (şartname «iptal raporlar» IR2). */
+  tumSiparisler: Order[];
   leads?: Lead[];
   inventory?: InventoryItem[];
   currentLanguage: 'tr' | 'en';
@@ -64,6 +66,7 @@ const COLORS = ['#ff4000', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'
 
 const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
   orders = [],
+  tumSiparisler,
   leads = [],
   inventory = [],
   currentLanguage,
@@ -174,12 +177,12 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
   /* ── Order status distribution ── */
   const orderStatusData = useMemo(() => {
     const map: Record<string, number> = {};
-    orders.forEach(o => {
+    tumSiparisler.forEach(o => {
       const s = o.status || 'Unknown';
       map[s] = (map[s] || 0) + 1;
     });
     return Object.entries(map).map(([name, value]) => ({ name, value }));
-  }, [orders]);
+  }, [tumSiparisler]);
 
   /* ── Lead source distribution ── */
   const leadSourceData = useMemo(() => {
@@ -234,7 +237,8 @@ const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
     </div>
   );
 
-  const hasData = orders.length > 0 || leads.length > 0;
+  // Yalnız iptal siparişi olan kiracıda durum pastası yine çizilir → ham listeye bakılır.
+  const hasData = tumSiparisler.length > 0 || leads.length > 0;
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 pb-8">

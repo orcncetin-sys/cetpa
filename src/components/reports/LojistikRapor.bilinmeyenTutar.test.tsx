@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import LojistikRapor from './LojistikRapor';
+import { raporSiparisleri } from '../../test/raporSozlesmesi.testDuzenegi';
 import { useReportsData, type ReportsProps } from './useReportsData';
 import type { Order } from '../../types';
 import { oc } from '../../i18n/ortak';
@@ -31,8 +32,10 @@ describe('LojistikRapor — bilinmeyen tutar', () => {
   const siparisler = [
     siparis({ status: 'Pending', totalPrice: 1000 }), siparis({ status: 'Pending', totalPrice: 500 }), tutarsiz(),
     siparis({ status: 'Delivered', totalPrice: 2000 }), siparis({ status: 'Cancelled', totalPrice: 300 }),
+    // İptalsiz listede 5 kayıt kalsın: panel kapıları `orders.length >= 5` (yardımcı iptali `orders`dan çıkarır).
+    siparis({ status: 'Delivered', totalPrice: 700 }),
   ];
-  const ciz = () => render(<Sarmal orders={siparisler} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
+  const ciz = () => render(<Sarmal {...raporSiparisleri(siparisler)} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
 
   it('Beklemedeki Sipariş Tutarı: toplam iki siparişin toplamı, NaN yok, not «1 siparişin tutarı bilinmiyor»', () => {
     ciz();

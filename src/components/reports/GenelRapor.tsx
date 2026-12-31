@@ -84,6 +84,7 @@ export default function GenelRapor(ctx: ReportsCtx) {
       <GenelBloklar3
         reportsTab={ctx.reportsTab}
         orders={ctx.orders}
+        tumSiparisler={ctx.tumSiparisler}
         inventory={ctx.inventory}
         employees={ctx.employees}
         quotations={ctx.quotations}
@@ -106,6 +107,7 @@ export default function GenelRapor(ctx: ReportsCtx) {
       <GenelBloklar5
         reportsTab={ctx.reportsTab}
         orders={ctx.orders}
+        tumSiparisler={ctx.tumSiparisler}
         inventory={ctx.inventory}
         currentLanguage={ctx.currentLanguage}
         fmtAna={ctx.fmtAna}
@@ -113,6 +115,7 @@ export default function GenelRapor(ctx: ReportsCtx) {
       <GenelBloklar6
         reportsTab={ctx.reportsTab}
         orders={ctx.orders}
+        tumSiparisler={ctx.tumSiparisler}
         inventory={ctx.inventory}
         employees={ctx.employees}
         quotations={ctx.quotations}

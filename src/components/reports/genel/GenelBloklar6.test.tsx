@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import GenelBloklar6 from './GenelBloklar6';
+import { raporSiparisleri } from '../../../test/raporSozlesmesi.testDuzenegi';
 import type { Order } from '../../../types';
 import { kisaTutar } from '../../../utils/currency';
 import { kapsamNotu } from '../../../utils/rapor/kapsamNotu';
@@ -40,7 +41,7 @@ const basliksiz = (customerName: string, kalemTutari: number): Order => {
 
 function ciz(orders: Order[]) {
   return render(
-    <GenelBloklar6 reportsTab="genel" orders={orders} inventory={[]} employees={[]} quotations={[]} currentLanguage="tr"
+    <GenelBloklar6 reportsTab="genel" {...raporSiparisleri(orders)} inventory={[]} employees={[]} quotations={[]} currentLanguage="tr"
       fmtAna={fmtAna} leadCariKodu={new Map()} />,
   );
 }

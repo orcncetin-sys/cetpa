@@ -13,6 +13,7 @@ vi.mock('../../firebase', () => ({ db: {}, auth: { currentUser: null } }));
 vi.mock('../../lib/dbClient', async (asil) => ({ ...(await asil<typeof import('../../lib/dbClient')>()), onSnapshot: () => () => {} }));
 
 import { useReportsData } from './useReportsData';
+import { raporSiparisleri } from '../../test/raporSozlesmesi.testDuzenegi';
 
 raporPdfKaydiKur();
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -23,7 +24,7 @@ const sip = (i: number): Order =>
 
 async function indir(orders: Order[], ornek = '') {
   // Özellikler çizimler arasında AYNI nesne: her çizimde yeni `employees` dizisi, hook'un etkisini sonsuz döngüye sokar.
-  const ozellikler = { orders, inventory: [], exchangeRates: null, currentT: translations.tr as unknown as Record<string, string>, currentLanguage: 'tr', employees: [] };
+  const ozellikler = { ...raporSiparisleri(orders), inventory: [], exchangeRates: null, currentT: translations.tr as unknown as Record<string, string>, currentLanguage: 'tr', employees: [] };
   const { result } = renderHook(() => useReportsData(ozellikler));
   ornekLogoTaklidi();
   kayit.ornek = ornek;

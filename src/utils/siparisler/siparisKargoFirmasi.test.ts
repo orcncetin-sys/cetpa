@@ -63,7 +63,7 @@ describe('çağıranlar sevkiyat listesini geçirir', () => {
     expect(oku('pages/OrdersPage.tsx')).toContain('exportOrdersCSV(filtered, currentLanguage, shipments)');
     expect(oku('components/reports/LojistikRapor.tsx').match(/siparisKargoFirmasi\(o, shipments\)/g)).toHaveLength(6);
     expect(oku('utils/export.ts')).toContain('siparisKargoFirmasi(o, sevkiyatlar)');
-    expect(oku('pages/RaporlarPage.tsx')).toContain('exportOrdersCSV(orders, currentLanguage, shipments)');
+    expect(oku('pages/RaporlarPage.tsx')).toContain('exportOrdersCSV(tumSiparisler, currentLanguage, shipments)');
     expect(oku('pages/RaporlarPage.tsx')).toContain('shipments={shipments}');
     expect(oku('App.tsx')).toMatch(/<RaporlarPage[\s\S]{0,900}shipments=\{shipments\}/);
   });

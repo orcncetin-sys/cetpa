@@ -13,9 +13,9 @@ import type { ReportsCtx } from '../useReportsData';
 import { zamanDate, ayAnahtari } from '../../../utils/zaman';
 import { oc } from '../../../i18n/ortak';
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'quotations' | 'currentLanguage' | 'fmtAna'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'quotations' | 'currentLanguage' | 'fmtAna'>;
 
-export default function CrmBloklar9({ reportsTab, orders, quotations, currentLanguage, fmtAna }: Props) {
+export default function CrmBloklar9({ reportsTab, orders, tumSiparisler, quotations, currentLanguage, fmtAna }: Props) {
   return (
     <>
       {reportsTab === 'crm' && orders.length >= 5 && (() => {
@@ -197,9 +197,9 @@ export default function CrmBloklar9({ reportsTab, orders, quotations, currentLan
         );
       })()}
 
-      {reportsTab === 'crm' && orders.length >= 5 && (() => {
+      {reportsTab === 'crm' && tumSiparisler.length >= 5 && (() => {
         const byMonth: Record<string, {total: number; cancelled: number}> = {};
-        orders.forEach(o => {
+        tumSiparisler.forEach(o => {
           const key = ayAnahtari(o.createdAt);
           if (!key) return;
           if (!byMonth[key]) byMonth[key] = {total: 0, cancelled: 0};
@@ -363,9 +363,9 @@ export default function CrmBloklar9({ reportsTab, orders, quotations, currentLan
         );
       })()}
 
-      {reportsTab === 'crm' && orders.length >= 5 && (() => {
+      {reportsTab === 'crm' && tumSiparisler.length >= 5 && (() => {
         const byMonth: Record<string, {lost: number; count: number}> = {};
-        orders.forEach(o => {
+        tumSiparisler.forEach(o => {
           if (o.status !== 'Cancelled' && (o.status as string) !== 'İptal') return;
           const key = ayAnahtari(o.createdAt);
           if (!key) return;

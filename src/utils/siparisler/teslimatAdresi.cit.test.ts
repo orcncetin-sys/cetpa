@@ -118,7 +118,7 @@ describe('teslimat adresi — BAĞLANDI çiti (eski okumayı kaldırmak yetmez)'
   it('şehir türeten iki rapor ÖNCE `siparisSehri` okur', () => {
     const lojistik = kod('src/components/reports/LojistikRapor.tsx');
     // Dış koşul ve döngü: «yapısal şehir dolu YA DA adres dolu» — yalnız ili seçilmiş, adres kutusu boş sipariş de sayılır.
-    expect(lojistik).toMatch(/orders\.some\(o => siparisSehri\(o\) !== null \|\| o\.shippingAddress\)/);
+    expect(lojistik).toMatch(/tumSiparisler\.some\(o => siparisSehri\(o\) !== null \|\| o\.shippingAddress\)/);
     expect(lojistik).toMatch(/const yapisalSehir = siparisSehri\(o\);\s+let city: string;\s+if \(yapisalSehir !== null\) city = yapisalSehir;\s+else \{\s+if \(!o\.shippingAddress \|\| typeof o\.shippingAddress !== 'string'\) continue;/);
     expect(say(lojistik, /\bsiparisSehri\(/g)).toBe(2);
     const crm = kod('src/components/reports/crm/CrmBloklar7.tsx');

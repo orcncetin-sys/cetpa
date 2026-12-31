@@ -13,9 +13,9 @@ import type { ReportsCtx } from '../useReportsData';
 import { zamanDate, ayAnahtari } from '../../../utils/zaman';
 import { oc } from '../../../i18n/ortak';
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
 
-export default function CrmBloklar2({ reportsTab, orders, inventory, currentLanguage, fmtAna }: Props) {
+export default function CrmBloklar2({ reportsTab, orders, tumSiparisler, inventory, currentLanguage, fmtAna }: Props) {
   return (
     <>
       {reportsTab === 'crm' && orders.length > 0 && inventory.length > 0 && (() => {
@@ -161,9 +161,9 @@ export default function CrmBloklar2({ reportsTab, orders, inventory, currentLang
         );
       })()}
 
-      {reportsTab === 'crm' && orders.filter(o => o.status === 'Cancelled').length > 0 && (() => {
-        const cancelled = orders.filter(o => o.status === 'Cancelled');
-        const total = orders.length;
+      {reportsTab === 'crm' && tumSiparisler.filter(o => o.status === 'Cancelled').length > 0 && (() => {
+        const cancelled = tumSiparisler.filter(o => o.status === 'Cancelled');
+        const total = tumSiparisler.length;
         const cancelRate = Math.round((cancelled.length / total) * 100);
         const cancelledRevLost = cancelled.reduce((s, o) => s + (o.totalPrice || 0), 0);
         // Cancellations by customer

@@ -13,9 +13,9 @@ import type { ReportsCtx } from '../useReportsData';
 import { zamanDate, zamanMs, ayAnahtari, gunAnahtari } from '../../../utils/zaman';
 import { oc } from '../../../i18n/ortak';
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'quotations' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'quotations' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
 
-export default function CrmBloklar10({ reportsTab, orders, quotations, inventory, currentLanguage, fmtAna }: Props) {
+export default function CrmBloklar10({ reportsTab, orders, tumSiparisler, quotations, inventory, currentLanguage, fmtAna }: Props) {
   return (
     <>
       {reportsTab === 'crm' && orders.length >= 5 && (() => {
@@ -392,10 +392,10 @@ export default function CrmBloklar10({ reportsTab, orders, quotations, inventory
         );
       })()}
 
-      {reportsTab === 'crm' && orders.length >= 5 && (() => {
+      {reportsTab === 'crm' && tumSiparisler.length >= 5 && (() => {
         let grossRev=0, cancelledRev=0;
         const byMonth: Record<string,{gross:number;net:number}> = {};
-        orders.forEach(o => {
+        tumSiparisler.forEach(o => {
           const key = ayAnahtari(o.createdAt);
           const oR = o as unknown as Record<string,unknown>;
           const total = typeof oR.total==='number' ? oR.total as number

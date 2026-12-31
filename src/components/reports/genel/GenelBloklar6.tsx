@@ -59,10 +59,11 @@ import { musteriOzeti, ciroSirali } from '../../../utils/rapor/musteri';
 import { yuzdeYaz } from '../../../utils/rapor/bicim';
 import { KapsamNotu, OlcekCubugu } from '../ReportKit';
 import { rc } from '../../../i18n/rapor';
+import { oc } from '../../../i18n/ortak';
 
 // O5 genişlemesi (orkestratör, 6d): `leadCariKodu` GenelRapor'dan geçer (P1 en iyi müşteri — K4). N2 (orkestratör): stok
 // prop'u GEREKMEZ (tek okuyucusu kalkan düşük stok kutusuydu) → Props'a EKLENMEDİ.
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'inventory' | 'employees' | 'quotations' | 'currentLanguage' | 'fmtAna'
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'inventory' | 'employees' | 'quotations' | 'currentLanguage' | 'fmtAna'
   | 'leadCariKodu'>;
 
 /*
@@ -92,7 +93,7 @@ const SEC = siparisTutari;
 // GenelBloklar4.tsx dosyasındaki tanımla BİREBİR bilinçli kopya; 6m'de tek yardımcıda birleşir (devir).
 const doluMetin = (x: unknown): string | null => (typeof x === 'string' && x.trim() !== '' ? x : null);
 
-export default function GenelBloklar6({ reportsTab, orders, inventory, employees, quotations, currentLanguage, fmtAna,
+export default function GenelBloklar6({ reportsTab, orders, tumSiparisler, inventory, employees, quotations, currentLanguage, fmtAna,
   leadCariKodu }: Props) {
   const dil = currentLanguage === 'tr' ? 'tr' : 'en';
   // K2 (kullanıcı, 2026-09-19): "İptaller ciroya girsin mi → hayır." Tek kural `siparis.siparisIptalMi`. Bu dosyanın ciro
@@ -108,7 +109,7 @@ export default function GenelBloklar6({ reportsTab, orders, inventory, employees
   const kartBul = useMemo(() => stokKartiCozucu(inventory), [inventory]);
   // O28 (orkestratör): durum dağılımı TÜM siparişten (iptal dâhil) — P8'in iptal oranı paydası ve "Total Orders" satırı; P8 / P12
   // («Active Orders») aynı sayıyı okur.
-  const durumlar = useMemo(() => durumDagilimi(orders, PANO_DURUMLARI), [orders]);
+  const durumlar = useMemo(() => durumDagilimi(tumSiparisler, PANO_DURUMLARI), [tumSiparisler]);
   // İşlemdeki sipariş (bekleyen + hazırlanan + kargoda; RaporlarPage P631 ile aynı kovalar): P8 «In Progress» satırı ve P12
   // «Active Orders» kutusu AYNI sayıdır → tek tanım burada (iki panelde kopya toplam yazılmaz). Tanınmayan durum buraya
   // KARIŞMAZ (`durumlar.diger`, P8 notu); iptal tanım gereği giremez.
@@ -274,7 +275,7 @@ export default function GenelBloklar6({ reportsTab, orders, inventory, employees
           yalnız pencere uzunluğuydu (30 / 28 takvim günü); aday olarak soruldu, kullanıcının cevabı «kaldır». Kalan panel 6c
           O8 reçetesiyle testli yardımcıya bağlıdır. */}
 
-      {reportsTab === 'genel' && orders.length >= 5 && (() => {
+      {reportsTab === 'genel' && tumSiparisler.length >= 5 && (() => {
         // O28 (orkestratör): iptal oranının paydası ve "Total Orders" satırı TÜM sipariş (iptal dâhil; tutar okunmaz → dövizli notu YOK).
         const teslim8 = durumlar.sayilar.Delivered;
         // K2: iptal yüklemi siparisIptalMi ile AYNI (status === 'Cancelled'); ikinci süzgeç yazılmaz.
@@ -290,7 +291,7 @@ export default function GenelBloklar6({ reportsTab, orders, inventory, employees
                   ölçü × aynı kırılım × aynı pencere — teslim oranı, tüm zaman). Kalan GenelBloklar3.tsx P12 «Teslimat Oranı» kutusu
                   (iptalleri paydada sayması 6m devri). Panel sipariş durum satırları ve iptal oranıyla kalır. */}
               <div className="flex-1 space-y-1.5 text-xs">
-                <div className="flex justify-between"><span className="text-gray-500">Total Orders</span><span className="font-bold">{durumlar.toplam}</span></div>
+                <div className="flex justify-between"><span className="text-gray-500">{oc(currentLanguage).toplam_siparis_iptal_dahil}</span><span className="font-bold">{durumlar.toplam}</span></div>
                 <div className="flex justify-between"><span className="text-green-600">Delivered</span><span className="font-bold text-green-600">{teslim8}</span></div>
                 <div className="flex justify-between"><span className="text-blue-500">In Progress</span><span className="font-bold text-blue-500">{islemdeSiparis}</span></div>
                 <div className="flex justify-between"><span className="text-red-500">Cancelled ({yuzdeYaz(iptalOrani8, 0, dil)})</span><span className="font-bold text-red-500">{iptal8}</span></div>

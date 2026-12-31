@@ -162,9 +162,9 @@ const RENK_NOTR = '#9ca3af', RENK_IYI = '#10b981', RENK_ORTA = '#f59e0b', RENK_K
 /** P10 · köprü satır renkleri (eski :455/:459 hex'leri AYNEN). Renk KALEM TÜRÜNDEN gelir, işaretten değil. */
 const KOPRU_RENGI = { taban: '#6366f1', arti: '#10b981', eksi: '#ef4444' } as const;
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'inventory' | 'employees' | 'quotations' | 'inventoryMovements' | 'exchangeRates' | 'currentLanguage' | 'fmtAna' | 'leadCariKodu'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'inventory' | 'employees' | 'quotations' | 'inventoryMovements' | 'exchangeRates' | 'currentLanguage' | 'fmtAna' | 'leadCariKodu'>;
 
-export default function GenelBloklar3({ reportsTab, orders, inventory, employees, quotations, inventoryMovements, exchangeRates, currentLanguage, fmtAna, leadCariKodu }: Props) {
+export default function GenelBloklar3({ reportsTab, orders, tumSiparisler, inventory, employees, quotations, inventoryMovements, exchangeRates, currentLanguage, fmtAna, leadCariKodu }: Props) {
   // 6b · `currentLanguage: string` → `'tr' | 'en'` (bicim.ts imzası). TEK yer; panellerde satır içi daraltma YOK.
   const dil: 'tr' | 'en' = currentLanguage === 'tr' ? 'tr' : 'en';
   // Adet sayaçlarının `toLocaleString` yereli (P2 adet metrikleri, P12 sayaç kutuları) — eski yerel AYARSIZ çağrılar.
@@ -760,16 +760,16 @@ export default function GenelBloklar3({ reportsTab, orders, inventory, employees
 
       {/* ── P12 · Phase 300 Milestone (özet sayaç kartı) ── */}
       {reportsTab === 'genel' && (() => {
-        const totalOrders = orders.length;   // parite: sayfanın `totalOrders` KPI'sı da iptalleri sayıyor (K2 notu `useReportsData`da)
+        const totalOrders = orders.length;   // sayfanın `totalOrders` KPI'sıyla AYNI küme: `orders` iptalsizdir
         const ciro12 = raporCirosu(orders);  // K2 — sayfanın ana ciro KPI'sıyla AYNI rakam (iptaller hariç)
         const totalInventoryItems = inventory.length;
         const totalEmployees = employees.length;
         const totalQuotations = quotations.length;
         const totalMovements = inventoryMovements.length;
-        // K4 — "kimlikle". Küme TÜM siparişler (iptaller dâhil): "kaç farklı müşteriyle çalışıldı" ciro sorusu değildir.
+        // K4 — "kimlikle". Yalnız geçerli siparişi olan müşteri sayılır (Yönetim «Aktif Müşteri» ile aynı kural; «iptal raporlar» IR3).
         const ozet12 = musteriOzeti(orders, musteriSecenek);
         // DURUM tabanlı teslim oranı; durumu okunamayan sipariş PAYDADAN çıkar (`durumsuz`). K17 (`deliveredAt`) bu panelde uygulanmaz.
-        const teslim12 = teslimatOrani(orders);
+        const teslim12 = teslimatOrani(tumSiparisler);   // HAM liste: iptal = teslim edilmemiş, paydada kalır (IR2)
         return (
           <div className="apple-card p-6 border-2 border-brand">
             {/* K24 — kullanıcı 2026-09-19: "kalsın, hafızaya at sonra bakarız." Aşağıdaki geliştirici metinleri ERTELENDİ, DOKUNULMADI. */}

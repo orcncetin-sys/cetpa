@@ -113,8 +113,11 @@ describe('T-OKUYUCU EK — yeni kodda `\'mikro-fatura\'` metni YOK (QH7-3)', () 
   });
   it('Raporlar tekilleştirmesi ve sentetik kayıt `MF_KAYNAGI`\'na bağlı (dokunulan işlevde metin yok)', () => {
     const kod = kodSatirlari(join(SRC_KOK, 'pages/RaporlarPage.tsx')).map(s => s.kod).join('\n');
-    const i = kod.indexOf('const orders = useMemo<Order[]>');
-    const govde = kod.slice(i, kod.indexOf('}, [ordersProp, mikroFaturalar, cariAdMap]);', i));
+    const i = kod.indexOf('const tumSiparisler = useMemo<Order[]>');
+    const j = kod.indexOf('}, [ordersProp, gidenCariYil, cariAdMap, gidenNo]);', i);
+    // İki işaret de bulunmalı: biri kayarsa dilim dosya sonuna gider ve iddia boşa yeşil kalır.
+    expect([i >= 0, j > i]).toEqual([true, true]);
+    const govde = kod.slice(i, j);
     expect(govde).not.toContain("'mikro-fatura'");
     expect(govde).toContain('MF_KAYNAGI');
   });

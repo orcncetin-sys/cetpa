@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import GenelBloklar5 from './GenelBloklar5';
+import { raporSiparisleri } from '../../../test/raporSozlesmesi.testDuzenegi';
 import type { Order } from '../../../types';
 import { kisaTutar } from '../../../utils/currency';
 import { kapsamNotu } from '../../../utils/rapor/kapsamNotu';
@@ -53,7 +54,7 @@ const basliksiz = (kalemTutari: number): Order => {
 const coklu = (n: number, tutar: number, ek: Partial<Order> = {}): Order[] => Array.from({ length: n }, () => siparis(tutar, ek));
 
 function ciz(orders: Order[]) {
-  return render(<GenelBloklar5 reportsTab="genel" orders={orders} inventory={[]} currentLanguage="tr" fmtAna={fmtAna} />);
+  return render(<GenelBloklar5 reportsTab="genel" {...raporSiparisleri(orders)} inventory={[]} currentLanguage="tr" fmtAna={fmtAna} />);
 }
 
 function panel(): HTMLElement {
@@ -104,9 +105,15 @@ describe('P6 Sales Milestones — merdiven paritesi (K20, O28, O33)', () => {
     expect(blok('Total Orders')).toEqual({ deger: '118 / 250', uclar: ['100', '250'] });
   });
 
-  it('13 · O28 + GENEL-2: yalnız iptal → sipariş 0 / 10; ciro bilinen ₺0 tam biçimde (kısaltma «0K» basmaz)', () => {
+  // Şartname «iptal raporlar» IR3: panel kapısı iptalsiz sayımdan → yalnız iptal siparişte satış paneli çizilmez.
+  it('13 · O28 + IR3: yalnız iptal → panel çizilmez', () => {
     ciz([siparis(100, { status: 'Cancelled' })]);
-    expect(blok('Total Orders')).toEqual({ deger: '0 / 10', uclar: ['0', '10'] });
+    expect(screen.queryByText('🏆 Sales Milestones')).toBeNull();
+  });
+
+  it('13b · GENEL-2: TL cirosu bilinen ₺0 → tam biçim (kısaltma «0K» basmaz); iptal sipariş sayılmaz', () => {
+    ciz([siparis(100, { status: 'Cancelled' }), siparis(100, { paraBirimi: 'USD' } as Partial<Order>)]);
+    expect(blok('Total Orders')).toEqual({ deger: '1 / 10', uclar: ['0', '10'] });
     expect(blok('Total Revenue')).toEqual({ deger: `${SIFIR} / ${kisa(100_000)}`, uclar: [SIFIR, kisa(100_000)] });
   });
 

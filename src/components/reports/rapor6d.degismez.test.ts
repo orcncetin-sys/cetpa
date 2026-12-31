@@ -496,8 +496,8 @@ const GB6_ETIKETI = /<GenelBloklar6\b[\s\S]*?\/>/;
 const GB6_YENI_PROPLAR = ['leadCariKodu'] as const;
 // O28: CİRO okuyan yardımcıya ham `orders` verilmez; sayım yardımcısına (`durumDagilimi`, `teslimatOrani`, tutarsız
 // `zamanKovalari`, `tarihliKovala`) `orders` ve `iptalsiz` serbest — tutar okumayan sayım panelleri TÜM (iptalsiz) siparişi sayar.
-const HAM_SIPARIS_CIRO = /\b(?:aylikCiro|ceyreklikCiro|mtdKarsilastir|kumulatifSeyir|donemCirosu|toplaBilinen|raporCirosu|kovayaYerlestir|urunSatislari|musteriOzeti|segmentCirosu|enBuyukBilinen|kumulatifPaylar|yuzdelikler)\(\s*orders\b/;
-const HAM_SIPARIS_ZAMAN_CIROSU = /\bzamanKovalari\(\s*orders\b[^;]*\btutarSec\b/;
+const HAM_SIPARIS_CIRO = /\b(?:aylikCiro|ceyreklikCiro|mtdKarsilastir|kumulatifSeyir|donemCirosu|toplaBilinen|raporCirosu|kovayaYerlestir|urunSatislari|musteriOzeti|segmentCirosu|enBuyukBilinen|kumulatifPaylar|yuzdelikler)\(\s*(?:orders|tumSiparisler)\b/;
+const HAM_SIPARIS_ZAMAN_CIROSU = /\bzamanKovalari\(\s*(?:orders|tumSiparisler)\b[^;]*\btutarSec\b/;
 // O22 / O30: kalem → kart eşlemesi TEK kural `stokKartiCozucu`; kategori okuması YALNIZ `kartBul(x)?.category` biçiminde
 // (GB4 P495 ile aynı kural — `kartKategorisi` yazılmadı). Kopya `doluMetin` GB4'teki `doluMetin` tanımıyla BİREBİR: 6m devir kaydı.
 const YEREL_KART_ESLEMESI = /\bproductCategory\b|\binventory\s*\.\s*(?:forEach|find)\(/;
@@ -852,6 +852,12 @@ const DESEN_VAKALARI: readonly DesenVakasi[] = [
   { ne: "mutasyon: ham orders aylikCiro'ya", desen: HAM_SIPARIS_CIRO, eslesir: true, metin: 'const a4 = aylikCiro(orders, 7, bugun, { iptalHaric: true });' },
   { ne: "mutasyon: ham orders.filter kovayaYerlestir'e", desen: HAM_SIPARIS_CIRO, eslesir: true, metin: 'const k5 = kovayaYerlestir(orders.filter(o => !siparisIptalMi(o)), siparisTutari, BANTLAR);' },
   { ne: "reçete: satislar aylikCiro'ya", desen: HAM_SIPARIS_CIRO, eslesir: false, metin: 'const a4 = aylikCiro(satislar, 7, bugun, { iptalHaric: true });' },
+  { ne: 'mutasyon: ham liste (tumSiparisler) ciro yardımcısında', desen: HAM_SIPARIS_CIRO, eslesir: true, metin: 'const toplam = raporCirosu(tumSiparisler);' },
+  { ne: 'mutasyon: ham liste (tumSiparisler) müşteri özetinde', desen: HAM_SIPARIS_CIRO, eslesir: true, metin: 'const ozet = musteriOzeti(tumSiparisler, musteriSecenek);' },
+  { ne: 'mutasyon: zamanKovalari(tumSiparisler) tutarlı', desen: HAM_SIPARIS_ZAMAN_CIROSU, eslesir: true, metin: 'const h2 = zamanKovalari(tumSiparisler, 366, gunIndeksi, { tarihSec: o => o.createdAt, tutarSec: siparisTutari });' },
+  { ne: 'meşru ham çağrı: durumDagilimi(tumSiparisler)', desen: HAM_SIPARIS_CIRO, eslesir: false, metin: 'const d8 = durumDagilimi(tumSiparisler, PANO_DURUMLARI);' },
+  { ne: 'meşru ham çağrı: teslimatOrani(tumSiparisler)', desen: HAM_SIPARIS_CIRO, eslesir: false, metin: 'const t12 = teslimatOrani(tumSiparisler);' },
+  { ne: 'meşru ham çağrı: tutarsız zamanKovalari(tumSiparisler)', desen: HAM_SIPARIS_ZAMAN_CIROSU, eslesir: false, metin: 'const tum10 = zamanKovalari(tumSiparisler, 2, indeks10, { tarihSec: o => o.createdAt });' },
   { ne: 'O28: sayım paneli durumDagilimi(orders) serbest', desen: HAM_SIPARIS_CIRO, eslesir: false, metin: 'const d8 = durumDagilimi(orders, PANO_DURUMLARI);' },
   { ne: 'O28: sayım paneli zamanKovalari(orders) tutarsız serbest', desen: HAM_SIPARIS_ZAMAN_CIROSU, eslesir: false, metin: 'const h8 = zamanKovalari(orders, 8, haftaIndeksi, { tarihSec: o => o.createdAt });' },
   { ne: 'mutasyon: zamanKovalari(orders) tutarlı', desen: HAM_SIPARIS_ZAMAN_CIROSU, eslesir: true, metin: 'const h2 = zamanKovalari(orders, 366, gunIndeksi, { tarihSec: o => o.createdAt, tutarSec: siparisTutari });' },

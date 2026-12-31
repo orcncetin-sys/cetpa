@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import LojistikRapor from './LojistikRapor';
+import { raporSiparisleri } from '../../test/raporSozlesmesi.testDuzenegi';
 import { useReportsData, type ReportsProps } from './useReportsData';
 import type { Order } from '../../types';
 
@@ -28,7 +29,7 @@ describe('Lojistik raporu şehir bloğu: metin olmayan teslimat adresi (#2)', ()
     'adres $ad olan sipariş: rapor düşmez, o sipariş atlanır; metin adresli siparişler sayılır',
     ({ deger }) => {
       const siparisler = [siparis('Mahalle 1, Antalya', 'Delivered'), siparis(deger, 'Delivered'), siparis('Mahalle 2, Antalya', 'Pending'), siparis(deger, 'Pending')];
-      render(<Sarmal orders={siparisler} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
+      render(<Sarmal {...raporSiparisleri(siparisler)} inventory={[]} exchangeRates={null} currentT={{}} currentLanguage="tr" employees={[]} externalTab="lojistik" />);
       expect(sehirSatirlari()).toEqual([['Antalya', '%50', '2']]);
     },
   );

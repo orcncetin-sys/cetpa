@@ -647,6 +647,11 @@ export const ORTAK = {
   iptal_edildi: 'İptal Edildi',
   iptal_et: 'İptal Et',
   tedarikciye_gecilmis_siparis_yok: 'Tedarikçiye geçilmiş sipariş yok.',
+  // İptal dâhil / hariç sayan etiketler (şartname «iptal raporlar» IR2 / IR3): aynı ad iki ayrı sayı basmasın.
+  toplam_siparis_iptal_dahil: 'Toplam Sipariş (iptaller dâhil)',
+  toplam_iptal_dahil: 'Toplam (iptaller dâhil)',
+  gonderi_iptal_dahil: 'gönderi (iptaller dâhil)',
+  secili_donem_siparisleri_iptaller_haric: 'Seçili dönemdeki siparişler (iptaller hariç)',
   },
   en: {
   iptal: 'Cancel',
@@ -1280,6 +1285,10 @@ export const ORTAK = {
   iptal_edildi: 'Cancelled',
   iptal_et: 'Cancel Order',
   tedarikciye_gecilmis_siparis_yok: 'No orders placed with suppliers yet.',
+  toplam_siparis_iptal_dahil: 'Total Orders (incl. cancelled)',
+  toplam_iptal_dahil: 'Total (incl. cancelled)',
+  gonderi_iptal_dahil: 'shipments (incl. cancelled)',
+  secili_donem_siparisleri_iptaller_haric: 'Orders in range (excl. cancelled)',
   },
 } as const;
 

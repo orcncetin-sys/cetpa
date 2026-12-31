@@ -79,7 +79,7 @@ function aylikTeslim(teslimEdilenler: readonly Order[]) {
 }
 
 export default function LojistikRapor(ctx: ReportsCtx) {
-  const { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, salesByDate, trendData, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF } = ctx;
+  const { orders, tumSiparisler, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, salesByDate, trendData, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF } = ctx;
   void itemCostTRY; void itemPriceTRY; // sekmeye göre kullanılıyor olabilir
   return (
     <>
@@ -91,7 +91,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
               konuyla ilgili olmalı"). Yerine sevkiyat bekleyen sipariş sayısı. */}
           <KpiGrid>
             {([
-              { label: oc(currentLanguage).toplam_siparis, value: String(totalOrders), icon: Package, accent: 'text-brand', accentBg: 'bg-brand/10', hint: currentLanguage==='tr'?'Seçili dönemdeki tüm siparişler':'All orders in range' },
+              { label: oc(currentLanguage).toplam_siparis, value: String(totalOrders), icon: Package, accent: 'text-brand', accentBg: 'bg-brand/10', hint: oc(currentLanguage).secili_donem_siparisleri_iptaller_haric },
               { label: oc(currentLanguage).teslim_edilen, value: String(orders.filter(o=>o.status==='Delivered').length), hint: currentLanguage==='tr'?'Durumu "Teslim Edildi" olanlar':'Status = Delivered', icon: CheckCircle2, accent: 'text-green-600', accentBg: 'bg-green-50' },
               { label: oc(currentLanguage).yolda, value: String(orders.filter(o=>o.status==='Shipped').length), hint: currentLanguage==='tr'?'Durumu "Kargoda" olanlar':'Status = Shipped', icon: Truck, accent: 'text-blue-600', accentBg: 'bg-blue-50' },
               { label: currentLanguage==='tr'?'Sevkiyat Bekleyen':'Awaiting Shipment', value: String(orders.filter(o=>o.status==='Pending'||o.status==='Processing').length), hint: currentLanguage==='tr'?'Bekliyor + Hazırlanıyor':'Pending + Processing', icon: Calendar, accent: 'text-orange-500', accentBg: 'bg-orange-50' },
@@ -146,7 +146,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                   {/* 08.12.2026 — başlık «Son Siparişler»: ÖNCE en yeni 8 seçilir (Siparişler ekranıyla aynı tarih, `siparisTarihMs`;
                       tarihsiz en sona), sütun sıralaması bu 8'in İÇİNDE, gösterilen metinle ve Türkçe harf sırasıyla yapılır.
                       Eskiden bütün liste ham alana göre sıralanıp ilk 8 kesiliyordu: müşteri adı alfabetik ilk 8 görünüyordu. */}
-                  {[...orders].sort((a,b) => siparisTarihMs(b) - siparisTarihMs(a)).slice(0,8).sort((a,b) => {
+                  {[...tumSiparisler].sort((a,b) => siparisTarihMs(b) - siparisTarihMs(a)).slice(0,8).sort((a,b) => {
                     const metin = SON_SIPARIS_SUTUN_METNI[logisticsSummarySort.key];
                     if (!metin) return 0;
                     const fark = metin(a).localeCompare(metin(b), 'tr', { numeric: true });
@@ -167,10 +167,10 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           </div>
 
           {/* ── Phase 140: Cargo Company Performance Analysis ── */}
-          {orders.some(o => siparisKargoFirmasi(o, shipments)) && (() => {
+          {tumSiparisler.some(o => siparisKargoFirmasi(o, shipments)) && (() => {
             type CargoStat = { name: string; shipments: number; delivered: number; deliveryRate: number; avgRevenue: number };
             const cargoMap: Record<string, CargoStat> = {};
-            for (const o of orders) {
+            for (const o of tumSiparisler) {
               const co = siparisKargoFirmasi(o, shipments);
               if (!co) continue;
               if (!cargoMap[co]) cargoMap[co] = { name: co, shipments: 0, delivered: 0, deliveryRate: 0, avgRevenue: 0 };
@@ -192,7 +192,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
                       <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-2">
                           <p className="text-xs font-bold text-gray-800">{c.name}</p>
-                          <span className="text-[9px] text-gray-400">{c.shipments} {currentLanguage === 'tr' ? 'gönderi' : 'shipments'}</span>
+                          <span className="text-[9px] text-gray-400">{c.shipments} {oc(currentLanguage).gonderi_iptal_dahil}</span>
                         </div>
                         <span className={`text-xs font-bold ${c.deliveryRate >= 80 ? 'text-emerald-600' : c.deliveryRate >= 60 ? 'text-amber-600' : 'text-red-500'}`}>
                           %{c.deliveryRate} {currentLanguage === 'tr' ? 'teslimat' : 'delivery'}
@@ -209,10 +209,10 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           })()}
 
           {/* ── Phase 152: Order Fulfillment Rate by City ── */}
-          {orders.some(o => siparisSehri(o) !== null || o.shippingAddress) && (() => {
+          {tumSiparisler.some(o => siparisSehri(o) !== null || o.shippingAddress) && (() => {
             type CityFulfill = { city: string; total: number; delivered: number; rate: number };
             const cityMap: Record<string, CityFulfill> = {};
-            for (const o of orders) {
+            for (const o of tumSiparisler) {
               // Şehir ÖNCE yapısal alandan (`siparisSehri`: sipariş penceresinde seçilen il / yazılan şehir). Yalnız ili seçilmiş,
               // adres kutusu boş sipariş de sayılır. Yapısal şehir yoksa (eski kayıt; mağaza siparişi — orada alan «ilçe / il»dir)
               // eski türetim AYNEN: adres metninin son parçası.
@@ -309,10 +309,10 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         </div>
       )}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const now195 = new Date();
         const last90 = new Date(now195); last90.setDate(last90.getDate() - 90);
-        const recent = orders.filter(o => {
+        const recent = tumSiparisler.filter(o => {
           try {
             const od = zamanDate(o.createdAt);
             return !!od && od >= last90;
@@ -354,8 +354,8 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.filter(o => o.status === 'Cancelled').length >= 2 && (() => {
-        const cancelled209 = orders.filter(o => o.status === 'Cancelled');
+      {reportsTab === 'lojistik' && tumSiparisler.filter(o => o.status === 'Cancelled').length >= 2 && (() => {
+        const cancelled209 = tumSiparisler.filter(o => o.status === 'Cancelled');
         // Group by cancellation reason field or customer
         const reasonMap: Record<string, number> = {};
         const custMap: Record<string, number> = {};
@@ -408,13 +408,13 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
-        const total212 = orders.length;
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
+        const total212 = tumSiparisler.length;
         const stages212 = [
-          { label: oc(currentLanguage).toplam_siparis, count: total212, color: 'bg-gray-400' },
-          { label: currentLanguage === 'tr' ? 'İşleniyor/Bekliyor' : 'Processing/Pending', count: orders.filter(o => o.status === 'Pending' || o.status === 'Processing').length, color: 'bg-blue-400' },
-          { label: currentLanguage === 'tr' ? 'Kargoya Verildi' : 'Shipped', count: orders.filter(o => o.status === 'Shipped').length, color: 'bg-amber-400' },
-          { label: oc(currentLanguage).teslim_edildi, count: orders.filter(o => o.status === 'Delivered').length, color: 'bg-emerald-400' },
+          { label: oc(currentLanguage).toplam_siparis_iptal_dahil, count: total212, color: 'bg-gray-400' },
+          { label: currentLanguage === 'tr' ? 'İşleniyor/Bekliyor' : 'Processing/Pending', count: tumSiparisler.filter(o => o.status === 'Pending' || o.status === 'Processing').length, color: 'bg-blue-400' },
+          { label: currentLanguage === 'tr' ? 'Kargoya Verildi' : 'Shipped', count: tumSiparisler.filter(o => o.status === 'Shipped').length, color: 'bg-amber-400' },
+          { label: oc(currentLanguage).teslim_edildi, count: tumSiparisler.filter(o => o.status === 'Delivered').length, color: 'bg-emerald-400' },
         ];
         return (
           <div className="apple-card p-6">
@@ -438,7 +438,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
             </div>
             <div className="mt-4 p-3 bg-red-50 rounded-xl flex items-center justify-between">
               <span className="text-xs text-red-700 font-medium">❌ {currentLanguage === 'tr' ? 'İptal' : 'Cancelled'}</span>
-              <span className="text-sm font-bold text-red-600">{orders.filter(o => o.status === 'Cancelled').length} ({total212 > 0 ? Math.round((orders.filter(o => o.status === 'Cancelled').length / total212) * 100) : 0}%)</span>
+              <span className="text-sm font-bold text-red-600">{tumSiparisler.filter(o => o.status === 'Cancelled').length} ({total212 > 0 ? Math.round((tumSiparisler.filter(o => o.status === 'Cancelled').length / total212) * 100) : 0}%)</span>
             </div>
           </div>
         );
@@ -581,7 +581,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         // Orders with deliveredAt vs expectedDelivery or estimatedDelivery
         const deliveredOrders = orders.filter(o => {
           const m = o as unknown as Record<string,unknown>;
@@ -590,16 +590,16 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         });
         if (deliveredOrders.length < 2) {
           // Show basic delivered vs total breakdown instead
-          const total243 = orders.length;
-          const delivered243 = orders.filter(o => o.status === 'Delivered').length;
-          const inTransit243 = orders.filter(o => o.status === 'Shipped').length;
-          const pending243 = orders.filter(o => o.status === 'Pending' || o.status === 'Processing').length;
+          const total243 = tumSiparisler.length;
+          const delivered243 = tumSiparisler.filter(o => o.status === 'Delivered').length;
+          const inTransit243 = tumSiparisler.filter(o => o.status === 'Shipped').length;
+          const pending243 = tumSiparisler.filter(o => o.status === 'Pending' || o.status === 'Processing').length;
           return (
             <div className="apple-card p-6">
               <h3 className="font-bold text-gray-800 mb-4">{currentLanguage === 'tr' ? '🚚 Lojistik Performans Özeti' : '🚚 Logistics Performance Summary'}</h3>
               <div className="grid grid-cols-4 gap-3">
                 {[
-                  { label: oc(currentLanguage).toplam, value: total243, color: 'text-gray-700' },
+                  { label: oc(currentLanguage).toplam_iptal_dahil, value: total243, color: 'text-gray-700' },
                   { label: oc(currentLanguage).teslim, value: delivered243, color: 'text-emerald-600' },
                   { label: oc(currentLanguage).kargoda, value: inTransit243, color: 'text-blue-600' },
                   { label: oc(currentLanguage).bekleyen, value: pending243, color: 'text-amber-600' },
@@ -652,17 +652,17 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
-        const total = orders.length;
-        const delivered = orders.filter(o => o.status === 'Delivered').length;
-        const cancelled = orders.filter(o => o.status === 'Cancelled').length;
-        const pending = orders.filter(o => o.status === 'Pending').length;
-        const inTransit = orders.filter(o => o.status === 'Shipped' || o.status === 'Processing').length;
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
+        const total = tumSiparisler.length;
+        const delivered = tumSiparisler.filter(o => o.status === 'Delivered').length;
+        const cancelled = tumSiparisler.filter(o => o.status === 'Cancelled').length;
+        const pending = tumSiparisler.filter(o => o.status === 'Pending').length;
+        const inTransit = tumSiparisler.filter(o => o.status === 'Shipped' || o.status === 'Processing').length;
         const deliveryRate = total > 0 ? (delivered / total * 100) : 0;
         const cancellationRate = total > 0 ? (cancelled / total * 100) : 0;
         const utilizationRate = total > 0 ? ((total - pending) / total * 100) : 0;
         const now = new Date();
-        const avgAge = orders.filter(o => o.status === 'Pending' || o.status === 'Processing').flatMap(o => {
+        const avgAge = tumSiparisler.filter(o => o.status === 'Pending' || o.status === 'Processing').flatMap(o => {
           const d = zamanDate(o.createdAt);
           return d ? [(now.getTime() - d.getTime()) / 86400000] : [];
         });
@@ -837,9 +837,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const now = new Date();
-        const last30Days = orders.filter(o => {
+        const last30Days = tumSiparisler.filter(o => {
           const d = zamanDate(o.createdAt);
           return !!d && (now.getTime() - d.getTime()) / 86400000 <= 30;
         });
@@ -884,9 +884,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const driverMap: Record<string, {total: number; delivered: number; cancelled: number; revenue: number}> = {};
-        orders.filter(o => (o.assignedDriver as string)).forEach(o => {
+        tumSiparisler.filter(o => (o.assignedDriver as string)).forEach(o => {
           const drv = o.assignedDriver as string;
           if (!driverMap[drv]) driverMap[drv] = { total: 0, delivered: 0, cancelled: 0, revenue: 0 };
           driverMap[drv].total++;
@@ -919,14 +919,14 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const now = new Date();
         const months = Array.from({length:6}, (_,i) => {
           const d = new Date(now.getFullYear(), now.getMonth() - (5-i), 1);
           return { key: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`, label: `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getFullYear()).slice(2)}`, year: d.getFullYear(), month: d.getMonth() };
         });
         const data = months.map(m => {
-          const mOrders = orders.filter(o => {
+          const mOrders = tumSiparisler.filter(o => {
             return ayAnahtari(o.createdAt) === m.key;
           });
           const { toplam: total, bilinmeyen } = tutarToplami(mOrders);
@@ -1052,9 +1052,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.filter(o => o.status === 'Cancelled').length >= 2 && (() => {
-        const cancelled330 = orders.filter(o => o.status === 'Cancelled');
-        const cancelRate = orders.length > 0 ? (cancelled330.length / orders.length * 100).toFixed(1) : '0';
+      {reportsTab === 'lojistik' && tumSiparisler.filter(o => o.status === 'Cancelled').length >= 2 && (() => {
+        const cancelled330 = tumSiparisler.filter(o => o.status === 'Cancelled');
+        const cancelRate = tumSiparisler.length > 0 ? (cancelled330.length / tumSiparisler.length * 100).toFixed(1) : '0';
         const reasonMap: Record<string, number> = {};
         cancelled330.forEach(o => {
           const reason = (o as unknown as Record<string,unknown>).cancellationReason as string || (o as unknown as Record<string,unknown>).cancelReason as string || 'Not specified';
@@ -1143,18 +1143,18 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const statusMix: Record<string, number> = {};
-        orders.forEach(o => { statusMix[o.status] = (statusMix[o.status] || 0) + 1; });
+        tumSiparisler.forEach(o => { statusMix[o.status] = (statusMix[o.status] || 0) + 1; });
         const statusColors: Record<string, string> = {Delivered:'#10b981',Processing:'#6366f1',Pending:'#f59e0b',Shipped:'#3b82f6',Cancelled:'#ef4444'};
-        const statuses = Object.entries(statusMix).map(([s, c]) => ({status: s, count: c, pct: (c / orders.length) * 100})).sort((a, b) => b.count - a.count);
+        const statuses = Object.entries(statusMix).map(([s, c]) => ({status: s, count: c, pct: (c / tumSiparisler.length) * 100})).sort((a, b) => b.count - a.count);
         const maxS = Math.max(...statuses.map(s => s.count), 1);
         return (
           <div className="apple-card p-6">
             <h3 className="font-bold text-gray-800 mb-1">{oc(currentLanguage).siparis_durumu_dagilimi}</h3>
             <p className="text-xs text-gray-500 mb-4">{currentLanguage === 'tr'
-              ? `${orders.length} sipariş · anlık durum görünümü`
-              : `${orders.length} total orders · current pipeline snapshot`}</p>
+              ? `${tumSiparisler.length} sipariş · anlık durum görünümü`
+              : `${tumSiparisler.length} total orders · current pipeline snapshot`}</p>
             <div className="space-y-2">
               {statuses.map((s, i) => (
                 <div key={i} className="flex items-center gap-3">
@@ -1438,10 +1438,10 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const statusCounts: Record<string, number> = {};
-        orders.forEach(o => { statusCounts[o.status] = (statusCounts[o.status] ?? 0) + 1; });
-        const total = orders.length;
+        tumSiparisler.forEach(o => { statusCounts[o.status] = (statusCounts[o.status] ?? 0) + 1; });
+        const total = tumSiparisler.length;
         const statusColors: Record<string, string> = {
           'Pending': '#f59e0b', 'Processing': '#3b82f6', 'Shipped': '#8b5cf6',
           'Delivered': '#22c55e', 'Cancelled': '#ef4444',
@@ -1586,9 +1586,9 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const byMonth: Record<string, {delivered: number; total: number}> = {};
-        orders.forEach(o => {
+        tumSiparisler.forEach(o => {
           const key = ayAnahtari(o.createdAt);
           if (!key) return;
           if (o.status === 'Processing' || o.status === 'Pending') return;
@@ -1658,7 +1658,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const funnel = [
           {label:'Pending',   count: orders.filter(o => o.status === 'Pending').length,   color:'#f59e0b'},
           {label:'Processing',count: orders.filter(o => o.status === 'Processing').length, color:'#3b82f6'},
@@ -1666,7 +1666,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
           {label:'Delivered', count: orders.filter(o => o.status === 'Delivered').length,  color:'#22c55e'},
         ];
         const maxCount = Math.max(...funnel.map(f => f.count), 1);
-        const totalOrders = orders.length;
+        const totalOrders = tumSiparisler.length;
         return (
           <div className="apple-card p-4 mb-4">
             <h3 className="font-semibold text-sm mb-3">{currentLanguage === 'tr' ? 'Sipariş Karşılama Hunisi' : 'Order Fulfillment Funnel'}</h3>
@@ -1690,7 +1690,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const byMonth: Record<string, {sum: number; count: number}> = {};
         orders.forEach(o => {
           const created = zamanDate(o.createdAt);
@@ -1707,7 +1707,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         if (months.length < 2) {
           // Fallback: show order status counts
           const delivered = orders.filter(o => o.status === 'Delivered').length;
-          const total = orders.length;
+          const total = tumSiparisler.length;
           const rate = total > 0 ? Math.round((delivered/total)*100) : 0;
           return (
             <div className="apple-card p-4 mb-4">
@@ -1956,7 +1956,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         );
       })()}
 
-      {reportsTab === 'lojistik' && orders.length >= 5 && (() => {
+      {reportsTab === 'lojistik' && tumSiparisler.length >= 5 && (() => {
         const pipeline = [
           {status:'Pending',   count:orders.filter(o=>o.status==='Pending').length,   color:'#f59e0b', icon:'⏳'},
           {status:'Processing',count:orders.filter(o=>o.status==='Processing').length, color:'#3b82f6', icon:'⚙️'},
@@ -1964,7 +1964,7 @@ export default function LojistikRapor(ctx: ReportsCtx) {
         ];
         const totalActive = pipeline.reduce((s,p)=>s+p.count,0);
         const delivered = orders.filter(o=>o.status==='Delivered').length;
-        const cancelled = orders.filter(o=>o.status==='Cancelled').length;
+        const cancelled = tumSiparisler.filter(o=>o.status==='Cancelled').length;
         return (
           <div className="apple-card p-4 mb-4">
             <h3 className="font-semibold text-sm mb-3">{currentLanguage === 'tr' ? 'Aktif Sipariş Hattı' : 'Active Order Pipeline'}</h3>

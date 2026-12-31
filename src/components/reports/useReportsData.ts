@@ -147,7 +147,7 @@ export function musteriListesi(
   };
 }
 
-export type ReportsProps = {orders: Order[], inventory: InventoryItem[], exchangeRates: Record<string, number> | null, currentT: Record<string, string>, currentLanguage: string, userRole?: string | null, onNavigate?: (tab: string) => void, /** Rapor kartından CRM→Müşteriler'e in (ad ile filtreli) — 2026-08-31 kullanıcı isteği. */ onMusteriAc?: (ad: string) => void,
+export type ReportsProps = {orders: Order[], /** İptaller DÂHİL ham liste (şartname «iptal raporlar» IR1); `orders` iptalsizdir. */ tumSiparisler: Order[], inventory: InventoryItem[], exchangeRates: Record<string, number> | null, currentT: Record<string, string>, currentLanguage: string, userRole?: string | null, onNavigate?: (tab: string) => void, /** Rapor kartından CRM→Müşteriler'e in (ad ile filtreli) — 2026-08-31 kullanıcı isteği. */ onMusteriAc?: (ad: string) => void,
   /**
    * K4 bağı: lead.id → lead.mikroCariKod (`rapor/musteri.leadCariKoduHaritasi(leads)` çıktısı).
    * VERİLMEZSE Cetpa kaydı ile Mikro carisi BİRLEŞTİRİLMEZ (uydurma bağ yok). Haritayı KURAN bu
@@ -158,7 +158,7 @@ export type ReportsProps = {orders: Order[], inventory: InventoryItem[], exchang
 
 // `leadCariKodu` yıkımında VARSAYILAN YOK: `= new Map()` yazılsaydı her render'da yeni nesne
 // üretilip aşağıdaki `useMemo` bağımlılığını boşa düşürürdü; `undefined` zaten "bağ yok"tur.
-export function useReportsData({ orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments = [], quotations = [], inventoryMovements = [], recurringOrders = [], externalTab, setExternalTab }: ReportsProps) {
+export function useReportsData({ orders, tumSiparisler, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments = [], quotations = [], inventoryMovements = [], recurringOrders = [], externalTab, setExternalTab }: ReportsProps) {
   const [timeRange, setTimeRange] = useState('30');
   const [revenueCurrency, setRevenueCurrency] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
   const [_localReportsTab, _setLocalReportsTab] = useState<'genel'|'crm'|'envanter'|'lojistik'|'ik'|'urunler'|'analitik'>('genel');
@@ -274,7 +274,7 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
   const revenueFormatted = formatInCurrency(totalRevenueTRY, revenueCurrency, fxKurlari);
   const totalOrders = orders.length;
   // TÜRETME (`tamTutar`): tek sipariş bile tutarsızsa ortalama HESAPLANMAZ ('—').
-  // Bölen PARİTE için değiştirilmedi (`totalOrders` iptalleri de sayıyor; pay saymıyor).
+  // Pay ve payda aynı küme: `orders` iptalsizdir (`RaporlarPage`); iptal varsa ortalama yükselir (şartname «iptal raporlar» IR3).
   const avgOrderValueTRY = ortalamaSiparis(ciroTutar, totalOrders);
   const avgOrderFormatted = formatInCurrency(avgOrderValueTRY, revenueCurrency, fxKurlari);
   // P3 · Düşük stok — TEK TANIM (`pano/finansKpi.stokDurumu`, testli). Eski satır
@@ -356,7 +356,8 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
   const categoryData = Object.fromEntries(stokOzet.gruplar.map(g => [katAd(g), ekranTutari(g.adet)]));
 
   // --- CRM sub-data ---
-  const durumSayim = useMemo(() => adetSay(orders, o => o.status), [orders]);
+  // Durum dağılımı HAM listeden (IR2): iptaller de bir dilimdir.
+  const durumSayim = useMemo(() => adetSay(tumSiparisler, o => o.status), [tumSiparisler]);
   const ordersByStatus = Object.fromEntries(durumSayim.sayilar);
   // Etiket VERİLİR (delta 2026-09-22): etiketsiz çağrıda durumu okunamayan sipariş HİÇBİR dilime
   // girmiyordu ve `durumSayim.anahtarsiz` de hiçbir nota bağlı değildi — pastanın dilim toplamı
@@ -397,11 +398,11 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
     // CETPA rapor kabuğu (src/utils/pdfTheme.ts).
     const dil = currentLanguage === 'tr' ? 'tr' : 'en';
     const rm = raporBelgesiMetni(dil);
-    const govdeY = raporBasligi(doc, { belgeAdi: rm.satis_belge_adi, baslik: rm.satis_baslik, giris: rm.satis_giris(orders.length), dil });
+    const govdeY = raporBasligi(doc, { belgeAdi: rm.satis_belge_adi, baslik: rm.satis_baslik, giris: rm.satis_giris(tumSiparisler.length), dil });
     autoTable(doc, {
       ...raporTabloStili([1], [2]),
       head: [[currentT.customer, currentT.amount, currentT.status, currentT.date]],
-      body: orders.map(o => [
+      body: tumSiparisler.map(o => [
         o.customerName,
         // PDF 'TL' soneki TEK KAYNAK: utils/para.tutarYaz (pdf.ts ile ayni). Bicim
         // degismedi ('80.000,02 TL'); bilinmeyen tutar '—' (eskiden `|| 0` → '0,00 TL').
@@ -419,7 +420,7 @@ export function useReportsData({ orders, inventory, exchangeRates, currentT, cur
   // ctx sözleşmesi (6/n): eski alanlar SİLİNMEZ/yeniden adlandırılmaz — yeni `Tutar` alanlarından
   // TÜRETİLİR, böylece henüz dokunulmamış sekme dosyaları derlenmeye ve çalışmaya devam eder.
   // 6a'da EKLENENLER: bordro, kadro, stokOzet, stokDurum, musteriKimliksiz.
-  return { orders, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, kadro, bordro, ciroTutar, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, stokDurum, salesByDate, trendData, stokOzet, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, musteriKimliksiz, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF };
+  return { orders, tumSiparisler, inventory, exchangeRates, currentT, currentLanguage, userRole, onNavigate, onMusteriAc, leadCariKodu, employees, shipments, quotations, inventoryMovements, recurringOrders, externalTab, setExternalTab, timeRange, setTimeRange, revenueCurrency, setRevenueCurrency, _localReportsTab, _setLocalReportsTab, reportsTab, setReportsTab, invSummarySort, setInvSummarySort, logisticsSummarySort, setLogisticsSummarySort, fmtAna, hrStats, setHrStats, kadro, bordro, ciroTutar, totalRevenueTRY, revenueSymbol, revenueFormatted, totalOrders, avgOrderValueTRY, avgOrderFormatted, lowStockItems, stokDurum, salesByDate, trendData, stokOzet, categoryData, categoryChartData, ordersByStatus, statusChartData, topCustomers, musteriKimliksiz, totalInventoryValueTRY, categoryValueData, categoryValueChartData, COLORS, exportPDF };
 }
 
 /** Sekme bileşenlerinin aldığı bağlam — hook'un dönüşünden otomatik türer. */

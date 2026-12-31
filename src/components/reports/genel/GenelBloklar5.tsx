@@ -73,7 +73,7 @@ import { adetYaz } from '../../../utils/muhasebe/depoDeger';
 import { KapsamNotu, OlcekCubugu } from '../ReportKit';
 import { rc } from '../../../i18n/rapor';
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
 
 /* K20 — kullanıcı 2026-09-19: "ok kalsın." Gömülü eşik / pencere / basamak DEĞERLERİ aynen; yalnız adlandırıldı. */
 const GUN_MS = 86400000;
@@ -138,7 +138,7 @@ const KUMULATIF_NOKTA = 40, KUMULATIF_ASGARI = 3;
  */
 const SEC = siparisTutari;
 
-export default function GenelBloklar5({ reportsTab, orders, inventory, currentLanguage, fmtAna }: Props) {
+export default function GenelBloklar5({ reportsTab, orders, tumSiparisler, inventory, currentLanguage, fmtAna }: Props) {
   const dil = currentLanguage === 'tr' ? 'tr' : 'en';
   // K2 (kullanıcı, 2026-09-19): "İptaller ciroya girsin mi → hayır." TEK süzgeç (`siparis.siparisIptalMi`). Kalan 9
   // panelin 9'u iptali katıyordu → rakamlar DÜŞER, beklenen. Sayım panelleri de bu kümeyi sayar (O28).
@@ -474,8 +474,8 @@ export default function GenelBloklar5({ reportsTab, orders, inventory, currentLa
         const z10 = zamanKovalari(satislar, 2, indeks10, { tarihSec: o => o.createdAt, tutarSec: SEC });
         const [once10, son10] = z10.kovalar;
         // O28: iptal oranının paydası penceredeki TÜM siparişler (iptaller dâhil — eski küme ile AYNI); iptal tanımı TEK yerden.
-        const tum10 = zamanKovalari(orders, 2, indeks10, { tarihSec: o => o.createdAt });
-        const iptal10 = zamanKovalari(orders.filter(siparisIptalMi), 2, indeks10, { tarihSec: o => o.createdAt });
+        const tum10 = zamanKovalari(tumSiparisler, 2, indeks10, { tarihSec: o => o.createdAt });
+        const iptal10 = zamanKovalari(tumSiparisler.filter(siparisIptalMi), 2, indeks10, { tarihSec: o => o.createdAt });
         // Oran × 50 puan, tavan 100 (K20). Oran bilinmiyorsa (önceki pencere boş ya da tutarı okunamayan sipariş var) bileşen
         // null — uydurma 50 puan YOK.
         const puan10 = (oran: number | null) => (oran === null ? null : Math.min(ISS_TAVAN, Math.round((oran / 100) * ISS_ORAN_KATSAYI)));

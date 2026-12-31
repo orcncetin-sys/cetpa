@@ -41,7 +41,7 @@ import CrmBloklar9 from './crm/CrmBloklar9';
 import CrmBloklar10 from './crm/CrmBloklar10';
 
 export default function CrmRapor(ctx: ReportsCtx) {
-  const { orders, inventory, exchangeRates, currentT, currentLanguage, onMusteriAc, quotations, inventoryMovements, revenueCurrency, setRevenueCurrency, reportsTab, fmtAna, statusChartData, topCustomers, musteriKimliksiz, trendData, COLORS } = ctx;
+  const { orders, tumSiparisler, inventory, exchangeRates, currentT, currentLanguage, onMusteriAc, quotations, inventoryMovements, revenueCurrency, setRevenueCurrency, reportsTab, fmtAna, statusChartData, topCustomers, musteriKimliksiz, trendData, COLORS } = ctx;
   // `exchangeRates` kur YOKKEN null gelir; formatInCurrency imzası `?: ExchangeRates`.
   // `?? undefined` yalnız TİP köprüsü — iki değerde de fonksiyon kuru bulamayıp '—'
   // döndürür, uydurma bir kur/tutar üretmez.
@@ -64,7 +64,7 @@ export default function CrmRapor(ctx: ReportsCtx) {
         <TeklifSiparisDonusumu quotations={quotations} currentLanguage={currentLanguage} fmtAna={fmtAna} />
       )}
 
-      <CrmBloklar2 reportsTab={reportsTab} orders={orders} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
+      <CrmBloklar2 reportsTab={reportsTab} orders={orders} tumSiparisler={tumSiparisler} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
 
       {reportsTab === 'crm' && orders.length >= 5 && (
         <MusteriChurnAnalizi orders={orders} currentLanguage={currentLanguage} fmtAna={fmtAna} />
@@ -88,7 +88,7 @@ export default function CrmRapor(ctx: ReportsCtx) {
         <MusteriKademeTrendi orders={orders} currentLanguage={currentLanguage} fmtAna={fmtAna} />
       )}
 
-      <CrmBloklar6 reportsTab={reportsTab} orders={orders} quotations={quotations} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
+      <CrmBloklar6 reportsTab={reportsTab} orders={orders} tumSiparisler={tumSiparisler} quotations={quotations} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
 
       {reportsTab === 'crm' && orders.length >= 8 && (
         <IlkYenidenSiparisSuresi orders={orders} currentLanguage={currentLanguage} />
@@ -102,9 +102,9 @@ export default function CrmRapor(ctx: ReportsCtx) {
 
       <CrmBloklar8 reportsTab={reportsTab} orders={orders} quotations={quotations} currentLanguage={currentLanguage} fmtAna={fmtAna} />
 
-      <CrmBloklar9 reportsTab={reportsTab} orders={orders} quotations={quotations} currentLanguage={currentLanguage} fmtAna={fmtAna} />
+      <CrmBloklar9 reportsTab={reportsTab} orders={orders} tumSiparisler={tumSiparisler} quotations={quotations} currentLanguage={currentLanguage} fmtAna={fmtAna} />
 
-      <CrmBloklar10 reportsTab={reportsTab} orders={orders} quotations={quotations} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
+      <CrmBloklar10 reportsTab={reportsTab} orders={orders} tumSiparisler={tumSiparisler} quotations={quotations} inventory={inventory} currentLanguage={currentLanguage} fmtAna={fmtAna} />
     </>
   );
 }

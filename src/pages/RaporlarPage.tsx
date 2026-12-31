@@ -166,7 +166,8 @@ export default function RaporlarPage({
     return mikroFaturalar.filter(f => f.yon === 'giden' && !alisIadesiMi(f) && f.tarih.startsWith(cariYil));
   }, [mikroFaturalar]);
   const gidenNo = useMemo(() => new Set(gidenCariYil.map(f => f.faturaNo)), [gidenCariYil]);
-  const orders = useMemo<Order[]>(() => {
+  // İptaller DÂHİL ham liste: iptali bilerek okuyan paneller bunu adıyla ister (şartname «iptal raporlar» IR1).
+  const tumSiparisler = useMemo<Order[]>(() => {
     // İptal siparişin evrak no'su / anahtarı kümeye GİRMEZ (şartname «iptal sipariş» IC3): ilgisiz ya da geçerli Mikro satırını gizlemesin.
     const cetpaEvrak = new Set(
       ordersProp.filter(o => !siparisIptalMi(o)).map(o => String((o as unknown as { mikroEvrakNo?: string }).mikroEvrakNo ?? '').trim()).filter(Boolean),
@@ -219,6 +220,8 @@ export default function RaporlarPage({
     // satış sentetik Mikro satırıyla BİR kez sayılır. İkizi olmayan iptal sipariş listede kalır (iptal panelleri).
     return [...ordersProp.filter(o => !mfKaynaksizMi(o) && !alisIadesiSiparisiMi(o) && !(siparisIptalMi(o) && mfIkiziListede(o, gidenNo))), ...mikroOrders];
   }, [ordersProp, gidenCariYil, cariAdMap, gidenNo]);
+  // Raporların ortak listesi iptalsizdir: yeni panel bunu okursa iptal ciroya / satış sayısına girmez.
+  const orders = useMemo(() => tumSiparisler.filter(o => !siparisIptalMi(o)), [tumSiparisler]);
   // Not yalnız GERÇEKTEN dışarıda kalanı sayar: ikizi giden listede olan işaretli MF'nin satışı yukarıda sentetik satırla bir kez
   // sayılıyor (Y29 bulgu 2) — onu «dâhil değil» diye basmak yanlış olurdu (BH8 ayrık sayacı).
   const raporKaynaksizNotu = mfKaynaksizNotu(mfKaynaksizSay(ordersProp.filter(o => !siparisIptalMi(o) && !mfIkiziListede(o, gidenNo))), currentLanguage);
@@ -242,7 +245,7 @@ export default function RaporlarPage({
       {/* ── Export toolbar ── */}
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">{currentLanguage === 'tr' ? 'Dışa Aktar:' : 'Export:'}</span>
-        <button onClick={() => exportOrdersCSV(orders, currentLanguage, shipments)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
+        <button onClick={() => exportOrdersCSV(tumSiparisler, currentLanguage, shipments)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
           <Download className="w-3.5 h-3.5" /> {oc(currentLanguage).siparisler}
         </button>
         <button onClick={() => exportLeadsCSV(leads, currentLanguage)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
@@ -272,16 +275,16 @@ export default function RaporlarPage({
                 const ciro63 = raporCirosu(orders);
                 const totalRev = ekranTutari(ciro63);
                 const payPaydasi = tamTutar(ciro63);   // pay/oran TÜRETİLEN sayıdır: bir kayıt eksikse '—'
-                // Durum tablosu ADET dağılımıdır, ciro DEĞİL → `Cancelled` satırı ve `orders.length`
-                // paydası KALIR (K2 kapsamı dışı). Liste `stokSevkiyat.PANO_DURUMLARI` — kopya sabit yok.
+                // Durum tablosu ADET dağılımıdır, ciro DEĞİL → `Cancelled` satırı KALIR: adet ve payda
+                // iptaller dâhil `tumSiparisler`den (K2 kapsamı dışı). Liste `stokSevkiyat.PANO_DURUMLARI` — kopya sabit yok.
                 autoTable(pdf, {
                   ...raporTabloStili([1, 2]),
                   startY: y,
                   head: [[oc(tr63).durum, tr63 ? 'Adet' : 'Count', tr63 ? 'Oran' : 'Share']],
                   body: PANO_DURUMLARI.map(s => [
-                    siparisDurumEtiketi(s, currentLanguage) || '—', orders.filter(o => o.status === s).length,
+                    siparisDurumEtiketi(s, currentLanguage) || '—', tumSiparisler.filter(o => o.status === s).length,
                     // Sipariş yokken '0%' sahte kesinliktir → '—' (yuzdeOrani payda 0'da null döner).
-                    yuzdeYaz(yuzdeOrani(orders.filter(o => o.status === s).length, orders.length), 0, tr63 ? 'tr' : 'en'),
+                    yuzdeYaz(yuzdeOrani(tumSiparisler.filter(o => o.status === s).length, tumSiparisler.length), 0, tr63 ? 'tr' : 'en'),
                   ]),
                 });
                 // Section 2: Top Customers
@@ -375,7 +378,8 @@ export default function RaporlarPage({
             // dosyanın SON satırı olur.
             const tarihsizSatir = bosSatir(currentLanguage === 'tr' ? '(tarihsiz)' : '(undated)');
             let tarihsiz = 0;
-            for (const o of orders) {
+            // Döngü HAM listeden: «İptal Edilen» sütunu iptalleri sayar; ciro ve adede girmezler.
+            for (const o of tumSiparisler) {
               const month = ayAnahtari(o.createdAt);
               let row: AySatiri;
               if (!month) { tarihsiz++; row = tarihsizSatir; }
@@ -406,8 +410,8 @@ export default function RaporlarPage({
             // olmadan aynı firma Cetpa'da bir ay, Mikro'da başka ay "yeni müşteri" sayılıp İKİ KEZ
             // +1 alırdı. Kimliği de adı da olmayan sipariş bu hesaba GİRMEZ: bugüne kadar adsız
             // siparişlerin HEPSİ tek '—' müşterisi sayılıp bir aya +1 yazıyordu (uydurma müşteri).
-            // Girdi iptal DAHİL tüm `orders` — müşterinin ilk siparişi iptal olsa da "kazanılma"
-            // anıdır (parite; K2 yalnız CİRO kuralıdır).
+            // Girdi iptalsiz `orders`: "kazanılma" anı ilk GEÇERLİ sipariştir — öbür «yeni müşteri»
+            // panelleriyle aynı kural (şartname «iptal raporlar» IR3).
             const ozetC = raporMusteriOzeti(orders);
             for (const m of ozetC.musteriler) {
               if (!m.ilk) continue;                       // hiç tarihli siparişi yok → hiçbir aya yazılmaz
@@ -429,7 +433,7 @@ export default function RaporlarPage({
       </div>
 
       <ReportsDashboard
-        orders={orders} inventory={inventory} exchangeRates={exchangeRates}
+        orders={orders} tumSiparisler={tumSiparisler} inventory={inventory} exchangeRates={exchangeRates}
         currentT={currentT} currentLanguage={currentLanguage} userRole={userRole}
         onNavigate={onNavigate} onMusteriAc={onMusteriAc} leadCariKodu={leadCariKodu}
         employees={employees} quotations={appQuotations}
@@ -444,6 +448,7 @@ export default function RaporlarPage({
         <React.Suspense fallback={<div className="apple-card p-8 text-center text-gray-400">Yükleniyor…</div>}>
           <AnalyticsPanel
             orders={orders}
+            tumSiparisler={tumSiparisler}
             leads={leads}
             inventory={inventory}
             currentLanguage={currentLanguage as 'tr' | 'en'}
@@ -461,7 +466,7 @@ export default function RaporlarPage({
         // yapan mutasyon TEK bir testi bile kırmıyordu; K2 yarım uygulanınca Sipariş Adedi
         // iptalleri sayar, Ort. Sipariş Değeri'nin paydası payıyla ayrışır). Tarih çözümü,
         // "bilinmeyen tutar 0 sayılmaz" ve iptal süzgeci sözleşmeleri modülün başlığındadır.
-        const kpi570 = ayKpisi(orders, monthStart570);
+        const kpi570 = ayKpisi(tumSiparisler, monthStart570);   // ham girdi: `iptalAdedi` notu; ciro / adet işlev içinde iptalsiz
         const ciro570 = kpi570.ciro;
         const actRevenue570 = kpi570.ekranCiro;            // EKRAN: kısmi toplam (+ altta sayaç notu)
         const actOrders570 = kpi570.adet;                  // cironun toplandığı kümenin TA KENDİSİ
@@ -565,17 +570,14 @@ export default function RaporlarPage({
                   : `${ciro570.bilinmeyen} order(s) have an unreadable amount — Monthly Revenue is a partial total; its target progress and Avg Order Value cannot be computed.`}
               </p>
             )}
-            {/* K2 — kullanıcı: "İptaller ciroya girsin mi → hayır." Karar uygulandıktan sonra bu
-                kart 34, hemen altındaki P603 trend grafiği 'orders' metriğinde (PARİTE gereği
-                iptali dışlamayan seri) 39 basıyor ve farkı açıklayan TEK satır yoktu. Kullanıcı
-                aynı ekranda iki sayı görüp hangisine güveneceğini bilemiyordu; grafiğin süzgeci
-                DEĞİŞTİRİLMEDİ (parite), fark SÖYLENİYOR. Sayaç `ayKpisi.iptalAdedi`: pencere
-                çözülemezse NaN olduğu için `> 0` kapısından da geçmez (uydurma "0 iptal" yok). */}
+            {/* K2 — kullanıcı: "İptaller ciroya girsin mi → hayır." Kart kaç siparişin iptal olduğu için
+                sayıma girmediğini söyler. Sayaç `ayKpisi.iptalAdedi`: pencere çözülemezse NaN olduğu
+                için `> 0` kapısından da geçmez (uydurma "0 iptal" yok). */}
             {kpi570.iptalAdedi > 0 && (
               <p className="text-[11px] text-gray-500 mt-2">
                 {tr570
-                  ? `${kpi570.iptalAdedi} sipariş iptal edildi — Sipariş Adedi ve Aylık Ciro iptaller HARİÇ; aşağıdaki trend grafiğinin "Sipariş" serisi iptalleri içerir.`
-                  : `${kpi570.iptalAdedi} order(s) were cancelled — Order Count and Monthly Revenue exclude cancellations; the "Orders" series in the trend chart below includes them.`}
+                  ? `${kpi570.iptalAdedi} sipariş iptal edildi — Sipariş Adedi ve Aylık Ciro iptaller HARİÇ.`
+                  : `${kpi570.iptalAdedi} order(s) were cancelled — Order Count and Monthly Revenue exclude cancellations.`}
               </p>
             )}
           </div>
@@ -596,12 +598,12 @@ export default function RaporlarPage({
         });
         // Ciro/adet serisi TEK kuralda (`pano/ciroDonem.aylikCiro`): tutarı okunamayan sipariş 0
         // SAYILMAZ, SAYILIR; bilinmeyen ay grafik değeri olarak NaN ('—') kalır.
-        // İptal süzgeci PARİTE gereği metrik başına AÇIK: ciro iptali dışlıyordu, sipariş adedi dışlamıyordu.
+        // İki seri de iptalsiz (IR3): `orders` zaten süzülü, seçenek bunu işlevde de açık tutar.
         // BELGELİ FARK: `aylikCiro` tarihi `createdAt → syncedAt` çözer, bugünkü kod yalnız
         // `createdAt` okuyordu — `createdAt`'i olan kayıtlar için BİREBİR.
         const seri603 = p603TrendMetric === 'leads'
           ? null
-          : aylikCiro(orders, monthsBack, now603, { iptalHaric: p603TrendMetric === 'revenue' }, currentLanguage);
+          : aylikCiro(orders, monthsBack, now603, { iptalHaric: true }, currentLanguage);
         // Ay başına kaç kaydın tutarı okunamadı — grafiğin altındaki not bunu söyler.
         const tutarsiz603 = p603TrendMetric === 'revenue' && seri603 !== null
           ? seri603.reduce((s, a) => s + a.tutar.bilinmeyen, 0)

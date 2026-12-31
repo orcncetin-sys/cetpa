@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { join } from 'path';
-import { kodSatirlari, SRC_KOK } from './kaynakTarama';
+import { gorece, kaynakDosyalari, kodSatirlari, SRC_KOK } from './kaynakTarama';
 import { MF_KAYNAGI } from '../lib/mfKaynagi';
 import { ALIS_IADESI_NEDENI } from '../lib/alisIadesi';
 import { aylikCiroDegisimi, tekrarEdenAlicilar, teslimatOrani } from '../utils/pano/finansKpi';
@@ -161,5 +161,48 @@ describe('IC2–IC4 (b) — ekranlar iptalsiz listeyi okur', () => {
     expect(a).toContain('const musteriSiparisleri = orders.filter(o => !alisIadesiSiparisiMi(o));');
     expect(a).toContain('Toplam Sipariş: ${musteriSiparisleri.length} | İptal Oranı');
     expect(a).toContain('musteriSiparisleri.filter(siparisIptalMi).length / musteriSiparisleri.length');
+  });
+});
+
+/**
+ * (b) Dilim 2 (şartname «iptal raporlar» IR1 / IR4): Raporlar'ın ortak `orders` listesi iptalsizdir; iptali bilerek okuyan yer ham
+ * listeyi ADIYLA (`tumSiparisler`) ister. Yeni bir dosya ham listeyi okuyacaksa bu listeye bilerek eklenir.
+ */
+describe('IR4 — ham sipariş listesi (`tumSiparisler`) yalnız iptali bilerek okuyan dosyalarda', () => {
+  const HAM_LISTE_OKUYANLAR = [
+    'src/components/AnalyticsPanel.tsx',
+    'src/components/reports/CrmRapor.tsx',
+    'src/components/reports/GenelRapor.tsx',
+    'src/components/reports/LojistikRapor.tsx',
+    'src/components/reports/crm/CrmBloklar10.tsx',
+    'src/components/reports/crm/CrmBloklar2.tsx',
+    'src/components/reports/crm/CrmBloklar6.tsx',
+    'src/components/reports/crm/CrmBloklar9.tsx',
+    'src/components/reports/genel/GenelBloklar3.tsx',
+    'src/components/reports/genel/GenelBloklar5.tsx',
+    'src/components/reports/genel/GenelBloklar6.tsx',
+    'src/components/reports/useReportsData.ts',
+    'src/pages/RaporlarPage.tsx',
+  ];
+  /** Bütünüyle satış paneli olan dosyalar: ham listeyi hiç okumaz. */
+  const YASAKLI = [
+    'EnvanterRapor', 'IKRapor', 'UrunlerRapor', 'genel/GenelBloklar1', 'genel/GenelBloklar2', 'genel/GenelBloklar4',
+    'crm/CrmBloklar1', 'crm/CrmBloklar3', 'crm/CrmBloklar4', 'crm/CrmBloklar7', 'crm/CrmBloklar8',
+  ].map(ad => `src/components/reports/${ad}.tsx`);
+  const okuyanlar = kaynakDosyalari(SRC_KOK)
+    .filter(yol => kodSatirlari(yol).some(s => /\btumSiparisler\b/.test(s.kod)))
+    .map(gorece).sort();
+
+  it('(a) RaporlarPage: `orders` `tumSiparisler`den iptal süzgeciyle türer', () => {
+    expect(kodu('pages/RaporlarPage.tsx'))
+      .toContain('const orders = useMemo(() => tumSiparisler.filter(o => !siparisIptalMi(o)), [tumSiparisler]);');
+  });
+  it('(b) okuyan dosyaların TAM listesi', () => {
+    expect(okuyanlar).toEqual([...HAM_LISTE_OKUYANLAR].sort());
+  });
+  it('(b) satış dosyaları listede yok (ve yerlerinde duruyor)', () => {
+    const tumu = new Set(kaynakDosyalari(SRC_KOK).map(gorece));
+    expect(YASAKLI.filter(d => !tumu.has(d))).toEqual([]);
+    expect(YASAKLI.filter(d => okuyanlar.includes(d))).toEqual([]);
   });
 });

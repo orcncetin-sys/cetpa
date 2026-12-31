@@ -13,9 +13,9 @@ import type { ReportsCtx } from '../useReportsData';
 import { zamanDate, ayAnahtari, tarihYaz } from '../../../utils/zaman';
 import { oc } from '../../../i18n/ortak';
 
-type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'quotations' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
+type Props = Pick<ReportsCtx, 'reportsTab' | 'orders' | 'tumSiparisler' | 'quotations' | 'inventory' | 'currentLanguage' | 'fmtAna'>;
 
-export default function CrmBloklar6({ reportsTab, orders, quotations, inventory, currentLanguage, fmtAna }: Props) {
+export default function CrmBloklar6({ reportsTab, orders, tumSiparisler, quotations, inventory, currentLanguage, fmtAna }: Props) {
   return (
     <>
       {reportsTab === 'crm' && orders.length >= 8 && (() => {
@@ -73,11 +73,11 @@ export default function CrmBloklar6({ reportsTab, orders, quotations, inventory,
         );
       })()}
 
-      {reportsTab === 'crm' && orders.length >= 5 && (() => {
+      {reportsTab === 'crm' && tumSiparisler.length >= 5 && (() => {
         // Risk factors: high cancellations, long AR days, declining order freq
         const now232 = new Date();
         const custMap232: Record<string, { orders: number; cancelled: number; lastOrderDays: number; rev: number }> = {};
-        for (const o of orders) {
+        for (const o of tumSiparisler) {
           const name = o.customerName || '—';
           if (!custMap232[name]) custMap232[name] = { orders: 0, cancelled: 0, lastOrderDays: 999, rev: 0 };
           custMap232[name].orders++;
