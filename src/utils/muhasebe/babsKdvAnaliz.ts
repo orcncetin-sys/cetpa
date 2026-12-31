@@ -1,10 +1,11 @@
 /**
- * babsKdvAnaliz.ts — MuhasebePage üç panelinin HESAPLARI, tek kaynak (Faz 3 1/n, 2026-09-13).
+ * babsKdvAnaliz.ts — MuhasebePage iki panelinin HESAPLARI, tek kaynak (Faz 3 1/n, 2026-09-13).
  * Test: babsKdvAnaliz.test.ts (ÖNCE yazıldı).
  *
  *   • Ba/Bs Formu            (Phase 555, MuhasebePage ~2013-2110)
  *   • Senaryo Bütçesi        (Phase 557, ~2112-2207)
- *   • KDV Analiz Raporu      (Phase 558, ~2209-2373)
+ *
+ * Dosya adındaki «Kdv» tarihsel: «KDV Analizi» (Phase 558) 2026-12-31'de KDV sekmesine birleşti (`kdvBeyan.kdvYili`).
  *
  * NEDEN VAR — sahte kesinlik siteleri (CLAUDE.md: sayısal alanda `|| 0` / `?? 0` YASAK):
  *   555  baMap[ad] = (baMap[ad] || 0) + f.tutar     tutarı bilinmeyen fatura 0 sayılıyor → cari ₺5.000
@@ -13,9 +14,6 @@
  *   557  reduce(s + (o.totalPrice || 0))           tutarsız sipariş 0 ciro
  *        Σ / (cirolu ay || 1)                      hiç ciro yokken taban ₺0 → 12 ay "₺0K" projeksiyon
  *        margin = ciro > 0 ? … : 0                 ciro yokken %0 marj
- *   558  reduce(s + f.kdv)                         KDV'si bilinmeyen fatura NaN'ı toplama bulaştırır (hook 0'a
- *                                                  zorluyor → ₺0 KDV görünür); `f.kdv > 0` süzgeci bilinmeyeni
- *                                                  dağılımdan sessizce düşürüyordu; rateMap[key] || 0
  *
  * Kural: bilinmeyen tutar toplama GİRMEZ, SAYILIR (`Tutar.bilinmeyen`); ekran `ekranTutari` ile '—' basar ve
  * "N kayıt tutarsız" notu düşer. Oran/ortalama hesaplanamıyorsa null. Tarihi çözülemeyen kayıt bugüne
@@ -31,7 +29,7 @@
  * Girdi tipleri MİNİMAL ve yapısal (`MikroFatura`/`Order`'a bağlı DEĞİL) — yarım-düzeltme sınıfı
  * (bkz. siparis.ts) tekrarlanmasın.
  */
-import { bilinenSayi, toplaBilinen, type Tutar, tamTutar } from '../para';
+import { toplaBilinen, type Tutar } from '../para';
 import { gunAnahtari } from '../zaman';
 import { faturasizDisiSay, faturasizMi, mfKaynaksizSay, type FaturasizDisi, type MfKaynaksizDisi } from './faturasizDisi';
 import { mfKaynaksizMi } from '../../lib/mfKaynagi';
@@ -234,88 +232,4 @@ export function senaryoProjeksiyonu(
   const toplamCiro = aylar.reduce((s, m) => s + m.ciro, 0);
   const toplamGider = aylar.reduce((s, m) => s + m.gider, 0);
   return { aylar, toplamCiro, toplamGider, toplamNet: toplamCiro - toplamGider };
-}
-
-// ── Phase 558: KDV Analiz ──────────────────────────────────────────────────────────────────
-
-/**
- * Oran dağılımı kovası: 'karma' (faturada birden fazla oran) | sayısal oran ('20') | 'bilinmiyor'.
- * Sayfa `oran == null ? 'bilinmiyor' : String(oran)` diyordu — sayı olmayan oran 'NaN' kovası açardı.
- */
-export function kdvOranAnahtari(f: Pick<FaturaKaydi, 'oran' | 'oranKarma'>): string {
-  if (f.oranKarma) return 'karma';
-  return bilinenSayi(f.oran) ? String(Number(f.oran)) : 'bilinmiyor';
-}
-
-export interface KdvAyi {
-  /** 1-12. */
-  ay: number;
-  /** 'YYYY-MM'. */
-  anahtar: string;
-  /** Giden (satış) faturalarının KDV'si. */
-  tahsil: Tutar;
-  /** Gelen (alış) faturalarının KDV'si. */
-  odenen: Tutar;
-  /** tamTutar(tahsil) − tamTutar(odenen): bir taraf KISMİ bile bilinmiyorsa NaN ('—' + satır notu) — kısmi KDV'den net türetilmez. */
-  net: number;
-  /** tahsil.bilinmeyen + odenen.bilinmeyen — satır notu için. */
-  bilinmeyen: number;
-}
-
-export interface KdvAnalizi {
-  /** 12 ay, Ocak→Aralık. */
-  aylar: KdvAyi[];
-  toplamTahsil: Tutar;
-  toplamOdenen: Tutar;
-  /** tamTutar(toplamTahsil) − tamTutar(toplamOdenen) — türetme kapısı (para.ts). */
-  toplamNet: number;
-  /** Yalnız GİDEN ve KDV > 0 (ya da KDV'si bilinmeyen) faturalardan; anahtar `kdvOranAnahtari`. */
-  oranDagilimi: Record<string, Tutar>;
-  /** Yıla düşen fatura adedi (sayfadaki "fatura bulunamadı" uyarısı). */
-  faturaSayisi: number;
-  /** Tarihi çözülemeyen fatura adedi — hiçbir yıla giremez. */
-  tarihsiz: number;
-  /** Bu yılın DIŞLANAN faturasız (Q) faturaları (K3): aylara, oran dağılımına ve adede girmez. */
-  faturasizDisi: FaturasizDisi;
-}
-
-export function kdvAnalizi(faturalar: readonly FaturaKaydi[], yil: number): KdvAnalizi {
-  const yilStr = String(yil);
-  let tarihsiz = 0;
-  const yilFaturalari: Array<{ f: FaturaKaydi; ay: string }> = [];
-  const disi: FaturaKaydi[] = [];
-  for (const f of faturalar) {
-    const d = donemAnahtari(f.tarih);
-    // Faturasız (Q) resmî KDV analizine girmez (K3); bu yıldaysa ayrıca sayılır.
-    if (faturasizMi(f)) { if (d !== null && d.slice(0, 4) === yilStr) disi.push(f); continue; }
-    if (d === null) { tarihsiz++; continue; }
-    if (d.slice(0, 4) === yilStr) yilFaturalari.push({ f, ay: d });
-  }
-  const aylar: KdvAyi[] = Array.from({ length: 12 }, (_, i) => {
-    const ay = i + 1;
-    const anahtar = `${yilStr}-${String(ay).padStart(2, '0')}`;
-    const ayin = yilFaturalari.filter(x => x.ay === anahtar);
-    const tahsil = toplaBilinen(ayin.filter(x => x.f.yon === 'giden'), x => x.f.kdv);
-    const odenen = toplaBilinen(ayin.filter(x => x.f.yon === 'gelen'), x => x.f.kdv);
-    return { ay, anahtar, tahsil, odenen, net: tamTutar(tahsil) - tamTutar(odenen), bilinmeyen: tahsil.bilinmeyen + odenen.bilinmeyen };
-  });
-  const toplamTahsil = aylar.reduce((t, a) => tutarEkle(t, a.tahsil), bosTutar());
-  const toplamOdenen = aylar.reduce((t, a) => tutarEkle(t, a.odenen), bosTutar());
-  const oranDagilimi: Record<string, Tutar> = {};
-  for (const { f } of yilFaturalari) {
-    if (f.yon !== 'giden') continue;
-    if (bilinenSayi(f.kdv) && Number(f.kdv) <= 0) continue; // KDV'siz/iade — sayfadaki `kdv > 0`; bilinmeyen DÜŞMEZ, sayılır
-    const k = kdvOranAnahtari(f);
-    oranDagilimi[k] = tutarEkle(oranDagilimi[k] ?? bosTutar(), toplaBilinen([f], x => x.kdv));
-  }
-  return {
-    aylar,
-    toplamTahsil,
-    toplamOdenen,
-    toplamNet: tamTutar(toplamTahsil) - tamTutar(toplamOdenen),
-    oranDagilimi,
-    faturaSayisi: yilFaturalari.length,
-    tarihsiz,
-    faturasizDisi: faturasizDisiSay(disi),
-  };
 }

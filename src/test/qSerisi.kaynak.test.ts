@@ -30,11 +30,13 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
     // `mikroFaturalar`) `ebelge.ts` yok (ölçüldü: dize dışı 0).
     'src/App.tsx', 'src/components/AddOrderModal.tsx', 'src/components/FinancePanel.tsx',
     'src/components/accounting/SatislarTab.tsx', 'src/components/reports/genel/GenelBloklar4.tsx', 'src/i18n/orders.ts',
-    'src/pages/MuhasebePage.tsx', 'src/pages/OrdersPage.tsx', 'src/pages/RaporlarPage.tsx', 'src/server/mikro/eslemeFatura.ts',
+    // 2026-12-31 (menü grup 4): `src/pages/MuhasebePage.tsx` çıktı — tek `faturali` okuması silinen 6 ay kartındaydı.
+    'src/pages/OrdersPage.tsx', 'src/pages/RaporlarPage.tsx', 'src/server/mikro/eslemeFatura.ts',
     'src/server/mikro/seriOzet.ts', 'src/server/routes/mikro/ebelge.ts', 'src/server/routes/mikroRoutes.ts', 'src/server/schemas.ts', 'src/types.ts',
     'src/utils/durumEtiketi.ts', 'src/utils/export.ts', 'src/utils/muhasebe/arYaslandirma.ts', 'src/utils/muhasebe/butceVaryans.ts',
     'src/utils/muhasebe/faturaTakipTahmin.ts', 'src/utils/muhasebe/faturalar.ts', 'src/utils/muhasebe/karZarar.ts',
-    'src/utils/muhasebe/kdvAylik.ts', 'src/utils/muhasebe/mikroCiro.ts', 'src/utils/muhasebe/mutabakatMasraf.ts',
+    // 2026-12-31 (menü grup 4): `utils/muhasebe/kdvAylik.ts` çıktı — `faturali` okuyan «KDV Özeti (Son 6 Ay)» hesabı silindi.
+    'src/utils/muhasebe/mikroCiro.ts', 'src/utils/muhasebe/mutabakatMasraf.ts',
     'src/utils/muhasebe/nakitBilanco.ts', 'src/utils/muhasebe/satislar.ts', 'src/utils/muhasebe/vergiTakvimiKdv.ts',
     'src/utils/siparisler/faturaDurumu.ts',
     'src/utils/siparisler/formKayit.ts', 'src/utils/siparisler/irsaliyeGonder.ts', 'src/utils/siparisler/tahsilatVade.ts',
@@ -74,7 +76,11 @@ describe('T-OKUYUCU — okuyucu kümeleri SABİT (yeni okuyucu Q kuralına göre
     'src/components/AccountingModule.tsx', 'src/components/DemandForecastPanel.tsx', 'src/components/EBelgeMerkezi.tsx', 'src/components/FinancePanel.tsx',
     'src/components/FiyatKarsilastirmaPanel.tsx', 'src/components/ProductDetail.tsx', 'src/components/SubeModule.tsx',
     'src/components/VergiTakvimi.tsx', // 2026-12-31: yukarıdaki kümeyle aynı gerekçe
-    'src/components/accounting/FaturalarTab.tsx', 'src/hooks/useMikroTedarikciler.ts', 'src/lib/rbac.ts', 'src/pages/DashboardPage.tsx',
+    'src/components/accounting/FaturalarTab.tsx',
+    // 2026-12-31 (menü grup 4, KG3–KG5): KDV sekmesi faturaları pencerede, satış özetinde ve ay ay tabloda okur; Q kuralı
+    // `kdvDonemi` / `kdvYili` / `kdvMutabakat` içindedir (sekme kendi toplamını kurmaz).
+    'src/components/accounting/KdvTab.tsx',
+    'src/hooks/useMikroTedarikciler.ts', 'src/lib/rbac.ts', 'src/pages/DashboardPage.tsx',
     'src/pages/MuhasebePage.tsx', 'src/pages/RaporlarPage.tsx', 'src/pages/SatinAlmaPage.tsx', 'src/server/routes/mikro/tani.ts',
     'src/utils/muhasebe/faturaUstBilgisi.ts', 'src/utils/muhasebe/finansalOranlar.ts', 'src/utils/muhasebe/gelirGider.ts',
     'src/utils/muhasebe/kdvBeyan.ts', 'src/utils/pano/mikroBirlesim.ts',
@@ -158,22 +164,30 @@ describe('BAĞLANTI — sayfa düzeyi çağıranlar (yazıldı ama bağlanmadı 
     expect(k).toMatch(/const satisCiftSayim = mikroDahil \? satisCiftSayimOzeti\(orders, satisIkizleri\) : null;/);
     expect(k).toMatch(/kdvDonem=\{kdvDonem\}/);
   });
-  it('MuhasebePage: KDV borcu / Ba-Bs / KDV analizi / e-Fatura Takip notları kendi işlevinin `faturasizDisi`\'nden çizilir', () => {
+  it('MuhasebePage: KDV borcu / Ba-Bs / e-Fatura Takip notları kendi işlevinin `faturasizDisi`\'nden çizilir', () => {
     const k = kodu('pages/MuhasebePage.tsx');
-    for (const [kaynak, ad] of [['kdvT547', 'kdv-borcu'], ['f', 'babs'], ['kdv', 'kdv-analizi']] as const) {
+    for (const [kaynak, ad] of [['kdvT547', 'kdv-borcu'], ['f', 'babs']] as const) {
       expect(k, ad).toMatch(new RegExp(`\\{faturasizDisiNotu\\(${kaynak}\\.faturasizDisi, currentLanguage\\) && \\(\\s*<p data-faturasiz-notu="${ad}"`));
     }
     expect(k).toMatch(/const qNotu564 = faturasizDisiNotu\(ozet564\.faturasizDisi, currentLanguage\);/);
     expect(k).toMatch(/\{qNotu564 && <p data-faturasiz-notu="fatura-takip"/);
     expect(k).toMatch(/\{takip564\.faturasizAdet > 0 && \(\s*<p data-faturasiz-siparis-notu/);
   });
-  it('MuhasebePage: e-Fatura Takip tablosu ve Mikro sayaçları süzülmüş kümeden; KDV Mutabakat Q KDV notu bağlı', () => {
+  // 2026-12-31 (menü grup 4): «KDV Analizi» yıl notu ve «KDV Mutabakat» Q iddiaları KDV sekmesine taşındı (ay ay tablo, satış özeti).
+  it('KdvTab: ay ay tablonun Q notu kendi işlevinin `faturasizDisi`\'nden çizilir', () => {
+    expect(kodu('components/accounting/KdvTab.tsx'))
+      .toMatch(/\{faturasizDisiNotu\(yil\.faturasizDisi, currentLanguage\) && \(\s*<p data-faturasiz-notu="kdv-yili"/);
+  });
+  it('MuhasebePage: e-Fatura Takip tablosu ve Mikro sayaçları süzülmüş kümeden', () => {
     const k = kodu('pages/MuhasebePage.tsx');
     expect(k).toMatch(/const takip564 = faturaTakipSiparisleri\(orders\);\s*const allBillable = takip564\.liste;/);
     expect(k).toMatch(/const ozet564 = faturaTakipMikroOzeti\(mikroFaturalar, /);
     for (const s of ['val: ozet564.toplam,', 'val: ozet564.giden.length,', 'val: gelen564.length,', 'val: ozet564.gelenBuAy,']) expect(k).toContain(s);
     expect(k).not.toMatch(/val: mikroFaturalar\.length/);
-    expect(k).toMatch(/\(m617\.faturasizKdv\.toplam !== 0 \|\| m617\.faturasizKdv\.bilinmeyen > 0\) \? mc\(tr617\)\.faturasiz_q_kdv_notu/);
+  });
+  it('KdvTab: satış özetinin Q KDV notu bağlı', () => {
+    expect(kodu('components/accounting/KdvTab.tsx'))
+      .toMatch(/\{\(ozet\.faturasizKdv\.toplam !== 0 \|\| ozet\.faturasizKdv\.bilinmeyen > 0\) && \(\s*<p [^>]*>\{t\.faturasiz_q_kdv_notu\(/);
   });
   it('SatislarTab: rozet metni yalnız sözlükten — kodda sabit FATURALI / FATURASIZ yok; tablo + iki drill-down `faturasizEtiketi ?? faturali_rozet` (Q7); MF notu `bg-blue-50` (Q8)', () => {
     const satirlar = kodSatirlari(join(SRC_KOK, 'components/accounting/SatislarTab.tsx'));
@@ -188,13 +202,12 @@ describe('BAĞLANTI — sayfa düzeyi çağıranlar (yazıldı ama bağlanmadı 
     expect(sozluk).toContain("faturali_rozet: 'FATURALI',");
     expect(sozluk).toContain("faturali_rozet: 'INVOICED',");
   });
-  it('MuhasebePage: KDV Mutabakat «Faturasız / muaf» satırı MATRAH basar (`faturasizMatrah`; satırlar = kart), meblağ basmaz', () => {
-    const k = kodu('pages/MuhasebePage.tsx');
-    expect(k).toMatch(/const faturasizMatrah = ekranTutari\(m617\.faturasizMatrah\);/);
-    expect(k).toMatch(/const faturasizTutarsiz = Math\.max\(m617\.faturasizMatrah\.bilinmeyen, m617\.faturasizTutar\.bilinmeyen\);/);
-    expect(k).toMatch(/<span className="font-bold text-gray-500">\{mc\(tr617\)\.faturasiz_muaf\}<\/span>\s*<span className="tabular-nums text-gray-600">\{paraYaz\(faturasizMatrah, \{ ondalik: 0 \}\)\}<\/span>/);
-    expect(k).toMatch(/\{faturasizTutarsiz > 0 && <span className="text-amber-600"> · \{tutarsiz617\(faturasizTutarsiz\)\}<\/span>\}/);
-    expect(k).not.toMatch(/ekranTutari\(m617\.faturasizTutar\)/);
+  it('KdvTab: satış özetinin «Faturasız / muaf» satırı MATRAH basar (`faturasizMatrah`), meblağ basmaz', () => {
+    const k = kodu('components/accounting/KdvTab.tsx');
+    expect(k).toContain('const faturasizTutarsiz = Math.max(ozet.faturasizMatrah.bilinmeyen, ozet.faturasizTutar.bilinmeyen);');
+    expect(k).toContain('{t.kdv_faturasiz_satiri(formatTRY(ekranTutari(ozet.faturasizMatrah)), ozet.faturasizAdedi)}');
+    expect(k).toMatch(/\{faturasizTutarsiz > 0 && <span className="text-amber-600"> · \{tutarsizNotu\(faturasizTutarsiz\)\}<\/span>\}/);
+    expect(k).not.toMatch(/ekranTutari\(ozet\.faturasizTutar\)/);
   });
   // Şartname «Mikro bağlantı B» BH16 (05.11.2026): MF rozet dalı `components/orders/MfKaynakRozeti`'ne ÇIKTI (kaynaksız → Q → MİKRO
   // FATURA); Q Dilim 1 çiti yeni dosyada sürer. OrdersPage liste + mobilde bileşeni çağırır, satır içi Q dalı kalmaz.

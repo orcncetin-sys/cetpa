@@ -19,10 +19,9 @@ import {
 } from './satislar';
 import { faturaKpi, mikroFaturaSatirlari } from './faturalar';
 import { ayKdvOnerisi, type VTOrder } from './vergiTakvimiKdv';
-import { kdvDonemi } from './kdvBeyan';
-import { babsFormu, kdvAnalizi } from './babsKdvAnaliz';
+import { kdvDonemi, kdvYili } from './kdvBeyan';
+import { babsFormu } from './babsKdvAnaliz';
 import { kdvMutabakat } from './butceVaryans';
-import { kdvAylikOzet } from './kdvAylik';
 import { gelirGiderOzeti } from './gelirGider';
 import { faturaUstBilgisi } from './faturaUstBilgisi';
 import { faturaOdemeDurumlari, faturaOdemeAyrintisi } from './faturaOdemeDurumu';
@@ -188,19 +187,19 @@ describe('AI5 · dokunulmaz hesaplar iadeyi saymaya devam eder', () => {
     expect(gidenEBelgeler(IKISI, new Map(), new Set()).belgeler.map(b => b.belgeNo)).toEqual(['1', '2']);
   });
 
-  it('KDV analizi: iadenin KDV\'si tahsil tarafında ve oran dağılımında', () => {
-    const a = kdvAnalizi(IKISI, 2026);
-    expect([a.faturaSayisi, a.toplamTahsil.toplam, a.toplamNet, a.oranDagilimi['20']?.toplam]).toEqual([2, 3000, 3000, 3000]);
+  // 2026-12-31 (menü grup 4): «KDV Analizi» kalktı; iddia ay ay tabloya (`kdvYili`) taşındı.
+  it('ay ay KDV: iadenin KDV\'si hesaplanan tarafta ve oran dağılımında', () => {
+    const a = kdvYili([], IKISI, 2026);
+    expect([a.aylar[5].hesaplanan.bilinen, a.toplamHesaplanan.toplam, a.toplamNet, a.oranDagilimi['20']?.toplam]).toEqual([2, 3000, 3000, 3000]);
   });
   it('KDV mutabakatı: iade faturası içeride; iade siparişinin iptali sonucu değiştirmez', () => {
     const once = kdvMutabakat(IKISI, [mf('2', 6000, { kdvTutari: 1000 })], '2026-06');
     expect([once.faturaAdedi, once.faturasizAdedi, once.ciro.toplam, once.kdv.toplam]).toEqual([2, 0, 18000, 3000]);
     expect(kdvMutabakat(IKISI, [IADE_SIPARISI], '2026-06')).toEqual(once);
   });
-  it('siparişten okuyan KDV hesapları (kdvAylikOzet, kdvBorcu): iptalden önce ve sonra aynı', () => {
+  it('siparişten okuyan KDV hesabı (kdvBorcu): iptalden önce ve sonra aynı', () => {
     const once = mf('2', 6000, { kdvTutari: 1000 });
     const sonra = mf('2', 6000, { kdvTutari: 1000, status: 'Cancelled', iptalNedeni: ALIS_IADESI_NEDENI, iptalOncekiDurum: 'Delivered' });
-    expect(kdvAylikOzet([sonra], BUGUN)).toEqual(kdvAylikOzet([once], BUGUN));
     expect(kdvBorcu([sonra], IKISI, '2026-06')).toEqual(kdvBorcu([once], IKISI, '2026-06'));
   });
   it('Gelir/Gider: iade gelire girmez, «alış iadesi dâhil değil» sayacında görünür', () => {

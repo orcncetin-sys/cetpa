@@ -161,6 +161,7 @@ import {
 } from './types';
 import { scoreLead } from './services/geminiService';
 import { adayAiAlanlari } from './lib/adayAiPuani';
+import { siparisFisNo } from './lib/siparisFisi';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 // recharts importu KALDIRILDI (2026-08-31 performans ölçümü): 10 sembolün
@@ -878,7 +879,7 @@ function AppContent() {
   // «bilinmiyor» ile «değil» ayrılmazsa `/admin/tenants` açılışta yanlışlıkla düşerdi.
   const [superAdminBilindi, setSuperAdminBilindi] = useState(false);
   // YY-1.3: adresten (`/muhasebe/<menü kimliği>`) okunan Muhasebe durumu; rapor kimliklerinde iç sekme varsayılan kalır.
-  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+  type MuhasebeRaporDurumu = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
   const ilkMuhasebe = ilkSekmeCifti.ust === 'muhasebe' ? muhasebeDurumunuKimliktenBul(ilkSekmeCifti.alt) : null;
   const [muhasebeTab, setMuhasebeTab] = useState<MuhasebeRaporDurumu>(() => (ilkMuhasebe?.muhasebeTab ?? 'genel') as MuhasebeRaporDurumu);
   // Birleşik Muhasebe menüsü (2026-07-21): AccountingModule'ün hangi iç sekmesinde
@@ -1833,8 +1834,6 @@ function AppContent() {
   // ── Phase 554: WMS Bin/Location ──────────────────────────────────────────
   // ── Phase 556: SGK e-Bildirge ─────────────────────────────────────────────
   const [p556Period, setP556Period] = useState(() => bugunAnahtari().slice(0, 7));
-  // ── Phase 558: KDV Analiz Raporu ─────────────────────────────────────────
-  const [p558Year, setP558Year] = useState(() => String(new Date().getFullYear()));
   // ── Phase 559: Müşteri Cari Hesap Ekstresi ────────────────────────────────
   const [p559Customer, setP559Customer] = useState('');
   // ── Phase 560: Sipariş Onay Akışı ────────────────────────────────────────
@@ -2083,8 +2082,6 @@ function AppContent() {
   const [qualityActiveTab, setQualityActiveTab] = useState<string>('qc');
   // ── Phase 616: Çalışan Devir Analizi ─────────────────────────────────────
   const [p616Period, setP616Period] = useState<'3m'|'6m'|'12m'>('12m');
-  // ── Phase 617: KDV Mutabakat ──────────────────────────────────────────────
-  const [p617Month, setP617Month] = useState(()=>bugunAnahtari().slice(0, 7));
   // ── Phase 618: Proje Zaman Çizelgesi ─────────────────────────────────────
   const [p618Projects, setP618Projects] = useState<Array<{id:string;name:string;start:string;end:string;progress:number;status:'Aktif'|'Tamamlandı'|'Gecikmiş'|'Beklemede';owner:string}>>([]);
   const [p618ShowForm, setP618ShowForm] = useState(false);
@@ -3502,7 +3499,7 @@ function AppContent() {
           try {
             await addDoc(collection(db, 'journalEntries'), {
               date: bugunAnahtari(),
-              fiş: `SIP-${shopifyOrderId}`,
+              fiş: siparisFisNo(shopifyOrderId),
               aciklama: `${customerName} - Faturalı Satış`,
               debitHesap: '120 - Alıcılar',
               alacakHesap: '600 - Yurt İçi Satışlar',
@@ -3515,7 +3512,7 @@ function AppContent() {
             if (kdvOran > 0) {
               await addDoc(collection(db, 'journalEntries'), {
                 date: bugunAnahtari(),
-                fiş: `SIP-${shopifyOrderId}-KDV`,
+                fiş: `${siparisFisNo(shopifyOrderId)}-KDV`,
                 aciklama: `${customerName} - KDV %${kdvOran}`,
                 debitHesap: '120 - Alıcılar',
                 alacakHesap: '391 - Hesaplanan KDV',
@@ -5829,8 +5826,6 @@ function AppContent() {
                 setP573ShowForm={setP573ShowForm}
                 p557Scenario={p557Scenario}
                 setP557Scenario={setP557Scenario}
-                p558Year={p558Year}
-                setP558Year={setP558Year}
                 p580Year={p580Year}
                 setP580Year={setP580Year}
                 p591Schedules={p591Schedules}
@@ -5845,8 +5840,6 @@ function AppContent() {
                 setP597ShowForm={setP597ShowForm}
                 p597Draft={p597Draft}
                 setP597Draft={setP597Draft}
-                p617Month={p617Month}
-                setP617Month={setP617Month}
                 p623LCs={p623LCs}
                 setP623LCs={setP623LCs}
                 p623ShowForm={p623ShowForm}

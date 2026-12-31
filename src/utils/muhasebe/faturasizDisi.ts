@@ -44,6 +44,14 @@ export function faturasizDisiSay(liste: readonly FaturasizDisiKaydi[]): Faturasi
   };
 }
 
+/** AYRIK dönemlerin sayaçlarını birleştir (ay ay KDV'nin yıl notu); boş → adet 0. */
+export function faturasizDisiBirlestir(...d: readonly FaturasizDisi[]): FaturasizDisi {
+  return {
+    adet: d.reduce((s, x) => s + x.adet, 0), tutar: tutarBirlestir(...d.map(x => x.tutar)), kdv: tutarBirlestir(...d.map(x => x.kdv)),
+    tutarsiz: d.reduce((s, x) => s + x.tutarsiz, 0),
+  };
+}
+
 /** Faturasız satır mı (alan yoksa DEĞİL — eski fikstür / doküman bugünkü sonucu verir). */
 export const faturasizMi = (f: { faturasiz?: boolean }): boolean => f.faturasiz === true;
 

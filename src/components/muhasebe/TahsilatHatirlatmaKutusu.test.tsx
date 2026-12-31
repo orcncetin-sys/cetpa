@@ -44,8 +44,8 @@ function Sayfa({ orders = siparisler(2), icSekme = 'tahsilat', dil = 'tr' }: Sec
     apPurchaseOrders: [], apCurrency: 'TRY', p607ReminderDays: gunler, setP607ReminderDays: setGunler, esikYazabilir: true, limitYazabilir: true, esikOkunamadi: false,
     bankBalance: Number.NaN, bankBalanceDraft: '', bankBalanceEditing: false, reconMonth: '2026-12',
     p547BankAccounts: [], p547FixedAssets: [], p548Masraflar: [], p548Form: false, p548Draft: {}, p555Period: 'this_month', p559Customer: '', p560ApprovalThreshold: 1234,
-    p564FaturaFilter: 'all', p573Rules: [], p573Draft: {}, p573ShowForm: false, p557Scenario: 'base', p558Year: '2026', p580Year: '2026',
-    p591Schedules: [], p591ShowForm: false, p591Draft: {}, p597Contracts: [], p597ShowForm: false, p597Draft: {}, p617Month: '2026-12',
+    p564FaturaFilter: 'all', p573Rules: [], p573Draft: {}, p573ShowForm: false, p557Scenario: 'base', p580Year: '2026',
+    p591Schedules: [], p591ShowForm: false, p591Draft: {}, p597Contracts: [], p597ShowForm: false, p597Draft: {},
     p623LCs: [], p623ShowForm: false, p623Draft: { bank: '', beneficiary: '', amount: '', currency: 'USD', expiryDate: '', ref: '' },
     p625BudgetYear: 2026, p625BudgetData: [], p625EditMonth: null, p630InvoicePeriod: '30d', p634Period: 'this_month',
     p638MatchResults: [], p638Running: false, p640Subs: [], p640ShowForm: false, p640Draft: {}, p643Txns: [], p643ShowForm: false, p643Draft: {},
@@ -59,15 +59,14 @@ const once = (a: Node, b: Node): boolean => Boolean(a.compareDocumentPosition(b)
 const kutuBasligi = (metin = BASLIK) => screen.queryByRole('heading', { name: (ad) => ad.includes(metin) });
 
 describe('Tahsilat hatırlatma kutusu — yeri', () => {
-  it('iç sekme «tahsilat»: modülden SONRA, KDV özetinden ve onay kartından ÖNCE', () => {
+  // 2026-12-31 (menü grup 4): «KDV Özeti (Son 6 Ay)» kartı kalktı; sıra «modül, kutu, onay kartı».
+  it('iç sekme «tahsilat»: modülden SONRA, onay kartından ÖNCE', () => {
     render(<Sayfa orders={siparisler(2).map(o => ({ ...o, totalPrice: 5000 }))} />);   // onay kartı da çizilsin (limit 1234)
     const modul = screen.getByTestId('muhasebe-modulu');
     const kutu = kutuBasligi()!;
-    const kdv = screen.getByText('🧾 KDV Özeti (Son 6 Ay)');
     expect(kutu).not.toBeNull();
     expect(once(modul, kutu)).toBe(true);
-    expect(once(kutu, kdv)).toBe(true);
-    expect(once(kdv, screen.getByDisplayValue('1234'))).toBe(true);
+    expect(once(kutu, screen.getByDisplayValue('1234'))).toBe(true);
   });
 
   it('başka iç sekmede kutu YOK', () => {

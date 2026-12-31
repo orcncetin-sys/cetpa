@@ -67,7 +67,8 @@ describe('KdvTab — seçili ayın dışlanan Q-1\'i not satırında (T3 metni, 
     return render(<KdvTab
       t={ac('tr')} currentLanguage="tr" MONTHS={AYLAR} kdvMonth={ay} setKdvMonth={bos} kdvYear={2026} setKdvYear={bos}
       hesaplananKDV={kdvDonem.hesaplanan.toplam} indirilecekKDV={kdvDonem.indirilecek.toplam} odenecekKDV={0}
-      kdvDonem={kdvDonem} setDrillDown={bos} kdvSearch="" setKdvSearch={bos} kdvSortBy="ay" kdvSortDir2="asc"
+      kdvDonem={kdvDonem} setDrillDown={bos}
+      journalEntries={[]} mikroFaturalar={[F0, Q1]} orders={[]} cariAdlari={new Map()} onFaturaAc={bos} kdvSearch="" setKdvSearch={bos} kdvSortBy="ay" kdvSortDir2="asc"
       setKdvSortBy={bos} setKdvSortDir2={bos} kdvOranBreakdown={{}}
       downloadVatDeclaration={bos} downloadVatDeclarationCSV={bos} masrafKdv={{ tur: 'kapali' }}
     />).container;

@@ -89,11 +89,15 @@ describe('ÇİT · lib/alisIadesi okuyan üretim dosyaları', () => {
       'src/App.tsx',   // yapay zekâ iş bağlamı: alış iadesi siparişi müşteri siparişi sayılmaz (şartname «iptal sipariş» IC2.8)
       'src/components/AccountingModule.tsx',
       'src/components/DemandForecastPanel.tsx',
+      // 2026-12-31 (menü grup 4, KG4): satış özeti tedarikçiye kesilen iadeyi ciroya katmaz. KDV toplamına süzgeç YOK.
+      'src/components/accounting/KdvTab.tsx',
       'src/pages/RaporlarPage.tsx',
       'src/server/routes/mikro/ebelge.ts',
       'src/utils/muhasebe/faturalar.ts',
       'src/utils/muhasebe/finansalOranlar.ts',
       'src/utils/muhasebe/karZarar.ts',
+      // 2026-12-31 (menü grup 4, KG2): yalnız «listede resmî SATIŞ faturası var mı» sorusu; iadenin KDV'si toplamda kalır.
+      'src/utils/muhasebe/kdvBeyan.ts',
       'src/utils/muhasebe/mikroCiro.ts',
       'src/utils/muhasebe/satislar.ts',
       'src/utils/muhasebe/vergiTakvimiKdv.ts',

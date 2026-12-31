@@ -32,7 +32,6 @@ const DEGISENLER: Record<string, string> = {
   '#3 Raporlar': 'pages/RaporlarPage.tsx',
   '#4 Vergi Takvimi KDV önerisi': 'utils/muhasebe/vergiTakvimiKdv.ts',
   '#5 KDV borcu': 'utils/muhasebe/nakitBilanco.ts',
-  '#6 KDV aylık': 'utils/muhasebe/kdvAylik.ts',
   '#7 Genel faturalı tahsilat': 'components/reports/genel/GenelBloklar4.tsx',
   '#8 Sipariş CSV': 'utils/export.ts',
   '#9 Rozet': 'components/orders/MfKaynakRozeti.tsx',
@@ -97,11 +96,12 @@ describe('(3) notlar ekrana bağlı', () => {
     expect(kodu('components/AccountingModule.tsx')).toContain('mfKaynaksizNotu(satisKaynaksizDisi(orders, satisCiftSayim), currentLanguage)');
     expect(kodu('components/accounting/SatislarTab.tsx')).toContain('data-mf-kaynaksiz-notu="satislar"');
   });
-  it('Finans, Raporlar ve Muhasebe panelleri (KDV borcu, KDV aylık, Bütçe, P557) notu basar', () => {
+  // 2026-12-31 (menü grup 4): «KDV Özeti (Son 6 Ay)» kartı ve hesabı silindi; `#6 KDV aylık` satırı ile `kdv-aylik` notu çıktı.
+  it('Finans, Raporlar ve Muhasebe panelleri (KDV borcu, Bütçe, P557) notu basar', () => {
     expect(kodu('components/FinancePanel.tsx')).toContain('mfKaynaksizNotu(siparisSayaclari.kaynaksizDisi, currentLanguage)');
     expect(kodu('pages/RaporlarPage.tsx')).toContain('data-mf-kaynaksiz-notu="raporlar"');
     const m = kodu('pages/MuhasebePage.tsx');
-    for (const yer of ['kdv-borcu', 'kdv-aylik', 'butce', 'p557']) expect(m, yer).toContain(`data-mf-kaynaksiz-notu="${yer}"`);
+    for (const yer of ['kdv-borcu', 'butce', 'p557']) expect(m, yer).toContain(`data-mf-kaynaksiz-notu="${yer}"`);
     expect(m).toContain('mfKaynaksizNotu(ozet.kaynaksizDisi, currentLanguage)');
     expect(m).toContain('mfKaynaksizNotu(temel.kaynaksizDisi, currentLanguage)');
   });
@@ -175,6 +175,8 @@ const IZINLI_TOPLAYICI: Record<string, string> = {
   'src/utils/muhasebe/gelirTablosu.ts': 'TAKİP: `karZarar.geliriMikroda` — MF geliri Mikro\'dan (§4.3 Değişmeyenler)',
   'src/utils/muhasebe/isletmeSermayesi.ts': 'TAKİP: alacak `odemeTakipli`',
   'src/utils/muhasebe/karZarar.ts': 'TAKİP: `geliriMikroda` (§4.3 Değişmeyenler)',
+  // 2026-12-31 (menü grup 4): dosyadaki kapılı `kdvAylikOzet` silindi; kalan TEK toplayıcı tahsilat hatırlatmanın açık bakiyesi.
+  'src/utils/muhasebe/kdvAylik.ts': 'TAKİP: `tahsilatHatirlatma` `odemeTakipli` (MF tahsilatı Mikro\'da)',
   'src/utils/muhasebe/mutabakatMasraf.ts': 'TAKİP: `odemeTakipli` (§4.3 Değişmeyenler)',
   'src/utils/pano/ciroDonem.ts': 'TAKİP: `mikro*` kaynaklı sipariş native ciroda sayılmaz; Mikro tarafı faturadan',
   'src/utils/para.ts': 'TAKİP: `tahsilatOrani` `mikro*` kaynağı dışlar',

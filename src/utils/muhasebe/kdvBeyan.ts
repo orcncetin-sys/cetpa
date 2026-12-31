@@ -50,10 +50,12 @@
  * de uyar; yarım-düzeltme sınıfı (bkz. siparis.ts) tekrarlanmasın.
  */
 import { bilinenSayi, toplaBilinen, tamTutar, tutarBirlestir, type Tutar } from '../para';
-import { kdvBantlari, type KdvFaturasi } from './butceVaryans';
+import { kdvBantlari, type KdvFaturasi, type KdvMutabakatOzeti } from './butceVaryans';
 import { donemAnahtari } from './babsKdvAnaliz';
 import { fisTutari } from './gelirGider';
-import { faturasizDisiSay, faturasizMi, type FaturasizDisi } from './faturasizDisi';
+import { faturasizDisiSay, faturasizDisiBirlestir, faturasizMi, type FaturasizDisi } from './faturasizDisi';
+import { alisIadesiMi } from '../../lib/alisIadesi';
+import { siparisFisiMi, type SiparisFisiDisi } from '../../lib/siparisFisi';
 
 export type { KdvFaturasi };
 
@@ -68,6 +70,8 @@ export interface YevmiyeKaydi {
   borc?: unknown;
   alacak?: unknown;
   kdvOran?: unknown;
+  /** Fiş numarası — uygulamanın otomatik sipariş fişi bundan tanınır (lib/siparisFisi). */
+  fiş?: unknown;
 }
 
 // `fisTutari` TEK EVİ gelirGider.ts (kaynak sitesi AccountingModule ~2133 o gruptaydı; 2026-08-22 C2 açıklaması orada).
@@ -87,7 +91,7 @@ export interface OranKovasi {
 /** Drill-down satırı: kaydın kendisi (etiket/açıklama için) + tutarı (bilinmiyorsa NaN, 0 DEĞİL). */
 export interface KdvSatiri<J> { kayit: J; tutar: number }
 
-export interface KdvDonemi<J> {
+export interface KdvDonemi<J, F extends KdvFaturasi = KdvFaturasi> {
   /** journal 391 alacak + Mikro giden KDV. Ekran: `ekranTutari`, not: `.bilinmeyen`. */
   hesaplanan: Tutar;
   /** journal 191 borç + Mikro gelen KDV. */
@@ -98,6 +102,11 @@ export interface KdvDonemi<J> {
   oranKirilimi: Record<string, OranKovasi>;
   hesaplananListesi: KdvSatiri<J>[];
   indirilecekListesi: KdvSatiri<J>[];
+  /** `hesaplanan` / `indirilecek` içindeki Mikro faturaları (ayrıntı penceresi); fiş listelerine KARIŞMAZ. */
+  hesaplananFaturalari: F[];
+  indirilecekFaturalari: F[];
+  /** Seçili ayın toplama katılmayan otomatik sipariş fişleri (satış KDV'si Mikro faturasından sayılır). */
+  siparisFisiDisi: SiparisFisiDisi;
   /**
    * Tarihi çözülemeyen ve KDV'YE GİREBİLECEK kayıt adedi — hiçbir döneme giremez.
    * Kapsam: journal 391 alacak / 191 borç / 6xx gelir (oranı bilinen ve ≤ 0 olanlar hariç —
@@ -155,16 +164,21 @@ export function kdvDonemi<J extends YevmiyeKaydi, F extends KdvFaturasi>(
   mikroFaturalar: readonly F[],
   yil: number,
   ay: number,
-): KdvDonemi<J> {
+): KdvDonemi<J, F> {
   const hedef = `${yil}-${String(ay).padStart(2, '0')}`;
   let tarihsiz = 0;
+
+  // Otomatik sipariş fişi (KG2): listede resmî bir SATIŞ faturası varsa satış KDV'si faturadan sayılır, fiş toplama girmez.
+  // Döneme değil listenin BÜTÜNÜNE bakılır (fiş ile faturası ayrı aylara düşebilir). Fatura yoksa tek kaynak fiştir.
+  const satisFaturasiVar = mikroFaturalar.some(f => f.yon === 'giden' && !faturasizMi(f) && !alisIadesiMi(f));
+  const fisDisiMi = (e: J): boolean => satisFaturasiVar && siparisFisiMi(e);
 
   const donemJournal: J[] = [];
   for (const e of journalEntries) {
     const d = donemAnahtari(e.date);
     // Tarihsiz sayacı YALNIZ KDV'ye girebilecek kayıtları sayar (bkz. kdvIlgili) — ilgisiz
     // virman notu şişirip gerçek KDV kaydını gölgeliyordu.
-    if (d === null) { if (kdvIlgili(e)) tarihsiz++; continue; }
+    if (d === null) { if (!fisDisiMi(e) && kdvIlgili(e)) tarihsiz++; continue; }
     if (d === hedef) donemJournal.push(e);
   }
   const donemMikro: F[] = [];
@@ -182,7 +196,9 @@ export function kdvDonemi<J extends YevmiyeKaydi, F extends KdvFaturasi>(
   const mikroGelen = donemMikro.filter(f => f.yon === 'gelen');
 
   // KPI: journal 391 alacak / 191 borç + Mikro KDV — bilinmeyen sayılır, toplama girmez.
-  const hesaplananFisleri = donemJournal.filter(e => (e.alacakHesap ?? '').startsWith('391'));
+  const fisler391 = donemJournal.filter(e => (e.alacakHesap ?? '').startsWith('391'));
+  const hesaplananFisleri = fisler391.filter(e => !fisDisiMi(e));
+  const disFisler = fisler391.filter(fisDisiMi); // 600 fişi sayılmaz: aynı satıştır
   const indirilecekFisleri = donemJournal.filter(e => (e.debitHesap ?? '').startsWith('191'));
   const hesaplanan = tutarBirlestir(toplaBilinen(hesaplananFisleri, e => e.alacak), toplaBilinen(mikroGiden, f => f.kdv));
   const indirilecek = tutarBirlestir(toplaBilinen(indirilecekFisleri, e => e.borc), toplaBilinen(mikroGelen, f => f.kdv));
@@ -190,7 +206,7 @@ export function kdvDonemi<J extends YevmiyeKaydi, F extends KdvFaturasi>(
   // Oran kırılımı: journal gelir fişleri (matrah × oran) …
   const oranKirilimi: Record<string, OranKovasi> = {};
   for (const e of donemJournal) {
-    if (!(e.alacakHesap ?? '').startsWith('6')) continue;
+    if (!(e.alacakHesap ?? '').startsWith('6') || fisDisiMi(e)) continue;
     const anahtar = journalOranAnahtari(e.kdvOran);
     const oran = anahtar === 'bilinmiyor' ? null : Number(e.kdvOran);
     if (oran !== null && oran <= 0) continue; // KDV'siz/iade fişi — sayfadaki `> 0`; BİLİNMEYEN oran düşmez, 'bilinmiyor'a sayılır
@@ -209,7 +225,77 @@ export function kdvDonemi<J extends YevmiyeKaydi, F extends KdvFaturasi>(
     oranKirilimi,
     hesaplananListesi: hesaplananFisleri.map(e => ({ kayit: e, tutar: sayi(e.alacak) })),
     indirilecekListesi: indirilecekFisleri.map(e => ({ kayit: e, tutar: sayi(e.borc) })),
+    hesaplananFaturalari: mikroGiden,
+    indirilecekFaturalari: mikroGelen,
+    siparisFisiDisi: { adet: disFisler.length, kdv: toplaBilinen(disFisler, e => e.alacak) },
     tarihsiz,
     faturasizDisi: faturasizDisiSay(disi),
+  };
+}
+
+/** Satış özetinin efektif KDV oranı (%, bir hane): faturaların KDV'si ÷ faturaların matrahı (bantlar; faturasız satış
+ *  girmez). Matrah ≤ 0 ya da ikisinden biri bilinmiyorsa null. */
+export function efektifKdvOrani(ozet: Pick<KdvMutabakatOzeti, 'bantlar'>): number | null {
+  const matrah = tamTutar(tutarBirlestir(...ozet.bantlar.map(b => b.matrah)));
+  const kdv = tamTutar(tutarBirlestir(...ozet.bantlar.map(b => b.kdv)));
+  if (!(matrah > 0) || !Number.isFinite(kdv)) return null;
+  return Math.round((kdv / matrah) * 1000) / 10;
+}
+
+export interface KdvYiliAyi {
+  /** 1-12. */
+  ay: number;
+  hesaplanan: Tutar;
+  indirilecek: Tutar;
+  /** `KdvDonemi.odenecek`: bir taraf kısmen bile bilinmiyorsa NaN. */
+  net: number;
+  /** O ayda HİÇ kayıt yok (fiş, fatura, kırılım, faturasız, dışlanan sipariş fişi). */
+  bos: boolean;
+}
+
+export interface KdvYili {
+  /** Ocak → Aralık. */
+  aylar: KdvYiliAyi[];
+  toplamHesaplanan: Tutar;
+  toplamIndirilecek: Tutar;
+  toplamNet: number;
+  /** Aylık oran kırılımlarının KDV'leri; bilinen toplamı 0 ve bilinmeyeni 0 olan kova yoktur. */
+  oranDagilimi: Record<string, Tutar>;
+  faturasizDisi: FaturasizDisi;
+  siparisFisiDisi: SiparisFisiDisi;
+  /** On iki ayın hepsi boş. */
+  bos: boolean;
+}
+
+/** Ay ay KDV: on iki kez `kdvDonemi` — başka toplama kuralı YOK. */
+export function kdvYili(journalEntries: readonly YevmiyeKaydi[], mikroFaturalar: readonly KdvFaturasi[], yil: number): KdvYili {
+  const donemler = Array.from({ length: 12 }, (_, i) => kdvDonemi(journalEntries, mikroFaturalar, yil, i + 1));
+  const aylar = donemler.map((d, i): KdvYiliAyi => ({
+    ay: i + 1,
+    hesaplanan: d.hesaplanan,
+    indirilecek: d.indirilecek,
+    net: d.odenecek,
+    bos: d.hesaplananListesi.length === 0 && d.indirilecekListesi.length === 0
+      && d.hesaplananFaturalari.length === 0 && d.indirilecekFaturalari.length === 0
+      && Object.keys(d.oranKirilimi).length === 0 && d.faturasizDisi.adet === 0 && d.siparisFisiDisi.adet === 0,
+  }));
+  const toplamHesaplanan = tutarBirlestir(...donemler.map(d => d.hesaplanan));
+  const toplamIndirilecek = tutarBirlestir(...donemler.map(d => d.indirilecek));
+  const kovalar: Record<string, Tutar> = {};
+  for (const d of donemler) {
+    for (const [anahtar, k] of Object.entries(d.oranKirilimi)) kovalar[anahtar] = tutarBirlestir(kovalar[anahtar] ?? bosTutar(), k.kdv);
+  }
+  return {
+    aylar,
+    toplamHesaplanan,
+    toplamIndirilecek,
+    toplamNet: tamTutar(toplamHesaplanan) - tamTutar(toplamIndirilecek),
+    oranDagilimi: Object.fromEntries(Object.entries(kovalar).filter(([, t]) => t.toplam !== 0 || t.bilinmeyen > 0)),
+    faturasizDisi: faturasizDisiBirlestir(...donemler.map(d => d.faturasizDisi)),
+    siparisFisiDisi: {
+      adet: donemler.reduce((s, d) => s + d.siparisFisiDisi.adet, 0),
+      kdv: tutarBirlestir(...donemler.map(d => d.siparisFisiDisi.kdv)),
+    },
+    bos: aylar.every(a => a.bos),
   };
 }

@@ -34,7 +34,7 @@ export type RaporSekmesi = typeof RAPOR_SEKMELERI[number];
 export const ADMIN_SEKMELERI = ['overview', 'users', 'access', 'auditlog', 'system', 'company', 'evrak', 'tenants'] as const;
 export type AdminSekmesi = typeof ADMIN_SEKMELERI[number];
 
-/** Muhasebe menü kimlikleri: iç sekme (`accounting`) ve rapor (`muhasebe`) hedefli 47 öge; ayrı üst sekmeler (`app`) HARİÇ. */
+/** Muhasebe menü kimlikleri: iç sekme (`accounting`) ve rapor (`muhasebe`) hedefli 45 öge; ayrı üst sekmeler (`app`) HARİÇ. */
 export const MUHASEBE_KIMLIKLERI: readonly string[] = MUHASEBE_MENU.filter(m => m.target.kind !== 'app').map(m => m.id);
 
 export const SATIN_ALMA_SEKMELERI: readonly SatinAlmaSekmesi[] = SATIN_ALMA_MENU.map(m => m.key);
@@ -90,7 +90,8 @@ export const ADRES_ADLARI: UstTablosu = {
 export const ESKI_ADRESLER: UstTablosu = {
   // Menüden kaldırılan kimlik (menü birleştirme grup 2): eski yer imi sessizce Faturalar'a düşmesin.
   // «P & L» «Gelir/Gider»in içine birleşti (menü birleştirme grup 3): kurallı eski adres ve kimlik biçimi.
-  muhasebe: { 'tahsilat-takip': 'tahsilat', 'kar-zarar': 'gelir', pnl: 'gelir' },
+  // «KDV Analizi» ile «KDV Mutabakat» «KDV»nin içine birleşti (menü birleştirme grup 4).
+  muhasebe: { 'tahsilat-takip': 'tahsilat', 'kar-zarar': 'gelir', pnl: 'gelir', 'kdv-analiz': 'kdv', 'kdv-mutabakat': 'kdv' },
 };
 
 const kendi = (tablo: Readonly<Record<string, string>> | undefined, anahtar: string): string | undefined =>

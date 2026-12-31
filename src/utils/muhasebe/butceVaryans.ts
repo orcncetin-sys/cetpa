@@ -151,6 +151,8 @@ export interface KdvFaturasi {
   yon?: string; tarih?: unknown; tutar?: unknown; matrah?: unknown; kdv?: unknown; oran?: number | null; oranKarma?: boolean;
   /** Seri Q satış faturası (useMikroFaturalar `faturasiz`); alan yoksa faturasız SAYILMAZ. */
   faturasiz?: boolean;
+  /** Tedarikçiye kesilen iade faturası (useMikroFaturalar `iade`); alan yoksa iade SAYILMAZ. */
+  iade?: boolean;
 }
 export interface KdvSiparisi {
   totalPrice?: unknown; status?: string; source?: string; faturali?: boolean; hasInvoice?: boolean; createdAt?: unknown; syncedAt?: unknown;

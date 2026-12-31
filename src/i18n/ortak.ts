@@ -618,13 +618,10 @@ export const ORTAK = {
   destinasyon: 'Destinasyon',   // ×2
   en_yuksek_cirolu_musteriler: 'En Yüksek Cirolu Müşteriler',   // ×2
   calisan_adi_2: 'Çalışan Adı',   // ×2
-  toplam_kdv: 'Toplam KDV',   // ×2
   lehtar: 'Lehtar',   // ×2
   ozkaynaklar: 'Özkaynaklar',   // ×2
   tahsil: 'Tahsil',   // ×2
   ulasim: 'Ulaşım',   // ×2
-  oran_yok: 'Oran yok',   // ×2
-  karma_oran: 'Karma oran',   // ×2
   erp_durumu: 'ERP Durumu',   // ×2
   fatura_yok: 'Fatura Yok',   // ×2
   kural_adi: 'Kural Adı',   // ×2
@@ -1258,13 +1255,10 @@ export const ORTAK = {
   destinasyon: 'Destination',
   en_yuksek_cirolu_musteriler: 'Top Customers by Revenue',
   calisan_adi_2: 'Employee Name',
-  toplam_kdv: 'Total VAT',
   lehtar: 'Beneficiary',
   ozkaynaklar: 'Equity',
   tahsil: 'Collected',
   ulasim: 'Transportation',
-  oran_yok: 'No rate',
-  karma_oran: 'Mixed rate',
   erp_durumu: 'ERP Status',
   fatura_yok: 'No Invoice',
   kural_adi: 'Rule Name',

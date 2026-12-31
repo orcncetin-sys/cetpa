@@ -4,7 +4,6 @@ import { finansalOranlar, cariBakiyeToplamlari } from '../utils/muhasebe/finansa
 import { arYaslandirma, toplamAlacak, kovaTutari, gecikmisSiparisler, KOVA_ADLARI, type KovaAdi } from '../utils/muhasebe/arYaslandirma';
 import { faturaYaslandirma } from '../utils/muhasebe/faturaTakipTahmin';
 import { bankaMutabakati, bankaBakiyesiOku, odemeEslestir, odenmemisFaturalar, eslestirmeOzeti, tutariBilinmeyenFaturaSayisi } from '../utils/muhasebe/bankaMutabakat';
-import { kdvKaydiMi, kdvAylikOzet } from '../utils/muhasebe/kdvAylik';
 import { motion } from 'motion/react';
 import BankStatementImportModal from '../components/BankStatementImportModal';
 import BankBalanceReport from '../components/BankBalanceReport';
@@ -23,7 +22,7 @@ import { maliyetDurumu } from '../utils/cost';
 import { bilinenSayi, satirTutari, ekranTutari } from '../utils/para';
 import { nakitAkisi, dovizTopla, ticariAlacak, stokDegeri, duranVarlik, ticariBorc, kdvBorcu, bilanco } from '../utils/muhasebe/nakitBilanco';
 import { paraYaz, tlYaz, kisaTutar, kurFarki } from '../utils/currency';
-import { babsFormu, ciroTemeli, senaryoProjeksiyonu, kdvAnalizi, type BabsFormu } from '../utils/muhasebe/babsKdvAnaliz';
+import { babsFormu, ciroTemeli, senaryoProjeksiyonu, type BabsFormu } from '../utils/muhasebe/babsKdvAnaliz';
 import { MUHASEBE_MENU } from '../lib/muhasebeMenu';
 import { APP_ROLES, isAllowed } from '../lib/rbac';
 import TahsilatHatirlatmaKutusu from '../components/muhasebe/TahsilatHatirlatmaKutusu';
@@ -39,7 +38,7 @@ import { zamanMs, gunAnahtari, gunBasi, bugunAnahtari, tarihYaz, sonGuncellemeMs
 import BakiyeDamgasi from '../components/ortak/BakiyeDamgasi';
 import { cariHareketleri, cariOzet, krediLimiti, krediKullanimi, onayBekleyenler } from '../utils/muhasebe/cariEkstreOnay';
 import { butceGercekOzeti } from '../utils/muhasebe/butceGercek';
-import { butceGercekYili, kdvMutabakat, gelirButceYili, varyansAnalizi, type VaryansKalemi } from '../utils/muhasebe/butceVaryans';
+import { butceGercekYili, gelirButceYili, varyansAnalizi, type VaryansKalemi } from '../utils/muhasebe/butceVaryans';
 import { faturaTakipSiparisleri, faturaTakipMikroOzeti } from '../utils/muhasebe/faturalar';
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
 import { oc } from '../i18n/ortak';
@@ -71,7 +70,7 @@ const FxInput = ({ value, onChange, w = 'w-28' }: { value: number; onChange: (v:
 
 type BudgetEntry = { dept: string; budgetTRY: number };
 
-type MuhasebeTab = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'kdv'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'kdv-mutabakat'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
+type MuhasebeTab = 'genel'|'sabit-kiymet'|'maliyet'|'ap'|'butce'|'nakit-akis'|'banka'|'ar-aging'|'finansal-oranlar'|'kasa'|'bilanco'|'mutabakat'|'masraf'|'babs'|'cari'|'fatura-takip'|'fiyat-kural'|'butce-gercek'|'oto-fatura'|'gelir-tanima'|'gelir-gider-butce'|'varyans-analiz'|'kur-degerleme'|'tekrar-fatura'|'sirket-arasi';
 
 interface Props {
   currentLanguage: 'tr' | 'en';
@@ -172,8 +171,6 @@ interface Props {
 
   p557Scenario: 'base' | 'best' | 'worst';
   setP557Scenario: React.Dispatch<React.SetStateAction<'base' | 'best' | 'worst'>>;
-  p558Year: string;
-  setP558Year: React.Dispatch<React.SetStateAction<string>>;
   p580Year: string;
   setP580Year: React.Dispatch<React.SetStateAction<string>>;
 
@@ -190,9 +187,6 @@ interface Props {
   setP597ShowForm: React.Dispatch<React.SetStateAction<boolean>>;
   p597Draft: { customerName: string; totalValue: string; startDate: string; endDate: string; recognized: string };
   setP597Draft: React.Dispatch<React.SetStateAction<{ customerName: string; totalValue: string; startDate: string; endDate: string; recognized: string }>>;
-
-  p617Month: string;
-  setP617Month: React.Dispatch<React.SetStateAction<string>>;
 
   p623LCs: Array<{ id: string; bank: string; beneficiary: string; amount: number; currency: 'USD' | 'EUR'; expiryDate: string; status: 'Açık' | 'Kullanıldı' | 'Sona Erdi' | 'İptal'; ref: string }>;
   setP623LCs: React.Dispatch<React.SetStateAction<Array<{ id: string; bank: string; beneficiary: string; amount: number; currency: 'USD' | 'EUR'; expiryDate: string; status: 'Açık' | 'Kullanıldı' | 'Sona Erdi' | 'İptal'; ref: string }>>>;
@@ -255,10 +249,9 @@ export default function MuhasebePage(props: Props) {
     p555Period, setP555Period, p559Customer, setP559Customer, p560ApprovalThreshold, setP560ApprovalThreshold,
     p564FaturaFilter, setP564FaturaFilter,
     p573Rules, setP573Rules, p573Draft, setP573Draft, p573ShowForm, setP573ShowForm,
-    p557Scenario, setP557Scenario, p558Year, setP558Year, p580Year, setP580Year,
+    p557Scenario, setP557Scenario, p580Year, setP580Year,
     p591Schedules, setP591Schedules, p591ShowForm, setP591ShowForm, p591Draft, setP591Draft,
     p597Contracts, setP597Contracts, p597ShowForm, setP597ShowForm, p597Draft, setP597Draft,
-    p617Month, setP617Month,
     p623LCs, setP623LCs, p623ShowForm, setP623ShowForm, p623Draft, setP623Draft,
     p625BudgetYear, setP625BudgetYear, p625BudgetData, setP625BudgetData, p625EditMonth, setP625EditMonth,
     p630InvoicePeriod, setP630InvoicePeriod,
@@ -282,7 +275,7 @@ export default function MuhasebePage(props: Props) {
   // Ekstre yükleme sunucuda `bankTransactions` yazma yetkisi ister: yetkisi olmayana düğme gösterilmez.
   const ekstreYukleyebilir = isAllowed(APP_ROLES.find(r => r === userRole) ?? null, 'bankTransactions', 'write');
 
-  // ── Mikro faturaları (KDV Mutabakat / e-Fatura Takip / Ba-Bs / Finansal Oranlar) ─
+  // ── Mikro faturaları (e-Fatura Takip / Ba-Bs / Finansal Oranlar) ─
   // Bu paneller `orders` (Cetpa) okuyordu; Cetpa siparişi boş → hepsi ₺0/boş.
   // mikroFaturalar hem GİDEN (satış) hem GELEN (alış) faturaları tutar; her panel
   // uygun yönü kullanır. Eşleme ortak hook'ta (useMikroFaturalar) — tek kaynak.
@@ -379,59 +372,6 @@ export default function MuhasebePage(props: Props) {
                       )}
                     </motion.div>
                   )}
-
-                  {/* ── Phase 146: VAT/KDV Monthly Dashboard ── */}
-                  {muhasebeTab === 'genel' && orders.some(kdvKaydiMi) && (() => {
-                    const ozet146 = kdvAylikOzet(orders, new Date());
-                    const months146 = ozet146.aylar.map(a => ({ ...a, label: tarihYaz(a.tarih, { month: 'short', year: '2-digit' }, currentLanguage === 'tr' ? 'tr' : 'en') }));
-                    const maxKDV = Math.max(...months146.map(m => m.kdv.toplam), 1);
-                    return (
-                      <div className="apple-card p-6">
-                        <div className="flex items-center justify-between mb-4">
-                          <div>
-                            <h3 className="font-bold text-gray-800">{mc(currentLanguage).kdv_ozeti_son_6_ay}</h3>
-                            <p className="text-xs text-gray-400 mt-0.5">{mc(currentLanguage).tahsil_edilen_kdv_kdv_haric_ciro}</p>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-xs text-gray-500">{oc(currentLanguage).toplam_kdv}</p>
-                            <p className="text-2xl font-bold text-purple-600">{paraYaz(ekranTutari(ozet146.toplamKdv), { ondalik: 0 })}</p>
-                            {ozet146.toplamKdv.bilinmeyen > 0 && <p className="text-[10px] text-amber-600">{ozet146.toplamKdv.bilinmeyen} {mc(currentLanguage).kayit_tutarsiz}</p>}
-                            {mfKaynaksizNotu(ozet146.kaynaksizDisi, currentLanguage) && <p data-mf-kaynaksiz-notu="kdv-aylik" className="text-[10px] text-amber-700">{mfKaynaksizNotu(ozet146.kaynaksizDisi, currentLanguage)}</p>}
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-3 gap-3 mb-5">
-                          {[
-                            { label: mc(currentLanguage).kdv_haric_ciro, value: paraYaz(ekranTutari(ozet146.toplamNet), { ondalik: 0 }), color: 'text-blue-600', tutarsiz: ozet146.toplamNet.bilinmeyen },
-                            { label: mc(currentLanguage).kdv_tutari, value: paraYaz(ekranTutari(ozet146.toplamKdv), { ondalik: 0 }), color: 'text-purple-600', tutarsiz: ozet146.toplamKdv.bilinmeyen },
-                            { label: mc(currentLanguage).efektif_kdv_orani, value: ozet146.efektifOran === null ? '—' : `%${ozet146.efektifOran.toFixed(1)}`, color: 'text-gray-700', tutarsiz: 0 },
-                          ].map(k => (
-                            <div key={k.label} className="bg-gray-50 rounded-xl p-3 text-center">
-                              <p className={`text-lg font-bold ${k.color}`}>{k.value}</p>
-                              <p className="text-[10px] text-gray-400 mt-0.5">{k.label}</p>
-                              {k.tutarsiz > 0 && <p className="text-[10px] text-amber-600">{k.tutarsiz} {mc(currentLanguage).kayit_tutarsiz}</p>}
-                            </div>
-                          ))}
-                        </div>
-                        <div className="space-y-3">
-                          {months146.map(m => {
-                            const w = Math.round((m.kdv.toplam / maxKDV) * 100);
-                            return (
-                              <div key={m.label} className="flex items-center gap-3">
-                                <span className="text-xs text-gray-500 w-12 text-right shrink-0">{m.label}</span>
-                                <div className="flex-1 h-3 bg-gray-100 rounded-full overflow-hidden">
-                                  <div className="h-full bg-purple-400 rounded-full transition-all" style={{ width: `${w}%` }} />
-                                </div>
-                                <span className="text-xs text-gray-600 tabular-nums shrink-0 w-24 text-right">
-                                  {paraYaz(ekranTutari(m.kdv), { ondalik: 0 })}{m.kdv.bilinmeyen > 0 && <span className="text-amber-600" title={`${m.kdv.bilinmeyen} ${mc(currentLanguage).kayit_tutarsiz}`}> *</span>}
-                                </span>
-                                <span className="text-[10px] text-gray-400 shrink-0">{m.faturali} {mc(currentLanguage).fatura}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
 
                   {/* ── Phase 110: Ödenecekler / AP Tracker ── */}
                   {muhasebeTab === 'ap' && (
@@ -1338,7 +1278,7 @@ export default function MuhasebePage(props: Props) {
                     // TAMAMINI toplamak (önceki hata, 2026-08-13 code review bulgusu) yıllarca
                     // tahsil edilmiş ve zaten ödenmiş KDV'yi de borç gibi gösterip bilançoyu
                     // şişiriyordu. Cari aya (henüz beyan edilmemiş varsayılan dönem) sınırlandı —
-                    // aynı kapsam KDV Analizi/KDV Mutabakat sekmelerinde de kullanılıyor.
+                    // aynı kapsam KDV sekmesinin seçili ayında da kullanılıyor.
                     const guncelAy547 = bugunAnahtari().slice(0, 7); // yerel YYYY-MM (UTC ay kayması yok)
                     // kdvT547.mikroNet negatifse devreden KDV (borca 0 girer). ÜST AKIŞ DÜZELDİ (Faz 3 2/n,
                     // 2026-09-18): useMikroFaturalar artık bilinmeyen KDV'yi NaN veriyor (sunucudaki ISNULL(…,0)
@@ -1889,166 +1829,6 @@ export default function MuhasebePage(props: Props) {
                           </div>
                         </div>
                         <p className="text-[10px] text-gray-400 text-center">{tr557?`Temel: Son 6 aylık ortalama ciro ${kisaTutar(temel.ortalama, { fmt: 'K' })} (${temel.ciroluAy} cirolu ay) · Gider tahmini cironun %65\'i varsayıldı.`:`Baseline: Last 6-month avg revenue ${kisaTutar(temel.ortalama, { fmt: 'K' })} (${temel.ciroluAy} months with revenue) · Expenses assumed at 65% of revenue.`}{temel.bilinmeyen > 0 && ` · ${temel.bilinmeyen} ${mc(tr557).siparisin_tutari_bilinmiyor_tabana_girmedi}`}{temel.tarihsiz > 0 && ` · ${temel.tarihsiz} ${mc(tr557).siparisin_tarihi_cozulemedi}`}</p>
-                      </motion.div>
-                    );
-                  })()}
-
-                  {/* ── Phase 558: KDV Analiz Raporu ──────────────────────────────────── */}
-                  {muhasebeTab === 'kdv' && (() => {
-                    const tr558 = currentLanguage === 'tr';
-                    const yearNum = Number(p558Year);
-
-                    // KAYNAK: Mikro faturaları (giden=satış → tahsil edilen KDV, gelen=alış
-                    // → ödenen KDV). Önceki sürüm yalnız native orders'a bakıyordu — bu
-                    // carinin satışları Mikro'dan geldiği için orders.kdvTutari hep boş
-                    // kalıyor, ekran hep ₺0 gösteriyordu (KDV Mutabakat/Phase 617'de aynı
-                    // kök sebep zaten çözülmüştü, burada unutulmuştu). "Ödenen KDV" de
-                    // artık gerçek alış faturası KDV'si — eski %30-tahmin kaldırıldı.
-                    // Hesap tek kaynakta: babsKdvAnaliz.kdvAnalizi — KDV'si bilinmeyen fatura toplama girmez,
-                    // SAYILIR (bilinmeyen); tarihi çözülemeyen fatura hiçbir yıla girmez (tarihsiz).
-                    // ÜST AKIŞ DÜZELDİ (Faz 3 2/n, 2026-09-18): useMikroFaturalar `kdv`yi 0'a zorlamıyor —
-                    // `bilinmeyen` sayacı Mikro faturaları için de dolar. 2026-09-18 öncesi dokümanların
-                    // bayat ₺0'ı da hook'taki korumayla yakalanır (kesin çözüm tam yeniden import).
-                    const kdv = kdvAnalizi(mikroFaturalar, yearNum);
-                    const monthlyData = kdv.aylar.map(a => ({ m: a.ay, collected: ekranTutari(a.tahsil), paidEst: ekranTutari(a.odenen), net: a.net, bilinmeyen: a.bilinmeyen }));
-
-                    const totCol = ekranTutari(kdv.toplamTahsil), totPaid = ekranTutari(kdv.toplamOdenen), totNet = kdv.toplamNet;
-                    const kdvBilinmeyen = kdv.toplamTahsil.bilinmeyen + kdv.toplamOdenen.bilinmeyen;
-                    const monthNames = tr558
-                      ? ['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara']
-                      : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-                    // NaN (bilinmeyen ay) ölçeğe girmez; `, 1` sıfıra-bölme koruması (para iddiası değil).
-                    const maxVal = Math.max(...monthlyData.map(d => d.collected).filter(v => Number.isFinite(v)), 1);
-
-                    // KDV by rate breakdown — Mikro giden (satış) faturalarından, gerçek oran.
-                    // Karma oranlı faturalar (hem %10 hem %20) tek f.oran'a göre kovalanırsa
-                    // KDV'si yanlış orana yazılır — ayrı "karma" kovası (task #27, #18'in
-                    // aynı kök nedenli devamı).
-                    const rateMap = kdv.oranDagilimi;
-
-                    return (
-                      <motion.div key="kdv" initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} exit={{opacity:0,y:-8}} className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="font-bold text-gray-800 flex items-center gap-2">
-                            <Receipt className="w-5 h-5 text-brand" />
-                            {mc(tr558).kdv_analiz_raporu}
-                          </h3>
-                          <div className="flex items-center gap-2">
-                            <label className="text-xs text-gray-500">{mc(tr558).yil}</label>
-                            <select className="apple-input text-sm px-3 py-1.5" value={p558Year} onChange={e => setP558Year(e.target.value)}>
-                              {[0,1,2].map(i => { const y = String(new Date().getFullYear() - i); return <option key={y} value={y}>{y}</option>; })}
-                            </select>
-                          </div>
-                        </div>
-
-                        {kdv.faturaSayisi === 0 && (
-                          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 text-sm text-amber-800 flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                            {tr558 ? `${yearNum} yılında Mikro faturası bulunamadı. "Faturalar" çekilmiş mi?` : `No Mikro invoices found for ${yearNum}.`}
-                          </div>
-                        )}
-
-                        {/* Faturasız (seri Q) satış resmî KDV analizine girmez (K3; şartname q-serisi v3 Q9) — rakam saf işlevden. */}
-                        {faturasizDisiNotu(kdv.faturasizDisi, currentLanguage) && (
-                          <p data-faturasiz-notu="kdv-analizi" className="text-[11px] text-gray-500">{faturasizDisiNotu(kdv.faturasizDisi, currentLanguage)}</p>
-                        )}
-                        {/* KPI bar */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          {[
-                            { label: mc(tr558).tahsil_edilen_kdv, val: totCol, color:'text-emerald-700', bg:'bg-emerald-50' },
-                            { label: mc(tr558).odenen_kdv, val: totPaid, color:'text-red-600', bg:'bg-red-50' },
-                            { label: mc(tr558).net_kdv_borcu, val: totNet, color: totNet>0?'text-amber-700':'text-blue-700', bg: totNet>0?'bg-amber-50':'bg-blue-50' },
-                          ].map(k => (
-                            <div key={k.label} className={`apple-card p-4 ${k.bg}`}>
-                              <p className="text-[10px] font-bold text-gray-400">{k.label}</p>
-                              <p className={`text-xl font-black mt-1 ${k.color}`}>{fmtKpi(k.val,'full',0)}</p>
-                            </div>
-                          ))}
-                        </div>
-                        {kdvBilinmeyen > 0 && (
-                          <p className="text-[11px] text-amber-700">{tr558 ? `${kdvBilinmeyen} faturanın KDV tutarı bilinmiyor — toplama girmedi.` : `${kdvBilinmeyen} invoices have an unknown VAT amount — excluded from totals.`}</p>
-                        )}
-                        {kdv.tarihsiz > 0 && (
-                          <p className="text-[11px] text-amber-700">{tr558 ? `${kdv.tarihsiz} faturanın tarihi çözülemedi — hiçbir yıla girmiyor.` : `${kdv.tarihsiz} invoices have no resolvable date — they fall into no year.`}</p>
-                        )}
-
-                        {/* Monthly bar chart */}
-                        <div className="apple-card p-5">
-                          <h4 className="font-bold text-gray-700 text-sm mb-4">{mc(tr558).aylik_kdv_tahsilati} — {p558Year}</h4>
-                          <div className="flex items-end gap-1 h-32">
-                            {monthlyData.map(d => (
-                              <div key={d.m} className="flex-1 flex flex-col items-center gap-1">
-                                <div className="w-full bg-brand/10 rounded-t relative flex flex-col justify-end" style={{height:'100px'}}>
-                                  <div className="bg-brand/70 rounded-t transition-all duration-500 w-full"
-                                    style={{height: `${Number.isFinite(d.collected) ? (d.collected/maxVal)*100 : 0}%`, minHeight: d.collected>0?'2px':'0'}} />
-                                  {d.paidEst > 0 && (
-                                    <div className="absolute bottom-0 left-0 right-0 bg-red-300/50 rounded-t" style={{height:`${(d.paidEst/maxVal)*100}%`}} />
-                                  )}
-                                </div>
-                                <span className="text-[9px] text-gray-400">{monthNames[d.m-1]}</span>
-                              </div>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
-                            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-brand/70 inline-block" />{oc(tr558).tahsil}</span>
-                            <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-red-300/50 inline-block" />{oc(tr558).odenen}</span>
-                          </div>
-                        </div>
-
-                        {/* Monthly table */}
-                        <div className="apple-card p-5">
-                          <h4 className="font-bold text-gray-700 text-sm mb-3">{mc(tr558).donem_detayi}</h4>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs">
-                              <thead>
-                                <tr className="border-b border-gray-100">
-                                  {[oc(tr558).ay, mc(tr558).tahsil_edilen_kdv_2, mc(tr558).odenen_kdv_2, mc(tr558).net_kdv].map(h => (
-                                    <th key={h} className="py-2 px-3 text-left text-[10px] font-bold text-gray-400 uppercase">{h}</th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-gray-50">
-                                {monthlyData.map(d => (
-                                  <tr key={d.m} className="hover:bg-gray-50/50">
-                                    <td className="px-3 py-2 font-semibold text-gray-700">{monthNames[d.m-1]}{d.bilinmeyen > 0 && <span className="ml-1 text-[10px] font-normal text-amber-600">· {d.bilinmeyen} {mc(tr558).fatura_kdv_si_bilinmiyor}</span>}</td>
-                                    <td className="px-3 py-2 text-emerald-700 font-mono">{d.collected > 0 ? paraYaz(d.collected) : '—'}</td>
-                                    <td className="px-3 py-2 text-red-500 font-mono">{d.paidEst > 0 ? paraYaz(d.paidEst) : '—'}</td>
-                                    <td className={`px-3 py-2 font-bold font-mono ${d.net > 0 ? 'text-amber-700' : d.net < 0 ? 'text-blue-700' : 'text-gray-400'}`}>
-                                      {d.net !== 0 ? paraYaz(d.net) : '—'}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                              <tfoot>
-                                <tr className="border-t-2 border-gray-200 font-bold bg-gray-50">
-                                  <td className="px-3 py-2 text-[10px] uppercase text-gray-500">{oc(tr558).toplam}</td>
-                                  <td className="px-3 py-2 text-emerald-700 font-mono">{paraYaz(totCol)}</td>
-                                  <td className="px-3 py-2 text-red-500 font-mono">{paraYaz(totPaid)}</td>
-                                  <td className={`px-3 py-2 font-mono ${totNet>0?'text-amber-700':'text-blue-700'}`}>{paraYaz(totNet)}</td>
-                                </tr>
-                              </tfoot>
-                            </table>
-                          </div>
-                          {Object.keys(rateMap).length > 0 && (
-                            <div className="mt-4 pt-4 border-t border-gray-100">
-                              <p className="text-[10px] font-bold text-gray-400 uppercase mb-2">{tr558 ? `KDV Oranına Göre Dağılım (${yearNum})` : `Distribution by VAT Rate (${yearNum})`}</p>
-                              <div className="flex flex-wrap gap-3">
-                                {/* 'karma' ve 'bilinmiyor' ikisi de Number()'da NaN'a
-                                    düşüp aynı -1 rütbesine kayardı — 'karma' önce gelsin. */}
-                                {Object.entries(rateMap).sort((a,b) => {
-                                  const rank = (k: string) => k === 'karma' ? -0.5 : (Number(k) || -1);
-                                  return rank(b[0]) - rank(a[0]);
-                                }).map(([rate, total]) => (
-                                  <div key={rate} className="bg-gray-50 rounded-xl px-3 py-2">
-                                    <p className="text-[10px] text-gray-400">{rate === 'bilinmiyor' ? (oc(tr558).oran_yok) : rate === 'karma' ? (oc(tr558).karma_oran) : `%${rate} KDV`}</p>
-                                    <p className="font-bold text-gray-800 text-sm">{paraYaz(ekranTutari(total))}{total.bilinmeyen > 0 && <span className="ml-1 text-[10px] font-normal text-amber-600">· {total.bilinmeyen} {mc(tr558).fatura_kdv_si_bilinmiyor}</span>}</p>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                          <p className="text-[10px] text-gray-400 mt-3">* {mc(tr558).tahsil_edilen_ve_odenen_kdv_mikro_dan_cekilen_sa}</p>
-                        </div>
                       </motion.div>
                     );
                   })()}
@@ -2934,83 +2714,6 @@ export default function MuhasebePage(props: Props) {
                               <p className="font-bold text-gray-700">{mc(tr597).toplam_ertelenmis_gelir} <span className="text-amber-600">{paraYaz(p597Contracts.reduce((s,c)=>s+(c.totalValue-c.recognized),0))}</span></p>
                             </div>
                           </div>
-                        )}
-                      </motion.div>
-                    );
-                  })()}
-
-                  {/* ── Phase 617: KDV Mutabakat ────────────────────────────────────── */}
-                  {muhasebeTab === 'kdv-mutabakat' && (() => {
-                    const tr617 = currentLanguage === 'tr';
-                    // KAYNAK: Mikro GİDEN (satış) faturaları — seçili dönem (YYYY-MM).
-                    // orders (Cetpa) boştu → panel hep 0. matrah/kdv/oran import'tan ayrık gelir:
-                    // matrah Mikro'nun net okuması (cha_aratoplam − Σcha_ft_iskonto, lib/faturaMatrahi;
-                    // başlık okunamazsa satır neti), KDV satırlardan; eski kod totalPrice'ı 1.18'e
-                    // bölüyordu — burada bölme YOK. Tevkifat modellenmez. oran vergiPntr'den (20/10/0/1).
-                    // Hesap tek kaynakta (utils/muhasebe/butceVaryans.kdvMutabakat): giden fatura + faturasız
-                    // (iptal/faturalı/hasInvoice/Mikro-kaynaklı DIŞI) sipariş; oran bantları veriden, karma
-                    // bantta tek oran uydurulmaz (null). Bilinmeyen tutar 0 değil — toplama girmez, sayılır;
-                    // ekranda '—' + "N kayıt tutarsız".
-                    const m617 = kdvMutabakat(mikroFaturalar, orders, p617Month);
-                    const donemFaturalar = { length: m617.faturaAdedi };
-                    const donemFaturasiz = { length: m617.faturasizAdedi };
-                    // «Faturasız / muaf» satırı MATRAH basar (bant satırlarıyla aynı sütun): satırların toplamı = Toplam Matrah kartı.
-                    // Meblağ (`faturasizTutar`, KDV dâhil) basılınca Q'nun KDV'si kadar fazla çıkıyordu. Not: iki bilinmeyenin büyüğü.
-                    const faturasizMatrah = ekranTutari(m617.faturasizMatrah);
-                    const faturasizTutarsiz = Math.max(m617.faturasizMatrah.bilinmeyen, m617.faturasizTutar.bilinmeyen);
-                    const totalRevenue = ekranTutari(m617.ciro);
-                    const totalMatrah = ekranTutari(m617.matrah);
-                    const totalKdv = ekranTutari(m617.kdv);
-                    const oranRows = m617.bantlar;
-                    const tutarsiz617 = (n: number) => n > 0 ? `${n} ${mc(tr617).kayit_tutarsiz}` : null;
-                    const bandColor = (oran: number | null) => oran === 20 ? 'text-purple-600' : oran === 10 ? 'text-amber-600' : oran === 0 ? 'text-gray-500' : 'text-blue-600';
-                    return (
-                      <motion.div initial={{opacity:0,y:6}} animate={{opacity:1,y:0}} className="space-y-4">
-                        <ModuleHeader title={mc(tr617).kdv_mutabakat} subtitle={mc(tr617).donem_bazinda_mikro_satis_faturalarindan_kdv_ana} icon={FileText}/>
-                        <div className="flex items-center gap-3">
-                          <input type="month" value={p617Month} onChange={e=>setP617Month(e.target.value)} className="apple-input px-3 py-2 text-sm"/>
-                        </div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                          {[
-                            {label:oc(tr617).toplam_ciro,val:paraYaz(totalRevenue, { ondalik: 0 }),color:'text-blue-600',bg:'bg-blue-50',not:tutarsiz617(m617.ciro.bilinmeyen)},
-                            {label:mc(tr617).toplam_matrah,val:paraYaz(totalMatrah, { ondalik: 0 }),color:'text-purple-600',bg:'bg-purple-50',not:tutarsiz617(m617.matrah.bilinmeyen)},
-                            {label:oc(tr617).toplam_kdv,val:paraYaz(totalKdv, { ondalik: 0 }),color:'text-emerald-600',bg:'bg-emerald-50',
-                              // Faturasız (Q) satırın KDV'si toplam KDV'ye girmez (K4; şartname q-serisi v3 Q10-1) — 0 değilse not.
-                              not:[tutarsiz617(m617.kdv.bilinmeyen),
-                                (m617.faturasizKdv.toplam !== 0 || m617.faturasizKdv.bilinmeyen > 0) ? mc(tr617).faturasiz_q_kdv_notu.replace('{kdv}', paraYaz(ekranTutari(m617.faturasizKdv))) : null,
-                              ].filter(Boolean).join(' · ') || null},
-                            {label:mc(tr617).fatura_sayisi,val:String(donemFaturalar.length),color:'text-amber-600',bg:'bg-amber-50',not:null},
-                          ].map(k=>(
-                            <div key={k.label} className={`apple-card p-5 ${k.bg}`}>
-                              <p className="text-[10px] font-bold text-gray-400 uppercase">{k.label}</p>
-                              <p className={`text-xl font-black ${k.color}`}>{k.val}</p>
-                              {k.not && <p className="text-[10px] text-amber-600">{k.not}</p>}
-                            </div>
-                          ))}
-                        </div>
-                        <div className="apple-card overflow-hidden">
-                          <div className="px-4 py-3 border-b border-gray-100 bg-gray-50"><h3 className="font-bold text-gray-800 text-sm">{mc(tr617).kdv_dilimi_analizi}</h3></div>
-                          <div className="divide-y divide-gray-50">
-                            {oranRows.map(row=>(
-                              <div key={row.anahtar} className="grid grid-cols-2 sm:grid-cols-4 gap-y-1 px-4 py-3 text-xs">
-                                <span className={`font-bold ${bandColor(row.oran)}`}>{row.oranKarma ? (oc(tr617).karma_oran) : row.oran === null ? (oc(tr617).oran_yok) : `%${row.oran} KDV`}</span>
-                                <span className="tabular-nums text-gray-600">{paraYaz(ekranTutari(row.matrah), { ondalik: 0 })}</span>
-                                <span className="tabular-nums font-bold text-gray-800">{paraYaz(ekranTutari(row.kdv), { ondalik: 0 })}</span>
-                                <span className="text-gray-400">{row.adet} {mc(tr617).fatura_2}{row.tutarsiz > 0 && <span className="text-amber-600"> · {tutarsiz617(row.tutarsiz)}</span>}</span>
-                              </div>
-                            ))}
-                            {donemFaturasiz.length > 0 && (
-                              <div key="faturasiz" className="grid grid-cols-4 px-4 py-3 text-xs bg-gray-50/60">
-                                <span className="font-bold text-gray-500">{mc(tr617).faturasiz_muaf}</span>
-                                <span className="tabular-nums text-gray-600">{paraYaz(faturasizMatrah, { ondalik: 0 })}</span>
-                                <span className="tabular-nums font-bold text-gray-800">₺0</span>
-                                <span className="text-gray-400">{donemFaturasiz.length} {mc(tr617).islem}{faturasizTutarsiz > 0 && <span className="text-amber-600"> · {tutarsiz617(faturasizTutarsiz)}</span>}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        {donemFaturalar.length === 0 && donemFaturasiz.length === 0 && (
-                          <p className="text-center text-gray-400 text-sm py-8">{tr617?`${p617Month} döneminde Mikro satış faturası bulunamadı. "Faturalar" çekilmiş mi?`:`No Mikro sales invoices for ${p617Month}.`}</p>
                         )}
                       </motion.div>
                     );

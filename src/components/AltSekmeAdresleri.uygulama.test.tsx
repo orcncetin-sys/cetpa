@@ -388,6 +388,20 @@ describe('Gerçek App: menüden kalkan «P & L» adresleri', () => {
   });
 });
 
+describe('Gerçek App: menüden kalkan iki KDV raporunun adresi', () => {
+  const kdv = MUHASEBE_MENU.find(m => m.id === 'kdv')?.tr ?? '';
+
+  it.each([['/muhasebe/kdv-analiz', 'KDV Analizi'], ['/muhasebe/kdv-mutabakat', 'KDV Mutabakat']])('`%s` açılışı «KDV»dir; adres `/muhasebe/kdv`, tarihçe yalnız testin kaydı kadar uzar', async (yol, eskiAd) => {
+    const onceki = window.history.length;
+    const { container } = await ac(yol);
+    expect(kdv).not.toBe('');
+    expect(aktifAltOgeler(container)).toEqual([kdv]);
+    expect(adres()).toBe('/muhasebe/kdv');
+    expect(window.history.length).toBe(onceki + 1);
+    expect(() => menuDugmesi(container, eskiAd)).toThrow();
+  });
+});
+
 // Bu blok dosyanın SONUNDA durur: Geri ile tarihçe imleci geride kalır; ardından gelen bir testin `history.length` sayımı
 // (`ac()`den ÖNCE ölçenler) bozulurdu. Buraya yeni test eklenirse bu bloğun ÜSTÜNE eklenmelidir.
 describe('Gerçek App: Geri ile yetkisiz adrese dönüş tuzağa düşürmez (D1-a)', () => {

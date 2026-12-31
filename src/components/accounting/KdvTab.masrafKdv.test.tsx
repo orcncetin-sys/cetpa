@@ -34,6 +34,7 @@ function ciz(masrafKdv: MasrafKdvDurumu, { dil = 'tr' as 'tr' | 'en', odenecek =
   const { container } = render(<KdvTab
     t={ac(dil)} currentLanguage={dil} MONTHS={['Ocak', 'Şubat', 'Mart']} kdvMonth={3} setKdvMonth={bos} kdvYear={2026} setKdvYear={bos}
     hesaplananKDV={1500} indirilecekKDV={500} odenecekKDV={odenecek} kdvDonem={kdvDonem} setDrillDown={setDrillDown}
+    journalEntries={[]} mikroFaturalar={[]} orders={[]} cariAdlari={new Map()} onFaturaAc={bos}
     kdvSearch="" setKdvSearch={bos} kdvSortBy="ay" kdvSortDir2="asc" setKdvSortBy={bos} setKdvSortDir2={bos}
     kdvOranBreakdown={{}} downloadVatDeclaration={bos} downloadVatDeclarationCSV={bos} masrafKdv={masrafKdv}
   />);

@@ -1,16 +1,17 @@
 /**
- * babsKdvAnaliz.test.ts — MuhasebePage üç panelinin hesap sözleşmesi. ÖNCE YAZILDI (Faz 3 1/n, 2026-09-13).
+ * babsKdvAnaliz.test.ts — MuhasebePage iki panelinin hesap sözleşmesi. ÖNCE YAZILDI (Faz 3 1/n, 2026-09-13).
  *
  *   • Phase 555 Ba/Bs Formu       (MuhasebePage ~2013-2110)  baMap/bsMap: `(baMap[ad] || 0) + f.tutar`
  *   • Phase 557 Senaryo Bütçesi   (~2112-2207)  `reduce(s + (o.totalPrice || 0))`, `/ (… || 1)`, `margin : 0`
- *   • Phase 558 KDV Analiz Raporu (~2209-2373)  `reduce(s + f.kdv)`, `f.kdv > 0` süzgeci, `rateMap[key] || 0`
+ *
+ * Phase 558 «KDV Analizi» 2026-12-31'de kalktı (menü birleştirme grup 4): iddiaları `kdvYili.test.ts`te.
  *
  * Kural (CLAUDE.md): bilinmeyen tutar 0 DEĞİL — toplama girmez, SAYILIR (`bilinmeyen`); ekranda '—' + not.
  * Oran/ortalama hesaplanamıyorsa null — %0 ya da ₺0K uydurulmaz. Tarihi çözülemeyen kayıt bugüne düşmez, sayılır.
  */
 import { describe, it, expect } from 'vitest';
-import { donemAnahtari, babsFormu, ciroTemeli, senaryoProjeksiyonu, kdvAnalizi, kdvOranAnahtari } from './babsKdvAnaliz';
-import { ekranTutari, bilinenSayi } from '../para';
+import { donemAnahtari, babsFormu, ciroTemeli, senaryoProjeksiyonu } from './babsKdvAnaliz';
+import { ekranTutari } from '../para';
 
 const SIMDI = new Date(2026, 8, 13, 10, 0, 0); // 13 Eyl 2026 10:00 (yerel)
 const gun = (y: number, ay: number, g: number) => new Date(y, ay - 1, g, 12);
@@ -177,81 +178,5 @@ describe('senaryoProjeksiyonu — 12 aylık ciro/gider/net/marj', () => {
     const p = zorunlu(senaryoProjeksiyonu(10000, { buyume: 0, giderBuyume: 0 }, SIMDI, 3, 0.5));
     expect(p.aylar.map(m => m.gider)).toEqual([5000, 5000, 5000]);
     expect(p.toplamNet).toBe(15000);
-  });
-});
-
-// ── Phase 558: KDV Analiz ──────────────────────────────────────────────────────────────────
-
-const KDV_FATURALARI = [
-  { cariKod: 'ŞİŞ01', yon: 'giden', tarih: '2026-01-10', kdv: 2000, oran: 20, oranKarma: false },
-  { cariKod: 'IŞK02', yon: 'giden', tarih: '2026-01-20', kdv: 500, oran: 10, oranKarma: false },
-  { cariKod: 'ÇAĞ03', yon: 'gelen', tarih: '2026-01-05', kdv: 800, oran: 20, oranKarma: false },
-  { cariKod: 'ÖMR04', yon: 'giden', tarih: '2026-03-01', kdv: undefined, oran: 20, oranKarma: false }, // KDV'si bilinmeyen satış
-  { cariKod: 'ÜLK05', yon: 'giden', tarih: '2026-03-02', kdv: 300, oran: 20, oranKarma: true },       // karma oranlı
-  { cariKod: 'ŞİŞ01', yon: 'giden', tarih: '2026-04-01', kdv: 100, oran: null, oranKarma: false },     // oranı çözülememiş
-  { cariKod: 'ŞİŞ01', yon: 'giden', tarih: '2026-05-01', kdv: 0, oran: 0, oranKarma: false },          // KDV'siz (istisna)
-  { cariKod: 'ÇAĞ03', yon: 'gelen', tarih: '2026-06-01', kdv: NaN, oran: 20, oranKarma: false },       // KDV'si bilinmeyen alış
-  { cariKod: 'IŞK02', yon: 'giden', tarih: '2026-07-01', kdv: '250', oran: 20, oranKarma: false },
-  { cariKod: 'IŞK02', yon: 'giden', tarih: '2026-08-01', kdv: -100, oran: 20, oranKarma: false },      // iade
-  { cariKod: 'ŞİŞ01', yon: 'giden', tarih: '2025-12-31', kdv: 9999, oran: 20, oranKarma: false },      // başka yıl
-  { cariKod: 'ŞİŞ01', yon: 'giden', tarih: '', kdv: 1234, oran: 20, oranKarma: false },                // tarihsiz
-];
-
-describe('kdvOranAnahtari — oran kovası', () => {
-  it('karma > sayısal oran > bilinmiyor', () => {
-    expect(kdvOranAnahtari({ oran: 20, oranKarma: true })).toBe('karma');
-    expect(kdvOranAnahtari({ oran: 20, oranKarma: false })).toBe('20');
-    expect(kdvOranAnahtari({ oran: '10' })).toBe('10');
-    expect(kdvOranAnahtari({ oran: null })).toBe('bilinmiyor');
-    expect(kdvOranAnahtari({ oran: NaN })).toBe('bilinmiyor');
-    expect(kdvOranAnahtari({})).toBe('bilinmiyor');
-  });
-});
-
-describe('kdvAnalizi — yıllık tahsil edilen / ödenen / net KDV', () => {
-  it('12 ay Ocak→Aralık; giden=tahsil, gelen=ödenen; bilinmeyen KDV toplama girmez, sayılır', () => {
-    const k = kdvAnalizi(KDV_FATURALARI, 2026);
-    expect(k.aylar).toHaveLength(12);
-    expect(k.aylar.map(a => a.anahtar)[0]).toBe('2026-01');
-    expect(k.aylar[0]).toMatchObject({ ay: 1, tahsil: { toplam: 2500, bilinen: 2, bilinmeyen: 0 }, odenen: { toplam: 800, bilinen: 1, bilinmeyen: 0 }, net: 1700, bilinmeyen: 0 });
-    expect(k.aylar[2]).toMatchObject({ ay: 3, tahsil: { toplam: 300, bilinen: 1, bilinmeyen: 1 }, bilinmeyen: 1 });
-    expect(ekranTutari(k.aylar[2]?.tahsil ?? { toplam: NaN, bilinen: 0, bilinmeyen: 0 })).toBe(300);   // tahsil hücresi kısmi + not
-    expect(k.aylar[2]?.net).toBeNaN();                                                               // net kısmi KDV'den TÜRETİLMEZ
-    expect(k.aylar[4]).toMatchObject({ ay: 5, tahsil: { toplam: 0, bilinen: 1, bilinmeyen: 0 }, net: 0 }); // KDV'siz fatura: 0 BİLİNİR
-    expect(k.aylar[7]).toMatchObject({ ay: 8, tahsil: { toplam: -100, bilinen: 1, bilinmeyen: 0 }, net: -100 }); // iade aylık nete girer
-  });
-  it("ayın tek KDV kaydı bilinmiyorsa o tarafın ekran tutarı NaN → net NaN ('—'), 0 DEĞİL", () => {
-    const haziran = zorunlu(kdvAnalizi(KDV_FATURALARI, 2026).aylar[5] ?? null);
-    expect(haziran.odenen).toEqual({ toplam: 0, bilinen: 0, bilinmeyen: 1 });
-    expect(ekranTutari(haziran.odenen)).toBeNaN();
-    expect(haziran.net).toBeNaN();
-    expect(haziran.bilinmeyen).toBe(1);
-  });
-  it('yıl toplamları ve net; başka yıl ve tarihsiz kayıtlar girmez ama tarihsiz SAYILIR', () => {
-    const k = kdvAnalizi(KDV_FATURALARI, 2026);
-    expect(k.toplamTahsil).toEqual({ toplam: 3050, bilinen: 7, bilinmeyen: 1 });
-    expect(k.toplamOdenen).toEqual({ toplam: 800, bilinen: 1, bilinmeyen: 1 });
-    expect(k.toplamNet).toBeNaN();                       // yılda 2 bilinmeyen KDV → yıl neti türetilmez ('—' + not)
-    expect(kdvAnalizi(KDV_FATURALARI.filter(f => bilinenSayi(f.kdv)), 2026).toplamNet).toBe(2250);   // hepsi bilinince sayı
-    expect(k.faturaSayisi).toBe(10);
-    expect(k.tarihsiz).toBe(1);
-    expect(kdvAnalizi(KDV_FATURALARI, 2025)).toMatchObject({ faturaSayisi: 1, toplamTahsil: { toplam: 9999, bilinen: 1, bilinmeyen: 0 } });
-  });
-  it('oran dağılımı yalnız GİDEN ve KDV>0 (ya da bilinmeyen) faturalardan; KDV=0 ve iade kovaya girmez', () => {
-    const { oranDagilimi } = kdvAnalizi(KDV_FATURALARI, 2026);
-    expect(oranDagilimi).toEqual({
-      '20': { toplam: 2250, bilinen: 2, bilinmeyen: 1 }, // 2000 + '250'; Mart'ın bilinmeyeni oranı bilindiği için burada sayılır
-      '10': { toplam: 500, bilinen: 1, bilinmeyen: 0 },
-      karma: { toplam: 300, bilinen: 1, bilinmeyen: 0 },
-      bilinmiyor: { toplam: 100, bilinen: 1, bilinmeyen: 0 },
-    });
-    expect(Object.keys(oranDagilimi)).not.toContain('0');
-  });
-  it('boş liste → 12 sıfır ay, toplam 0, dağılım boş, uyarı için faturaSayisi 0', () => {
-    const k = kdvAnalizi([], 2026);
-    expect(k.aylar.every(a => a.net === 0 && a.bilinmeyen === 0)).toBe(true);
-    expect(k.toplamNet).toBe(0);
-    expect(k.oranDagilimi).toEqual({});
-    expect(k.faturaSayisi).toBe(0);
   });
 });

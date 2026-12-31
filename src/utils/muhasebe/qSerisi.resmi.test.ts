@@ -5,9 +5,9 @@
  * Mutasyonlar: M3 (her işlevden dışlamayı ayrı ayrı çıkar), M4 (dönem süzgecisiz say → Temmuz), M5 (not satırında adet 0 denetimi).
  */
 import { describe, it, expect } from 'vitest';
-import { kdvDonemi } from './kdvBeyan';
+import { kdvDonemi, kdvYili } from './kdvBeyan';
 import { mikroMizanSatirlari, mizanHesapla, MIKRO_HESAP } from './mizan';
-import { kdvAnalizi, babsFormu } from './babsKdvAnaliz';
+import { babsFormu } from './babsKdvAnaliz';
 import { kdvBorcu } from './nakitBilanco';
 import { gelirGiderOzeti } from './gelirGider';
 import { mikroFaturaSatirlari, faturaKpi, faturaTakipSiparisleri, faturaTakipMikroOzeti } from './faturalar';
@@ -44,14 +44,15 @@ describe('T-RESMÎ — K3: aynı girdi, her resmî işlev Q-1\'i dışlar ve dı
     expect(disiRakam(m.faturasizDisi)).toEqual(HAZIRAN_DISI);
   });
 
-  it('KDV analizi: tahsil edilen 16.666,67; yıl dışı {1}, 2025 {0}; oran dağılımında Q-1 yok', () => {
-    const k = kdvAnalizi(FATURALAR, 2026);
-    expect(kurus(k.toplamTahsil.toplam)).toBe(16666.67);
-    expect(kurus(k.aylar[5].tahsil.toplam)).toBe(16666.67);
-    expect(k.faturaSayisi).toBe(1);
+  // 2026-12-31 (menü grup 4): «KDV Analizi» kalktı; iddia ay ay tabloya (`kdvYili`) taşındı.
+  it('ay ay KDV: hesaplanan 16.666,67; yıl dışı {1}, 2025 {0}; oran dağılımında Q-1 yok', () => {
+    const k = kdvYili([], FATURALAR, 2026);
+    expect(kurus(k.toplamHesaplanan.toplam)).toBe(16666.67);
+    expect(kurus(k.aylar[5].hesaplanan.toplam)).toBe(16666.67);
+    expect(k.toplamHesaplanan.bilinen).toBe(1);
     expect(kurus(k.oranDagilimi['20'].toplam)).toBe(16666.67);
     expect(disiRakam(k.faturasizDisi)).toEqual(HAZIRAN_DISI);
-    expect(disiRakam(kdvAnalizi(FATURALAR, 2025).faturasizDisi)).toEqual(BOS_DISI);
+    expect(disiRakam(kdvYili([], FATURALAR, 2025).faturasizDisi)).toEqual(BOS_DISI);
   });
 
   it('KDV borcu (Mikro tarafı): net 16.666,67; Haziran dışı {1}, Temmuz {0}; sipariş tarafı değişmez', () => {

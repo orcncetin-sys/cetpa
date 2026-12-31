@@ -15,6 +15,7 @@ import { alisIadesiMi } from '../lib/alisIadesi';
 import { faturaTutarlari, mikroFaturaSatirlari as mikroFaturaSatirlariHesapla } from '../utils/muhasebe/faturalar';
 import { mikroMizanSatirlari, mizanHesapla, fisDogrula } from '../utils/muhasebe/mizan';
 import { faturasizDisiNotu, mfKaynaksizNotu } from '../utils/muhasebe/faturasizDisi';
+import { siparisFisiNotu } from '../lib/siparisFisi';
 import { kdvDonemi } from '../utils/muhasebe/kdvBeyan';
 import { masrafKdvGorunumu, masrafKdvNotMetni } from '../utils/muhasebe/masrafKdvGorunumu';
 import { useMasrafKdv } from '../hooks/useMasrafKdv';
@@ -329,7 +330,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
   const [mizanSortKey, setMizanSortKey] = useState<'hesap' | 'borc' | 'alacak' | 'borcBakiye' | 'alacakBakiye'>('hesap');
   const [mizanSortDir, setMizanSortDir] = useState<'asc' | 'desc'>('asc');
   const [kdvSearch, setKdvSearch] = useState('');
-  const [kdvSortBy, setKdvSortBy] = useState<'ay' | 'hesaplanan' | 'indirilecek' | 'odenecek' | 'oran' | 'matrah' | 'kdv'>('oran');
+  const [kdvSortBy, setKdvSortBy] = useState<'ay' | 'hesaplanan' | 'indirilecek' | 'odenecek' | 'oran' | 'matrah' | 'kdv' | 'adet'>('oran');
   const [kdvSortDir2, setKdvSortDir2] = useState<'asc' | 'desc'>('asc');
 
   // Gelir/Gider filters
@@ -578,6 +579,10 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
 
   const masrafGorunumu = () => masrafKdvGorunumu(masrafKdv, odenecekKDV, kdvDonem.indirilecekListesi.length);
 
+  // Beyanname PDF ve CSV'sinin ortak notları (KG7): sipariş fişi ve seçili ayın faturasız (Q) notu; yalnız varsa.
+  const kdvBelgeNotlari = () => [siparisFisiNotu(kdvDonem.siparisFisiDisi, 'tr'), faturasizDisiNotu(kdvDonem.faturasizDisi, 'tr')]
+    .filter((not): not is string => not !== null);
+
   // GERÇEK PDF (buton "Beyanname PDF" diyor ama eskiden .txt indiriyordu).
   const downloadVatDeclaration = async () => {
     const [{ jsPDF }, { default: autoTable }, { registerTurkishFont }, { raporBasligi, raporBolumu, raporTabloStili, raporNotu, raporAltBilgisi }] = await Promise.all([
@@ -607,6 +612,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
     // Tutarı bilinmeyen kayıt varsa net TÜRETİLMEZ ('—'); beyannamede sessiz kalmaz, sayısı yazılır.
     if (kdvTutarsiz > 0) y = raporNotu(doc, y, rm.kdv_tutarsiz_notu(kdvTutarsiz));
     for (const not of masraf?.notlar ?? []) y = raporNotu(doc, y, masrafKdvNotMetni(not, 'tr'));
+    for (const not of kdvBelgeNotlari()) y = raporNotu(doc, y, not);
     const oranBody = Object.entries(kdvOranBreakdown).map(([oran, data]) => [
       oran === 'karma' ? (oc('tr').karma) : oran === 'bilinmiyor' ? (oc('tr').bilinmiyor) : `%${oran}`,
       tutarYaz(ekranTutari(data.matrah), 'TL'), tutarYaz(ekranTutari(data.kdv), 'TL'),
@@ -643,6 +649,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
       ...(masraf && masraf.hal !== 'kayitYok' ? [[rm.kdv_hepsi_inerse_satiri, csvSayi(masraf.hepsiInerse)]] : []),
       ...(kdvTutarsiz > 0 ? [['Not', `${kdvTutarsiz} kayıt tutarsız`]] : []),
       ...(masraf?.notlar ?? []).map(not => ['Not', masrafKdvNotMetni(not, 'tr')]),
+      ...kdvBelgeNotlari().map(not => ['Not', not]),
       [],
       ['Oran (%)', 'Matrah', 'KDV'],
       ...Object.entries(kdvOranBreakdown).map(([oran, data]) => [
@@ -2209,6 +2216,8 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
           kdvMonth={kdvMonth} setKdvMonth={setKdvMonth} kdvYear={kdvYear} setKdvYear={setKdvYear}
           hesaplananKDV={hesaplananKDV} indirilecekKDV={indirilecekKDV} odenecekKDV={odenecekKDV}
           kdvDonem={kdvDonem}
+          journalEntries={journalEntries} mikroFaturalar={mikroFaturalar} orders={orders}
+          cariAdlari={dokumCariAdlari} onFaturaAc={setFaturaDetay}
           setDrillDown={setDrillDown} kdvSearch={kdvSearch} setKdvSearch={setKdvSearch}
           kdvSortBy={kdvSortBy} kdvSortDir2={kdvSortDir2} setKdvSortBy={setKdvSortBy} setKdvSortDir2={setKdvSortDir2}
           kdvOranBreakdown={kdvOranBreakdown} downloadVatDeclaration={downloadVatDeclaration} downloadVatDeclarationCSV={downloadVatDeclarationCSV}
@@ -2598,7 +2607,7 @@ export default function AccountingModule({ orders = [], currentLanguage, isAuthe
                     {drillDown.total && (
                       <tfoot>
                         <tr className="bg-gray-50 border-t-2 border-gray-200">
-                          <td className="py-3 px-5 font-bold text-gray-700">TOPLAM</td>
+                          <td className="py-3 px-5 font-bold text-gray-700">{ac(currentLanguage).total}</td>
                           <td />
                           <td className="py-3 px-5 text-right font-bold text-[#ff4000]">{drillDown.total}</td>
                         </tr>

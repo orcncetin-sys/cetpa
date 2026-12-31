@@ -15,7 +15,6 @@ import { satisYerelListesi, satisCiftSayimOzeti, type SatisSiparisi } from './sa
 import { finansSiparisSayaclari } from './mikroCiro';
 import { ayKdvOnerisi } from './vergiTakvimiKdv';
 import { kdvBorcu } from './nakitBilanco';
-import { kdvAylikOzet } from './kdvAylik';
 import { satisTahmini } from './faturaTakipTahmin';
 import { mfKaynaksizNotu, mfKaynaksizSay, mfKaynaksizBirlestir } from './faturasizDisi';
 import { mikroFaturaDurumMetni, faturaKesilebilir, mikroyaFaturaGonderilebilir, siparisFaturaVar, faturaTakipFaturaVar } from '../siparisler/faturaDurumu';
@@ -111,15 +110,6 @@ describe('T-B2-5e · KDV borcu sipariş tarafı (nakitBilanco.kdvBorcu, #5)', ()
     const k = kdvBorcu(GIRDI, [], AY);
     expect(k.toplam).toBe(200 + 100);
     expect(k.kaynaksizDisi).toEqual({ adet: 1, tutar: { toplam: 1200, bilinen: 1, bilinmeyen: 0 } });
-  });
-});
-
-describe('T-B2-5f · KDV aylık özeti (kdvAylik.kdvAylikOzet, #6)', () => {
-  it('işaretli MF ayın KDV / net toplamına girmez; `kaynaksizDisi` (pencere içi) 1', () => {
-    const o = kdvAylikOzet(GIRDI, BU_AY);
-    expect(o.toplamKdv.toplam).toBe(300);
-    expect(o.toplamNet.toplam).toBe(1500);
-    expect(o.kaynaksizDisi.adet).toBe(1);
   });
 });
 

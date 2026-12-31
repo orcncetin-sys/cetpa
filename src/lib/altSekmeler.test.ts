@@ -26,11 +26,12 @@ describe('harita: kümeler', () => {
     }
   });
 
-  it('boyutlar: CRM 11, Lojistik 12, Muhasebe 47 (tekil), Satın Alma 8, Raporlar 7, Admin 8', () => {
+  it('boyutlar: CRM 11, Lojistik 12, Muhasebe 45 (tekil), Satın Alma 8, Raporlar 7, Admin 8', () => {
     expect(CRM_SEKMELERI).toHaveLength(11);
     expect(LOJISTIK_SEKMELERI).toHaveLength(12);
-    expect(MUHASEBE_KIMLIKLERI).toHaveLength(47);
-    expect(new Set(MUHASEBE_KIMLIKLERI).size).toBe(47);
+    // 2026-12-31 (menü grup 4): «KDV Analizi» ve «KDV Mutabakat» «KDV»nin içine birleşti → 47 − 2.
+    expect(MUHASEBE_KIMLIKLERI).toHaveLength(45);
+    expect(new Set(MUHASEBE_KIMLIKLERI).size).toBe(45);
     expect(ALT_SEKMELER['satin-alma'].kimlikler).toHaveLength(8);
     expect(RAPOR_SEKMELERI).toHaveLength(7);
     expect(ADMIN_SEKMELERI).toHaveLength(8);
@@ -159,7 +160,9 @@ describe('harita: Türkçe adres adları (TA1–TA4)', () => {
 
   it('tablo şartnamedeki on dört satırdır', () => {
     expect(tablo().sort()).toEqual([...ADLAR].sort());
-    expect(ESKI_ADRESLER).toEqual({ muhasebe: { 'tahsilat-takip': 'tahsilat', 'kar-zarar': 'gelir', pnl: 'gelir' } });
+    expect(ESKI_ADRESLER).toEqual({ muhasebe: {
+      'tahsilat-takip': 'tahsilat', 'kar-zarar': 'gelir', pnl: 'gelir', 'kdv-analiz': 'kdv', 'kdv-mutabakat': 'kdv',
+    } });
   });
 
   it.each(ADLAR)('%s/%s → «%s»: yeni ad yazılır ve kimliğe çözülür; eski adres aynı sekmeyi açar, kurallı biçimi yenisidir', (ust, kimlik, ad) => {
@@ -247,6 +250,16 @@ describe('harita: Muhasebe eski adres takma adları (menüden kaldırılan kimli
     expect(MUHASEBE_MENU.find(m => m.id === 'gelir')).toMatchObject({ target: { kind: 'accounting', tab: 'gelir' } });
   });
 
+  it.each(['kdv-analiz', 'kdv-mutabakat'])('kalkan KDV raporu `/muhasebe/%s` «KDV» iç sekmesini açar; menüde tek KDV girişi', (eski) => {
+    expect(takmaAdlar()).toContainEqual([eski, 'kdv']);
+    expect(yoldanSekme(`/muhasebe/${eski}`)).toEqual({ ust: 'muhasebe', alt: 'kdv' });
+    expect(kanonikYol(`/muhasebe/${eski}`)).toBe('/muhasebe/kdv');
+    expect(altSekmeMi('muhasebe', eski)).toBe(false);
+    expect(muhasebeDurumunuKimliktenBul(eski)).toBeNull();
+    expect(MUHASEBE_MENU.filter(m => m.tr === 'KDV Analizi' || m.tr === 'KDV Mutabakat')).toEqual([]);
+    expect(MUHASEBE_MENU.find(m => m.id === 'kdv')).toMatchObject({ target: { kind: 'accounting', tab: 'kdv' } });
+  });
+
   it('menü: «Tahsilat Takibi» girişi yok; «Tahsilat» aynı kimlik, ad, hedef ve yerde', () => {
     expect(MUHASEBE_MENU.filter(m => m.id === 'tahsilat-takip' || m.tr === 'Tahsilat Takibi')).toEqual([]);
     const i = MUHASEBE_MENU.findIndex(m => m.id === 'tahsilat');
@@ -258,7 +271,7 @@ describe('harita: Muhasebe eski adres takma adları (menüden kaldırılan kimli
 describe('harita: Muhasebe menü kimliği ↔ durum çifti', () => {
   const MENUDE_OLMAYAN = ['kasa', 'sabit-kiymet', 'maliyet'];
 
-  it('47 kimliğin hepsi durum çiftine çevrilir ve geri aynı kimliği verir', () => {
+  it('45 kimliğin hepsi durum çiftine çevrilir ve geri aynı kimliği verir', () => {
     for (const kimlik of MUHASEBE_KIMLIKLERI) {
       const d = muhasebeDurumunuKimliktenBul(kimlik);
       expect(d, kimlik).not.toBeNull();
@@ -277,7 +290,7 @@ describe('harita: Muhasebe menü kimliği ↔ durum çifti', () => {
     expect(muhasebeKimliginiDurumdanBul('banka', 'faturalar')).toBe('banka-mutabakat');
     expect(muhasebeKimliginiDurumdanBul('genel', 'banka')).toBe('banka');
     expect(muhasebeKimliginiDurumdanBul('tahsilat', '')).toBe('');
-    expect(muhasebeKimliginiDurumdanBul('kdv', '')).toBe('kdv-analiz');
+    expect(muhasebeKimliginiDurumdanBul('kdv', '')).toBe('');   // «KDV Analizi» rapor girişi kalktı (menü grup 4)
     expect(muhasebeKimliginiDurumdanBul('butce', '')).toBe('butce-plan');
     expect(muhasebeKimliginiDurumdanBul('genel', 'tahsilat')).toBe('tahsilat');
   });
@@ -285,7 +298,7 @@ describe('harita: Muhasebe menü kimliği ↔ durum çifti', () => {
   it('rapor hedefinin TEK sahibi vardır (menüde aynı hedefi gösteren ikinci rapor ögesi yok)', () => {
     const hedefler = MUHASEBE_MENU.filter(m => m.target.kind === 'muhasebe').map(m => m.target.tab);
     expect(new Set(hedefler).size).toBe(hedefler.length);
-    expect(hedefler).toHaveLength(23);
+    expect(hedefler).toHaveLength(21);   // menü grup 4: iki KDV raporu «KDV» iç sekmesine birleşti
   });
 
   it('menüde olmayan durum ek parça ÜRETMEZ (`/muhasebe`); varsayılan durum da', () => {

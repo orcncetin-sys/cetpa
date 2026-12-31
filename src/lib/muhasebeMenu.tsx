@@ -89,7 +89,6 @@ export const MUHASEBE_MENU: MuhasebeMenuItem[] = [
   { id: 'butce-gercek',     tr: 'Bütçe vs Gerçekleşen',en: 'Budget vs Actual',icon: BarChart3,     target: M('butce-gercek') },
   { id: 'oto-fatura',       tr: 'Oto. Fatura',         en: 'Auto-Invoice',    icon: Repeat,        target: M('oto-fatura') },
   { id: 'gelir-tanima',     tr: 'Gelir Tanıma',        en: 'Rev. Recognition',icon: PieChart,      target: M('gelir-tanima') },
-  { id: 'kdv-mutabakat',    tr: 'KDV Mutabakat',       en: 'VAT Recon',       icon: Calculator,    target: M('kdv-mutabakat') },
   { id: 'gelir-gider-butce',tr: 'Gelir/Gider Bütçe',   en: 'Rev/Exp Budget',  icon: BarChart3,     target: M('gelir-gider-butce') },
   { id: 'varyans-analiz',   tr: 'Varyans Analizi',     en: 'Variance',        icon: LineChart,     target: M('varyans-analiz') },
   { id: 'kur-degerleme',    tr: 'Kur Değerleme',       en: 'FX Revaluation',  icon: RefreshCw,     target: M('kur-degerleme') },
@@ -100,7 +99,6 @@ export const MUHASEBE_MENU: MuhasebeMenuItem[] = [
   //    getirildi). Aynı isimliler değil: bunlar rapor, ERP tarafı kayıt.
   //    (kasa/sabit-kıymet/maliyet GERİ GETİRİLMEDİ — onlar ERP ile AYNI component.)
   { id: 'banka-mutabakat',  tr: 'Banka Mutabakatı',    en: 'Bank Reconciliation', icon: Landmark,  target: M('banka') },
-  { id: 'kdv-analiz',       tr: 'KDV Analizi',         en: 'VAT Analysis',    icon: Calculator,    target: M('kdv') },
   { id: 'butce-plan',       tr: 'Bütçe Planı',         en: 'Budget Plan',     icon: BarChart3,     target: M('butce') },
 
   // ── Ayrı sayfalar (üst seviye activeTab) ────────────────────────────────────
