@@ -28,7 +28,7 @@ vi.mock('../mikroClient.js', async (orig) => {
 });
 
 const ADLAR = ['chaVadeSinifDagilimi', 'chaVadeDegerleri', 'odemePlanlariKolonlari', 'sthKolonlari', 'stoklarGrupKolonlari',
-  'stokGrupTabloAdaylari', 'chaProjeSiparisDolulugu'];
+  'stokGrupTabloAdaylari', 'chaProjeSiparisDolulugu', 'faturaVergiAlanlari', 'masrafVergiKolonDagilimi', 'masrafVergiAylik'];
 const sqlOf = (ad: string): string => OLCUM_SORGULARI.find(q => q.ad === ad)?.sql ?? '';
 const tumSql = (): string => [...OLCUM_SORGULARI.map(q => q.sql), stokGrupDoluluguSql(['sto_marka_kodu'])].join('\n');
 
@@ -63,8 +63,12 @@ describe('ölçüm ek sorguları: çit (salt okuma, kimlik kolonu yok, kolon ad�
   });
 
   it('her `cha_*` adı depoda (bu modül hariç) geçer ya da canlı şema ölçüsünde kanıtlı (OE4)', () => {
-    expect(Object.keys(OLCUM_KANITI).sort()).toEqual(['cha_projekodu', 'cha_sip_uid', 'cha_vade']);
-    const adlar = [...new Set(tumSql().match(/\bcha_[A-Za-z_]+\b/g) ?? [])];
+    const sirali = (on: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${on}${i + 1}`);
+    expect(Object.keys(OLCUM_KANITI).sort()).toEqual(['cha_projekodu', 'cha_sip_uid', 'cha_vade', 'cha_kdv_toplam', 'cha_vergipntr',
+      'cha_yuvarlama', 'cha_stopaj', 'cha_otvtutari', 'cha_oivtutari', 'cha_oiv_vergi', 'cha_tevkifat_toplam', 'cha_vergifon_toplam',
+      ...sirali('cha_vergi', 20), ...sirali('cha_ft_masraf', 4), ...sirali('cha_ilave_edilecek_kdv', 20)].sort());
+    // Rakamlı adlar da (`cha_vergi1`) denetlenir: desen eskiden onları hiç yakalamıyordu.
+    const adlar = [...new Set(tumSql().match(/\bcha_[A-Za-z0-9_]+\b/g) ?? [])];
     const kaynaklar = kaynakDosyalari(SRC_KOK).filter(y => !y.endsWith(join('mikro', 'olcumSorgulari.ts'))).map(y => readFileSync(y, 'utf-8'));
     const kanitsiz = adlar.filter(ad => !(ad in OLCUM_KANITI) && !kaynaklar.some(m => new RegExp(`(?<![A-Za-z0-9_])${ad}(?![A-Za-z0-9_])`).test(m)));
     expect(kanitsiz).toEqual([]);
@@ -81,6 +85,20 @@ describe('ölçüm ek sorguları: çit (salt okuma, kimlik kolonu yok, kolon ad�
     expect(deger).toMatch(/^SELECT TOP 40 /);
     expect(deger).toContain('(cha_evrak_tip = 63 OR (cha_evrak_tip = 0 AND cha_cinsi IN (6, 8)))');
     expect(deger).toContain('ORDER BY COUNT(*) DESC');
+  });
+
+  it('fatura vergi ölçüsü: iki KDV adayı ayrı ayrı, farka karışan kalemler görünür; masraf ölçüleri yalnız 0 + cinsi 8', () => {
+    const ozet = sqlOf('faturaVergiAlanlari');
+    expect(ozet).toContain('(cha_evrak_tip = 63 OR (cha_evrak_tip = 0 AND cha_cinsi IN (6, 8, 14, 15)))');
+    for (const s of ["'bilinmiyor'", "'farkYok'", "'ikisi'", "'kdvToplam'", "'vergiKolonlari'", "'tutmuyor'"]) expect(ozet).toContain(s);
+    for (const ad of ['cha_oivtutari', 'cha_tevkifat_toplam', 'cha_yuvarlama', 'ftMasraf', 'ilaveKdv']) expect(ozet).toContain(` AS ${ad}`);
+    expect(ozet).toContain('GROUP BY cha_evrak_tip, cha_cinsi, cha_tip, cha_vergipntr, cha_normal_Iade, dovizli, cariDisi, sinif ORDER BY');
+    for (const ad of ['faturaVergiAlanlari', 'masrafVergiKolonDagilimi', 'masrafVergiAylik']) {
+      expect(sqlOf(ad), ad).toContain('ISNULL(cha_iptal, 0) = 0');
+      expect(sqlOf(ad), ad).toContain('ISNULL(cha_vergi20, 0)');
+      expect(sqlOf(ad), ad).not.toContain('cha_vergi21');
+    }
+    for (const ad of ['masrafVergiKolonDagilimi', 'masrafVergiAylik']) expect(sqlOf(ad)).toContain('cha_evrak_tip = 0 AND cha_cinsi = 8');
   });
 
   it('stok grup kolonları: yalnız `sto_` ile başlayan, ölçüte uyan, güvenli adlar; en çok 20', () => {
