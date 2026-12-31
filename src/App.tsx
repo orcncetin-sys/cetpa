@@ -2146,16 +2146,31 @@ function AppContent() {
     setStaleAlertDismissed(false);
   }, [mikroSettings, lucaSettings]);
 
-  // ── Red-team Fix B: KVKK Consent (enterprise users, once per session) ──────
+  // ── Red-team Fix B: KVKK onayı (kurumsal planlar), kullanıcı başına BİR kez (Orçun, 31.12.2026) ──────
+  // Onay kullanıcının kendi belgesinde (`users/{uid}`: `kvkkOnaySurumu`, `kvkkOnayTarihi`) durur, profil çözümünde okunur. Eskiden
+  // sekmeye yazılıyordu: her yeni sekme yeniden soruyor, aynı sekmede giren başka hesap öncekinin onayını devralıyordu.
+  // Bildirim metni değişirse sürüm artırılır: herkese yeniden sorulur.
+  const KVKK_ONAY_SURUMU = 1;
   const [showKvkkModal, setShowKvkkModal] = useState(false);
-  const [kvkkAccepted, setKvkkAccepted] = useState(() => sessionStorage.getItem('cetpa_kvkk') === '1');
+  /** `null` = profil çözülmedi, onay durumu bilinmiyor: sorulmaz. */
+  const [kvkkOnayli, setKvkkOnayli] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!kvkkAccepted && user && userSubscription?.plan && ['business','enterprise'].includes(userSubscription.plan)) {
+    if (kvkkOnayli === false && user && userSubscription?.plan && ['business','enterprise'].includes(userSubscription.plan)) {
       const t = setTimeout(() => setShowKvkkModal(true), 1500);
       return () => clearTimeout(t);
     }
-  }, [user, userSubscription, kvkkAccepted]);
-  const acceptKvkk = () => { sessionStorage.setItem('cetpa_kvkk','1'); setKvkkAccepted(true); setShowKvkkModal(false); };
+  }, [user, userSubscription, kvkkOnayli]);
+  const acceptKvkk = () => {
+    if (!user) return;
+    setKvkkOnayli(true);
+    setShowKvkkModal(false);
+    updateDoc(doc(db, 'users', user.uid), { kvkkOnaySurumu: KVKK_ONAY_SURUMU, kvkkOnayTarihi: serverTimestamp() }).catch((e: unknown) => {
+      console.error('[kvkk] onay yazılamadı', profilHatasiSinifi(e).durum);
+      toast(currentLanguage === 'tr'
+        ? 'KVKK onayınız kaydedilemedi; bir sonraki girişte yeniden sorulacak.'
+        : 'Your consent could not be saved; you will be asked again at your next sign-in.', 'error');
+    });
+  };
   const [kvkkConcern, setKvkkConcern] = useState(false);
   const [kvkkCopied, setKvkkCopied] = useState(false);
   const copyKvkkContact = async () => {
@@ -2165,8 +2180,7 @@ function AppContent() {
   // ── Gemini AI (Yapay Zeka Destek Modülü) kullanım onayı ─────────────────────
   // Mikro'nun kendi AI modülündeki desenle ayni: Aydinlatma Metni + Kullanim
   // Kosullari icin iki ayri onay, kullanicinin kendi hesabina (aiConsents/{uid})
-  // kalici olarak yazilir - sessionStorage'daki genel KVKK modalinden farkli
-  // olarak burada gercek bir onay kaydi/audit izi tutulur (ne zaman, hangi
+  // kalici olarak yazilir - burada gercek bir onay kaydi/audit izi tutulur (ne zaman, hangi
   // versiyon metni onaylandi).
   const AI_CONSENT_VERSION = 1;
   const [aiConsentChecked, setAiConsentChecked] = useState(false);
@@ -2517,7 +2531,7 @@ function AppContent() {
     });
 
     type ProfilDenemesi =
-      | { tur: 'cozuldu'; rol: UserRole | null; companyId: string; ikiAdimBekliyor: boolean; davetHatasi: string | null;
+      | { tur: 'cozuldu'; rol: UserRole | null; companyId: string; ikiAdimBekliyor: boolean; davetHatasi: string | null; kvkkOnayli: boolean;
           sonGiris: { ref: ReturnType<typeof doc>; veri: Record<string, unknown> } | null }
       | { tur: 'kayitsiz'; davetHatasi: string | null }
       | { tur: 'ret'; sinif: ReturnType<typeof profilHatasiSinifi>; davetHatasi: string | null };
@@ -2577,7 +2591,7 @@ function AppContent() {
           // aşağıdaki sınıflandırmaya gider (403 + `mfaRequired` → doğrulama; 403 `KAYIT_YOK` dâhil diğer her ret → yeniden deneme).
           const role = 'Admin';
           await setDoc(userRef, { ...userData, role, createdAt: serverTimestamp() });
-          return { tur: 'cozuldu', rol: role as UserRole, companyId: u.uid, ikiAdimBekliyor, davetHatasi, sonGiris: null };
+          return { tur: 'cozuldu', rol: role as UserRole, companyId: u.uid, ikiAdimBekliyor, davetHatasi, kvkkOnayli: false, sonGiris: null };
         }
         if (!userSnap.exists()) return { tur: 'kayitsiz', davetHatasi };
 
@@ -2591,7 +2605,8 @@ function AppContent() {
             : (u.isAnonymous ? 'Admin' : rawRole) as UserRole;
         // Gerçek companyId = users/{uid}.companyId ?? uid (davet edilen üyeler için).
         const companyId = (userSnap.data()?.companyId as string) || u.uid;
-        return { tur: 'cozuldu', rol, companyId, ikiAdimBekliyor, davetHatasi, sonGiris: { ref: userRef, veri: userData } };
+        const kvkkOnayli = userSnap.data()?.kvkkOnaySurumu === KVKK_ONAY_SURUMU;
+        return { tur: 'cozuldu', rol, companyId, ikiAdimBekliyor, davetHatasi, kvkkOnayli, sonGiris: { ref: userRef, veri: userData } };
       } catch (e) {
         return { tur: 'ret', sinif: profilHatasiSinifi(e), davetHatasi };
       }
@@ -2675,6 +2690,7 @@ function AppContent() {
           storeSetRole(s.rol);
         }
         setRolDurumu('cozuldu');
+        setKvkkOnayli(s.kvkkOnayli);
         setUser(u);
         storeSetUser(u);
         storeSetCompanyId(s.companyId);
@@ -2717,6 +2733,9 @@ function AppContent() {
       setRoleMissing(false);
       setInviteError(null);   // önceki oturumun davet gerekçesi de taşınmaz (aynı sekmede giren başka hesabın ekranında görünmesin)
       setRolDurumu('bekliyor');
+      // KVKK onayı hesaba aittir: yeni turun profili okunana kadar bilinmez, önceki hesabın açık penceresi kapanır.
+      setKvkkOnayli(null);
+      setShowKvkkModal(false);
       // Şirket Bilgileri'nde dokunulan alanlar sonraki oturumun formuna ve kayıt yamasına TAŞINMAZ (çıkış ve hesap değişimi).
       setCompanySettings({});
       if (!u) {

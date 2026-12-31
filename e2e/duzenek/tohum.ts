@@ -20,11 +20,11 @@ export const belgeKoy = (pg: Pg, coll: string, id: string, data: Record<string, 
   pg.query('INSERT INTO docs (coll, id, data) VALUES ($1, $2, $3::jsonb) ON CONFLICT (coll, id) DO UPDATE SET data = EXCLUDED.data', [coll, id, JSON.stringify(data)]);
 
 /**
- * Bir kullanıcı: kullanıcı kaydı (rol, kiracı) + abonelik (yoksa kurulum sihirbazı ekranı kaplar) + yapay zekâ onayı (yoksa 2,5 sn
- * sonra pencere çıkar) + kurulum turu kapalı. Pencere çıkmasın diye gereken her kayıt burada.
+ * Bir kullanıcı: kullanıcı kaydı (rol, kiracı, KVKK onayı: yoksa 1,5 sn sonra pencere çıkar) + abonelik (yoksa kurulum sihirbazı
+ * ekranı kaplar) + yapay zekâ onayı (yoksa 2,5 sn sonra pencere çıkar) + kurulum turu kapalı. Pencere çıkmasın diye gereken her kayıt burada.
  */
 export async function kimligiTohumla(pg: Pg, k: Kimlik): Promise<void> {
-  await belgeKoy(pg, 'users', k.uid, { email: k.email, role: k.rol, companyId: KIRACI, name: k.ad });
+  await belgeKoy(pg, 'users', k.uid, { email: k.email, role: k.rol, companyId: KIRACI, name: k.ad, kvkkOnaySurumu: 1 });
   if (k.abonelik) {
     await belgeKoy(pg, 'subscriptions', k.uid, {
       plan: 'enterprise', status: 'active', cycle: 'yearly', startDate: '2026-01-01', endDate: '2099-12-31',

@@ -88,7 +88,7 @@ export async function sayfaAc(tarayici: Browser, yerelKoken: string, kullanici: 
     await route.abort('blockedbyclient');
   });
 
-  // Oturum tohumu (tıklama yok): Firebase SDK'sı kalıcı kullanıcıyı açılışta bu anahtardan okur; KVKK onayı oturum deposunda.
+  // Oturum tohumu (tıklama yok): Firebase SDK'sı kalıcı kullanıcıyı açılışta bu anahtardan okur.
   const kayit = {
     uid: kullanici.uid, email: kullanici.email, emailVerified: true, isAnonymous: false, displayName: kullanici.ad,
     providerData: [{ providerId: 'password', uid: kullanici.email, displayName: kullanici.ad, email: kullanici.email, phoneNumber: null, photoURL: null }],
@@ -98,7 +98,6 @@ export async function sayfaAc(tarayici: Browser, yerelKoken: string, kullanici: 
   await baglam.addInitScript(({ anahtar, deger }) => {
     try {
       if (!localStorage.getItem(anahtar)) localStorage.setItem(anahtar, deger);
-      sessionStorage.setItem('cetpa_kvkk', '1');
     } catch { /* about:blank */ }
   }, { anahtar: `firebase:authUser:${apiKey}:[DEFAULT]`, deger: JSON.stringify(kayit) });
 
