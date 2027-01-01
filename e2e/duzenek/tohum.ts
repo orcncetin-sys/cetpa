@@ -35,12 +35,15 @@ export async function kimligiTohumla(pg: Pg, k: Kimlik): Promise<void> {
   await belgeKoy(pg, 'userOnboarding', k.uid, { completedSteps: [], dismissed: true, companyId: KIRACI, userId: k.uid });
 }
 
+/** Pano varsayılan olarak son 30 günü gösterir: sabit sipariş tarihi 31. günde ekrandan düşer. */
+const gunOnce = (gun: number): string => new Date(Date.now() - gun * 86_400_000).toISOString().slice(0, 10);
+
 export async function ekranVerileriniTohumla(pg: Pg): Promise<void> {
   const c = { companyId: KIRACI };
   // Küçük iş verisi: bir adlı depo satırı + ADI OLMAYAN depo satırı (11.12.2026 çökme sınıfı: yalnız `sku`).
   await belgeKoy(pg, 'warehouseItems', 'mikro-ADLI-1', { productName: 'Örnek Çivi', sku: 'ADLI-1', quantity: 12, ...c });
   await belgeKoy(pg, 'warehouseItems', 'mikro-ADSIZ-1', { sku: 'ADSIZ-1', quantity: 3, ...c });
-  await belgeKoy(pg, 'orders', 'ord-1', { orderNumber: 'SIP-1001', customerName: 'Örnek Yapı Ltd.', totalPrice: 1500, status: 'Pending', orderDate: '2026-12-01', createdAt: '2026-12-01T09:00:00.000Z', ...c });
+  await belgeKoy(pg, 'orders', 'ord-1', { orderNumber: 'SIP-1001', customerName: 'Örnek Yapı Ltd.', totalPrice: 1500, status: 'Pending', orderDate: gunOnce(10), createdAt: `${gunOnce(10)}T09:00:00.000Z`, ...c });
   await belgeKoy(pg, 'inventory', 'inv-1', { sku: 'STK-1', name: 'Örnek Boru 20mm', stockLevel: 40, lowStockThreshold: 5, prices: {}, price: 25, costPrice: 15, category: 'Boru', ...c });
   await belgeKoy(pg, 'leads', 'lead-1', { name: 'Ayşe Örnek', company: 'Örnek Yapı Ltd.', email: 'ayse@ornek.test', phone: '0000', status: 'New', assignedTo: '', customerType: 'Kurumsal', ...c });
   await belgeKoy(pg, 'purchaseOrders', 'po-1', { orderNumber: 'SAS-2001', supplier: 'Örnek Tedarik A.Ş.', status: 'Beklemede', items: [], totalAmount: 900, createdAt: '2026-12-02T09:00:00.000Z', ...c });
@@ -51,5 +54,5 @@ export async function ekranVerileriniTohumla(pg: Pg): Promise<void> {
 
 /** Başka durumda İKİNCİ sipariş (durum süzgeci senaryoları). Yalnız isteyen dosya tohumlar: öteki dosyaların sayımları değişmez. */
 export async function ikinciSiparisiTohumla(pg: Pg): Promise<void> {
-  await belgeKoy(pg, 'orders', 'ord-2', { orderNumber: 'SIP-1002', customerName: 'Deneme Mimarlık Ltd.', totalPrice: 700, status: 'Shipped', orderDate: '2026-11-30', createdAt: '2026-11-30T09:00:00.000Z', companyId: KIRACI });
+  await belgeKoy(pg, 'orders', 'ord-2', { orderNumber: 'SIP-1002', customerName: 'Deneme Mimarlık Ltd.', totalPrice: 700, status: 'Shipped', orderDate: gunOnce(11), createdAt: `${gunOnce(11)}T09:00:00.000Z`, companyId: KIRACI });
 }
