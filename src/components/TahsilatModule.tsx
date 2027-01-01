@@ -781,12 +781,12 @@ export default function TahsilatModule({ currentLanguage, isAuthenticated }: Tah
       </AnimatePresence>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#1D1D1F]">{t.title}</h1>
           <p className="text-sm text-[#86868B] mt-0.5">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {gorunumSecici}
           <button onClick={handleExportCSV} className="apple-button-secondary flex items-center gap-1.5 text-sm px-4 py-2">
             <Download className="w-4 h-4" />
